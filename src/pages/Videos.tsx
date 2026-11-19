@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { clsx } from 'clsx'
+import { Video } from '@/src/components/icons'
 import { LoadErrorState, Spinner, useToast } from '@/src/components/ui'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
 import { MobileTagFilters } from '../components/MobileTagFilters'
 import Pagination from '../components/Pagination'
-import { SmartBackLink } from '../components/SmartBackLink'
+import { MoreBackLink } from '../components/SmartBackLink'
 import { TagFilterPanel } from '../components/TagFilterPanel'
 import { VideoCard } from '../components/Videos/VideoCard'
 import { VideoDetailModal } from '../components/Videos/VideoDetailModal'
@@ -229,20 +230,14 @@ const Videos = () => {
       <ListPageLoadingBoundary variant="videos" isInitialLoading={videosState.isInitialLoading}>
         <div className="mobile-page-shell">
           <div className="mobile-page-container" aria-busy={videosState.isRefreshing || undefined}>
-            <SmartBackLink
-              fallbackTo="/more"
-              fallbackLabel="返回更多"
-              className="mb-4 inline-flex items-center gap-2 text-sm text-text-muted transition-colors hover:text-brand-gold"
-            />
+            <MoreBackLink />
 
             <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
               <div className="mobile-page-titlebar">
-                <div className="min-w-0">
-                  <h1 className="mobile-page-title">视频</h1>
-                  <div className="mt-3 flex">
-                    <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
-                  </div>
-                </div>
+                <h1 className="mobile-page-title mobile-page-icon-title">
+                  <Video aria-hidden="true" />
+                  视频
+                </h1>
                 {videosState.isRefreshing && <Spinner size="sm" label="视频刷新中" />}
               </div>
               <MobileTagFilters scopeKey="videos" {...tagPanelProps} />

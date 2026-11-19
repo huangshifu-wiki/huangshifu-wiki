@@ -216,12 +216,10 @@ const GalleryList = () => {
         >
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
-              <div className="min-w-0">
-                <h1 className="mobile-page-title">画廊</h1>
-                <div className="mt-3 flex">
-                  <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
-                </div>
-              </div>
+              <h1 className="mobile-page-title mobile-page-icon-title">
+                <ImageIcon aria-hidden="true" />
+                画廊
+              </h1>
               <div className="mobile-action-row">
                 {galleryState.isRefreshing && <Spinner size="sm" label="图集刷新中" />}
                 <ViewModeSelector

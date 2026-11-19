@@ -73,7 +73,6 @@ vi.mock('../../src/lib/miniProgram', () => ({
 }))
 vi.mock('../../src/components/Navbar', () => ({ Navbar: () => null }))
 vi.mock('../../src/components/AnnouncementBar', () => ({ AnnouncementBar: () => null }))
-vi.mock('../../src/components/BottomNav', () => ({ BottomNav: () => null }))
 vi.mock('../../src/components/GlobalMusicPlayer', () => ({ GlobalMusicPlayer: () => null }))
 vi.mock('../../src/components/SiteFooter', () => ({ SiteFooterContent: () => null }))
 vi.mock('../../src/components/ErrorBoundary', async () => {
@@ -256,9 +255,11 @@ describe('真实应用的内容编辑路由弹窗', () => {
 
     await screen.findByRole('heading', { name: '图集列表' })
     expect(screen.getByTestId('background-location')).toHaveTextContent('/gallery?page=2')
+    const bottomNav = screen.getByRole('navigation', { name: '底部导航' })
     await user.click(screen.getByRole('link', { name: '上传图集' }))
 
     expect(await screen.findByRole('dialog', { name: '图集编辑弹窗' })).toBeInTheDocument()
+    expect(bottomNav).not.toBeInTheDocument()
     expect(document.querySelector('[data-testid="background-location"]')).toHaveTextContent(
       '/gallery?page=2'
     )
@@ -269,6 +270,8 @@ describe('真实应用的内容编辑路由弹窗', () => {
     expect(window.location.pathname).toBe('/gallery')
     expect(window.location.search).toBe('?page=2')
     expect(await screen.findByRole('heading', { name: '图集列表' })).toBeInTheDocument()
+    const restoredNav = screen.getByRole('navigation', { name: '底部导航' })
+    expect(within(restoredNav).getByRole('link', { name: '画廊', current: 'page' })).toBeVisible()
   })
 
   it('直接进入编辑 URL 时显示列表背景，关闭替换到列表', async () => {

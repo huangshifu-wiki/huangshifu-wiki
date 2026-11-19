@@ -10,6 +10,8 @@ import { RouteScrollBoundary } from './components/RouteScrollBoundary'
 import { RouteRetentionProvider } from './context/RouteRetentionContext'
 import { RouteActivity } from './lib/routeActivity'
 import { BottomNav } from './components/BottomNav'
+import { useNavigationMode } from './hooks/useNavigationMode'
+import { isBottomTabPath } from './lib/siteNavigation'
 import { AnnouncementBar } from './components/AnnouncementBar'
 import { GlobalMusicPlayer } from './components/GlobalMusicPlayer'
 import { SiteFooterContent } from './components/SiteFooter'
@@ -126,6 +128,8 @@ const MainLayout = () => {
   const layoutSeo = getStaticRouteSeo(path, viewLocation.search)
   const [setupStatus, setSetupStatus] = React.useState<SetupStatus | null>(null)
   const adminActive = path === '/admin' || path.startsWith('/admin/')
+  const showBottomNav = useNavigationMode() === 'mobile' && isBottomTabPath(location.pathname)
+  const showMusicPlayer = !adminActive && path !== '/setup' && Boolean(currentSong)
   const visited = useRef({ public: !adminActive, admin: adminActive })
   visited.current[adminActive ? 'admin' : 'public'] = true
 
@@ -185,6 +189,8 @@ const MainLayout = () => {
             className="min-h-screen flex flex-col"
             data-route-shell="public"
             data-route-active={String(!adminActive)}
+            data-bottom-navigation={showBottomNav ? 'visible' : 'hidden'}
+            data-music-player={showMusicPlayer ? 'visible' : undefined}
             hidden={adminActive}
             inert={adminActive}
             aria-hidden={adminActive ? true : undefined}
@@ -206,10 +212,8 @@ const MainLayout = () => {
               className={clsx(
                 'flex-grow',
                 path === '/' || path === '/setup' ? '' : 'site-main-offset',
-                currentSong ? 'pb-36 md:pb-20' : 'pb-20 md:pb-0'
+                currentSong ? 'md:pb-20' : 'md:pb-0'
               )}
-              data-bottom-navigation="visible"
-              data-music-player={currentSong ? 'visible' : undefined}
               role="main"
               id="main-content"
             >
@@ -218,9 +222,7 @@ const MainLayout = () => {
             <div hidden={path === '/setup'}>
               <GlobalMusicPlayer />
             </div>
-            <div hidden={path === '/setup'}>
-              <BottomNav />
-            </div>
+            {showBottomNav && <BottomNav />}
             {path === '/' ? null : (
               <footer
                 className="hidden border-t border-[var(--book-ink-line)] bg-transparent px-6 py-10 text-center text-[0.8125rem] tracking-[0.08em] text-text-muted md:block"

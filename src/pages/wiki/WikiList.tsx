@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { Book, Plus } from '@/src/components/icons'
+import { Book, BookOpen, Plus } from '@/src/components/icons'
 import { useAuth } from '../../context/AuthContext'
 import { useUserPreferences } from '../../context/UserPreferencesContext'
 import { VIEW_MODE_CONFIG } from '../../lib/viewModes'
@@ -9,12 +9,14 @@ import { apiGet } from '../../lib/apiClient'
 import WikiCard from '../../components/wiki/WikiCard'
 import { WikiFilters } from '../../components/wiki/WikiFilters'
 import Pagination from '../../components/Pagination'
+import { MoreBackLink } from '../../components/SmartBackLink'
 import { LinkButton, Spinner } from '@/src/components/ui'
 import { ListPageContentState, ListPageLoadingBoundary } from '../../components/ListPageState'
 import { IncrementalLoadFooter } from '../../components/IncrementalLoadFooter'
 import type { WikiItem } from './types'
 import { DEFAULT_PAGE_SIZE } from './types'
 import { useIncrementalListLoader } from '../../hooks/useIncrementalListLoader'
+import { useNavigationMode } from '../../hooks/useNavigationMode'
 import { useRoutedPagination } from '../../hooks/useRoutedPagination'
 import { getErrorMessage } from '../../lib/errorHandler'
 import { getListLoadState } from '../../lib/listLoadState'
@@ -24,6 +26,7 @@ const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
 
 const WikiList = () => {
   const location = useLocation()
+  const navigationMode = useNavigationMode()
   const [searchParams, setSearchParams] = useSearchParams()
   const category = searchParams.get('category') || 'all'
   const tag = searchParams.get('tag')
@@ -140,14 +143,13 @@ const WikiList = () => {
     <ListPageLoadingBoundary variant="wiki" isInitialLoading={wikiState.isInitialLoading}>
       <div className="gufeng-wiki-page mobile-page-shell">
         <div className="mobile-page-container" aria-busy={wikiState.isRefreshing || undefined}>
+          {navigationMode === 'mobile' && <MoreBackLink />}
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
-              <div className="min-w-0">
-                <h1 className="mobile-page-title">百科</h1>
-                <div className="mt-3 flex">
-                  <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
-                </div>
-              </div>
+              <h1 className="mobile-page-title mobile-page-icon-title">
+                <BookOpen aria-hidden="true" />
+                百科
+              </h1>
               <div className="mobile-action-row">
                 {wikiState.isRefreshing && <Spinner size="sm" label="百科刷新中" />}
                 {user && !isBanned && (

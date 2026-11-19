@@ -13,6 +13,7 @@ import {
   MailCheck,
   MessageSquare,
   Save,
+  Settings as SettingsIcon,
   Shield,
   SlidersHorizontal,
   Ticket,
@@ -1242,9 +1243,12 @@ const Settings = () => {
   return (
     <div className="mobile-page-shell">
       <div className="mobile-page-container max-w-[1180px]">
-        <div className="mb-8 border-b border-border pb-4">
-          <h1 className="mobile-page-title">设置</h1>
-        </div>
+        <header className="mobile-page-header mobile-page-titlebar">
+          <h1 className="mobile-page-title mobile-page-icon-title">
+            <SettingsIcon aria-hidden="true" />
+            设置
+          </h1>
+        </header>
 
         <div className="grid min-w-0 gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
           <aside className="min-w-0 max-w-full lg:sticky lg:top-[84px] lg:self-start lg:border-r lg:border-border lg:pr-4">

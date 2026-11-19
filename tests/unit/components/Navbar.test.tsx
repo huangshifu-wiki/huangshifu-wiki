@@ -29,9 +29,9 @@ afterEach(async () => {
   resetAuthStateForTests()
 })
 
-function renderNavbar() {
+function renderNavbar(pathname = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[pathname]}>
       <ToastProvider>
         <AuthProvider>
           <Navbar />
@@ -46,8 +46,28 @@ function renderNavbar() {
 }
 
 describe('Navbar', () => {
+  it.each([
+    ['/more/', 'page'],
+    ['/announcements', 'location'],
+    ['/tickets/123/edit', 'location'],
+    ['/videos?videoId=123', 'location'],
+    ['/wiki/123', null, '百科'],
+    ['/search?q=现场', null],
+    ['/settings/profile', null],
+    ['/tickets-extra', null],
+  ])('按栏目归属标记 %s 的当前链接', (path, moreCurrent, section) => {
+    renderNavbar(path)
+    const nav = within(screen.getByRole('navigation', { name: '主导航' }))
+    const more = nav.getByRole('link', { name: '更多' })
+    expect(more).toHaveAttribute('href', '/more')
+    expect(more.getAttribute('aria-current')).toBe(moreCurrent)
+    expect(nav.queryAllByRole('link', { current: 'page' })).toEqual(
+      section ? [nav.getByRole('link', { name: section })] : moreCurrent === 'page' ? [more] : []
+    )
+  })
+
   it('菜单在导航栏内展开，并保留导航及主题切换', async () => {
-    const { container } = renderNavbar()
+    const { container } = renderNavbar('/announcements')
     const nav = screen.getByRole('navigation', { name: '主导航' })
     await userEvent.click(screen.getByRole('button', { name: '打开菜单' }))
     const menu = container.querySelector('#site-mobile-menu') as HTMLElement
@@ -56,6 +76,7 @@ describe('Navbar', () => {
     for (const label of ['音乐', '画廊', '游记', '百科', '论坛', '更多']) {
       expect(within(menu).getByRole('link', { name: label })).toBeVisible()
     }
+    expect(within(menu).getByRole('link', { name: '更多', current: 'location' })).toBeVisible()
     expect(within(menu).getByRole('group', { name: '颜色模式' })).toBeVisible()
   })
 

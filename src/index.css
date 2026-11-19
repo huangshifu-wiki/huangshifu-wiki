@@ -1517,6 +1517,34 @@ a[href]:not([data-press-feedback='none']),
   text-shadow: 0 12px 34px rgba(138, 109, 47, 0.08);
 }
 
+.mobile-page-icon-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mobile-page-icon-title > svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--color-brand-gold);
+}
+
+.mobile-page-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--color-text-muted);
+  transition: color 150ms ease;
+}
+
+.mobile-page-back-link:hover {
+  color: var(--color-brand-gold);
+}
+
 .text-wrap-anywhere {
   overflow-wrap: anywhere;
   word-break: normal;
@@ -1830,29 +1858,47 @@ a[href]:not([data-press-feedback='none']),
   bottom: 4rem;
 }
 
+@media (width < 48rem) {
+  [data-route-shell='public'] {
+    --mobile-nav-space: 0px;
+    --mobile-player-space: 0px;
+    --mobile-bottom-space: calc(
+      env(safe-area-inset-bottom) + var(--mobile-nav-space) + var(--mobile-player-space)
+    );
+  }
+
+  [data-route-shell='public'][data-bottom-navigation='visible'] {
+    --mobile-nav-space: 3.5rem;
+  }
+
+  [data-route-shell='public'][data-music-player='visible'] {
+    --mobile-player-space: 3.5rem;
+  }
+
+  [data-route-shell='public'] .global-music-player {
+    bottom: calc(env(safe-area-inset-bottom) + var(--mobile-nav-space));
+  }
+
+  [data-route-shell='public'] .pagination-panel {
+    bottom: var(--mobile-bottom-space);
+  }
+
+  [data-route-shell='public'] #main-content {
+    padding-bottom: var(--mobile-bottom-space);
+  }
+
+  [data-route-shell='public'] .mobile-page-container {
+    padding-bottom: 1.25rem;
+  }
+}
+
+@media (40rem <= width < 48rem) {
+  [data-route-shell='public'][data-music-player='visible'] {
+    --mobile-player-space: 4rem;
+  }
+}
+
 @media (max-width: 767px) {
-  [data-bottom-navigation='visible'] .pagination-panel {
-    bottom: calc(env(safe-area-inset-bottom) + 3.5rem);
-  }
-}
-
-@media (max-width: 639px) {
-  [data-music-player='visible'] .pagination-panel {
-    bottom: calc(env(safe-area-inset-bottom) + 7rem);
-  }
-}
-
-@media (min-width: 640px) and (max-width: 767px) {
-  [data-music-player='visible'] .pagination-panel {
-    bottom: calc(env(safe-area-inset-bottom) + 7.5rem);
-  }
-}
-
-@media (max-width: 767px) {
-  .global-music-player {
-    bottom: calc(env(safe-area-inset-bottom) + 56px);
-  }
-
   .mobile-page-container {
     padding: 1.25rem 1rem calc(env(safe-area-inset-bottom) + 6.75rem);
   }

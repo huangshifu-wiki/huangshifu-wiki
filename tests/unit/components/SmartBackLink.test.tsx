@@ -50,6 +50,9 @@ function MusicDetailPage() {
       <SmartBackLink fallbackTo="/music" fallbackLabel="返回音乐馆" />
       <Link to="/music/2">进入下一个详情</Link>
       <Link to="/album/2">进入专辑</Link>
+      <Link to="?page=1" replace>
+        规范化分页
+      </Link>
     </div>
   )
 }
@@ -111,9 +114,13 @@ describe('SmartBackLink 行为', () => {
     resetBackLinkOriginForTests()
   })
 
-  it('直接打开详情页时，返回按钮回退到 fallbackTo（replace，不增长历史栈）', () => {
+  it.each([false, true])('无来源时替换到兜底页（已规范化 URL：%s）', (normalized) => {
     render(<Harness initialEntries={['/music/1']} />)
     expect(screen.getByText('歌曲详情 /music/1')).toBeInTheDocument()
+    if (normalized) {
+      fireEvent.click(screen.getByRole('link', { name: '规范化分页' }))
+      expect(screen.getByTestId('nav-type')).toHaveTextContent('REPLACE')
+    }
 
     fireEvent.click(screen.getByText('返回音乐馆'))
 

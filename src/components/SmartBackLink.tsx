@@ -1,5 +1,12 @@
 import React, { useEffect, useRef } from 'react'
-import { Link, useLocation, useNavigate, useNavigationType, type LinkProps } from 'react-router-dom'
+import {
+  Link,
+  matchPath,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  type LinkProps,
+} from 'react-router-dom'
 import { ArrowLeft } from '@/src/components/icons'
 
 interface SmartBackLinkProps extends Omit<LinkProps, 'to'> {
@@ -7,6 +14,8 @@ interface SmartBackLinkProps extends Omit<LinkProps, 'to'> {
   fallbackTo: string
   /** 无法后退或来源路径无法识别时的返回文案 */
   fallbackLabel: string
+  /** 栏目返回跳过同一页面内的筛选和分页记录。 */
+  skipSamePage?: boolean
   /** 返回图标，传 null 隐藏；默认 <ArrowLeft size={16} /> */
   icon?: React.ReactNode
 }
@@ -43,7 +52,6 @@ interface OriginEntry {
 
 // 模块级历史栈：只在 commit 阶段（BackLinkTracker 的 effect）写入，渲染阶段只读。
 // originCursor 指向“当前 entry”；渲染发生在 commit 之前时，cursor 还停在来源 entry。
-// useBackOrigin 以 location.key 在栈中的位置为主、cursor 为兜底，推导返回将回到的路径。
 let originStack: OriginEntry[] = []
 let originCursor = -1
 
@@ -88,39 +96,33 @@ export function BackLinkTracker(): null {
   return null
 }
 
-/**
- * 返回"返回按钮将回到的页面"路径；直接打开（无站内来源）时为 null。
- * 按 location.key 缓存结果：commit 后 cursor 指向当前页，重渲染时不能重算，
- * 否则会把来源误判成当前页；同组件跨路由复用（如 /music/1 → /music/2）时 key 变化触发重算。
- */
-export function useBackOrigin(): string | null {
-  const location = useLocation()
+function useBackTarget(skipSamePage: boolean) {
+  const { key, pathname } = useLocation()
   const navigationType = useNavigationType()
-  const cacheRef = useRef<{ key: string; value: string | null } | null>(null)
+  const cacheRef = useRef<{
+    key: string
+    skipSamePage: boolean
+    target: { pathname: string; delta: number } | null
+  } | null>(null)
 
-  if (cacheRef.current === null || cacheRef.current.key !== location.key) {
-    let origin: string | null
-    if (location.key === 'default') {
-      origin = null
-    } else {
-      // 优先按 key 定位当前 entry：若 tracker effect 已推进 cursor（如数据加载后才挂载返回链接），
-      // 来源是栈中当前 entry 的前一个；key 不在栈中说明渲染先于 tracker effect（导航同次 commit 渲染），
-      // 此时 PUSH/POP 的 cursor 仍指向来源 entry，REPLACE 的来源是被替换 entry 的前一个。
-      const index = originStack.findIndex((entry) => entry.key === location.key)
-      if (index >= 1) {
-        origin = originStack[index - 1].pathname
-      } else if (index === 0) {
-        origin = null
-      } else if (navigationType === 'REPLACE') {
-        origin = originCursor >= 1 ? (originStack[originCursor - 1]?.pathname ?? null) : null
-      } else {
-        origin = originCursor >= 0 ? (originStack[originCursor]?.pathname ?? null) : null
+  if (cacheRef.current?.key !== key || cacheRef.current.skipSamePage !== skipSamePage) {
+    let target = null
+    if (key !== 'default') {
+      const index = originStack.findIndex((entry) => entry.key === key)
+      // Tracker 提交前，REPLACE 沿用旧位置，PUSH 则在游标之后。
+      const current = index >= 0 ? index : originCursor + (navigationType === 'REPLACE' ? 0 : 1)
+      let previous = current - 1
+      while (skipSamePage && previous >= 0 && matchPath(pathname, originStack[previous].pathname)) {
+        previous--
+      }
+      if (previous >= 0) {
+        target = { pathname: originStack[previous].pathname, delta: previous - current }
       }
     }
-    cacheRef.current = { key: location.key, value: origin }
+    cacheRef.current = { key, skipSamePage, target }
   }
 
-  return cacheRef.current.value
+  return cacheRef.current.target
 }
 
 /**
@@ -131,13 +133,13 @@ export function useBackOrigin(): string | null {
 export function SmartBackLink({
   fallbackTo,
   fallbackLabel,
+  skipSamePage = false,
   icon = <ArrowLeft size={16} />,
   onClick,
   ...rest
 }: SmartBackLinkProps) {
-  const location = useLocation()
   const navigate = useNavigate()
-  const originPathname = useBackOrigin()
+  const target = useBackTarget(skipSamePage)
 
   const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event)
@@ -146,20 +148,29 @@ export function SmartBackLink({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return
     }
-    if (location.key !== 'default') {
+    if (target) {
       event.preventDefault()
-      navigate(-1)
+      navigate(target.delta)
     }
-    // location.key === 'default'：保持 Link 默认行为，跳转 fallbackTo
   }
 
-  const label =
-    originPathname !== null ? (matchBackLabel(originPathname) ?? fallbackLabel) : fallbackLabel
+  const label = (target && matchBackLabel(target.pathname)) ?? fallbackLabel
 
   return (
     <Link to={fallbackTo} replace onClick={handleClick} {...rest}>
       {icon}
       {label}
     </Link>
+  )
+}
+
+export function MoreBackLink() {
+  return (
+    <SmartBackLink
+      fallbackTo="/more"
+      fallbackLabel="返回更多"
+      skipSamePage
+      className="mobile-page-back-link"
+    />
   )
 }

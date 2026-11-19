@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import { useRouteEntry } from '../lib/routeActivity'
 import {
+  MessageCircle,
   MessageSquare,
   Heart,
   ThumbsDown,
@@ -21,7 +22,7 @@ import {
   EyeOff,
 } from '@/src/components/icons'
 import { clsx } from 'clsx'
-import { SmartBackLink } from '../components/SmartBackLink'
+import { MoreBackLink, SmartBackLink } from '../components/SmartBackLink'
 import { CharacterCount } from '../components/CharacterCount'
 import { apiDelete, apiGet, apiPost } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
@@ -34,6 +35,7 @@ import { DEFAULT_AVATAR, handleAvatarError } from '../lib/defaultAvatar'
 import Pagination from '../components/Pagination'
 import { IncrementalLoadFooter } from '../components/IncrementalLoadFooter'
 import { useIncrementalListLoader } from '../hooks/useIncrementalListLoader'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 import { useRoutedPagination } from '../hooks/useRoutedPagination'
 import { LinkButton, Button, Spinner } from '@/src/components/ui'
 import { CommentActionMenu } from '../components/CommentActionMenu'
@@ -106,6 +108,7 @@ const SectionHeading = ({ children }: { children: React.ReactNode }) => (
 const PostList = () => {
   const { t } = useI18n()
   const location = useLocation()
+  const navigationMode = useNavigationMode()
   const [searchParams, setSearchParams] = useSearchParams()
   const section = searchParams.get('section') || 'all'
   const sort = searchParams.get('sort') || 'latest'
@@ -255,14 +258,13 @@ const PostList = () => {
     <ListPageLoadingBoundary variant="forum" isInitialLoading={forumState.isInitialLoading}>
       <div className="gufeng-forum-page mobile-page-shell">
         <div className="mobile-page-container" aria-busy={forumState.isRefreshing || undefined}>
+          {navigationMode === 'mobile' && <MoreBackLink />}
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
-              <div className="min-w-0">
-                <h1 className="mobile-page-title">{t('forum.title')}</h1>
-                <div className="mt-3 flex">
-                  <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
-                </div>
-              </div>
+              <h1 className="mobile-page-title mobile-page-icon-title">
+                <MessageCircle aria-hidden="true" />
+                {t('forum.title')}
+              </h1>
               <div className="mobile-action-row">
                 {forumState.isRefreshing && <Spinner size="sm" label="论坛刷新中" />}
                 {user && !isBanned && (

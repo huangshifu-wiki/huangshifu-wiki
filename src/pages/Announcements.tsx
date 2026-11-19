@@ -3,7 +3,7 @@ import { Megaphone } from '@/src/components/icons'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
-import { SmartBackLink } from '../components/SmartBackLink'
+import { MoreBackLink } from '../components/SmartBackLink'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import Pagination from '../components/Pagination'
 import { IncrementalLoadFooter } from '../components/IncrementalLoadFooter'
@@ -119,23 +119,14 @@ const Announcements = () => {
   return (
     <div className="mobile-page-shell">
       <div className="mobile-page-container max-w-[900px]">
-        <SmartBackLink
-          fallbackTo="/more"
-          fallbackLabel="返回更多"
-          className="inline-flex items-center gap-2 text-sm text-text-muted hover:text-brand-gold transition-colors mb-6"
-        />
+        <MoreBackLink />
 
-        <div className="mobile-page-titlebar mb-6">
-          <div>
-            <h1 className="mobile-page-title flex items-center gap-2">
-              <Megaphone size={22} className="text-brand-gold" />
-              公告
-            </h1>
-            <p className="text-sm text-text-muted mt-1">
-              共 {isIncrementalMode ? incrementalList.total : data.total} 条
-            </p>
-          </div>
-        </div>
+        <header className="mobile-page-header mobile-page-titlebar">
+          <h1 className="mobile-page-title mobile-page-icon-title">
+            <Megaphone aria-hidden="true" />
+            公告
+          </h1>
+        </header>
 
         <div
           className="bg-surface border border-border rounded overflow-hidden min-h-[360px]"
@@ -143,6 +134,11 @@ const Announcements = () => {
             (loading || incrementalList.isInitialLoading) && visibleAnnouncements.length > 0
           }
         >
+          {visibleAnnouncements.length > 0 && (
+            <p className="border-b border-border px-4 py-3 text-sm text-text-muted sm:px-6">
+              共 {isIncrementalMode ? incrementalList.total : data.total} 条
+            </p>
+          )}
           {currentLoadError && visibleAnnouncements.length > 0 ? (
             <LoadErrorState
               className="py-5"

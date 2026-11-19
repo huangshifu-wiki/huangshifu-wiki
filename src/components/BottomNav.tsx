@@ -1,14 +1,6 @@
 import { NavLink } from 'react-router-dom'
-import { Music, Calendar, Image as ImageIcon, Home, Ellipsis } from '@/src/components/icons'
+import { BOTTOM_NAV_ITEMS } from '@/src/lib/siteNavigation'
 import { clsx } from 'clsx'
-
-const ITEMS = [
-  { to: '/', icon: Home, label: '首页' },
-  { to: '/music', icon: Music, label: '音乐' },
-  { to: '/gallery', icon: ImageIcon, label: '画廊' },
-  { to: '/events', icon: Calendar, label: '游记' },
-  { to: '/more', icon: Ellipsis, label: '更多' },
-]
 
 export const BottomNav = () => {
   return (
@@ -17,7 +9,7 @@ export const BottomNav = () => {
       aria-label="底部导航"
     >
       <div className="grid h-14 grid-cols-5 items-center gap-1 px-2">
-        {ITEMS.map(({ to, icon: Icon, label }) => (
+        {BOTTOM_NAV_ITEMS.map(({ to, Icon, label }) => (
           <NavLink
             key={to}
             to={to}

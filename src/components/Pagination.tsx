@@ -244,11 +244,10 @@ function useDockedPagination(
     }
 
     resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null
-    mutationObserver =
-      typeof MutationObserver !== 'undefined' ? new MutationObserver(scheduleSync) : null
-    if (mutationObserver && portalHostRef.current) {
-      mutationObserver.observe(portalHostRef.current, {
-        attributeFilter: ['data-music-player'],
+    if (portalHost && typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(scheduleSync)
+      mutationObserver.observe(portalHost, {
+        attributeFilter: ['data-bottom-navigation', 'data-music-player'],
         attributes: true,
       })
     }

@@ -16,6 +16,7 @@ import {
   Edit3,
   Plus,
   Search,
+  Ticket,
   Trash2,
   User as UserIcon,
   X,
@@ -32,7 +33,7 @@ import {
   BookEditorShell,
 } from '../components/BookEditor'
 import { FormModal } from '../components/Modal/FormModal'
-import { SmartBackLink } from '../components/SmartBackLink'
+import { MoreBackLink, SmartBackLink } from '../components/SmartBackLink'
 import NotFound from './NotFound'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
 import { useAuth } from '../context/AuthContext'
@@ -210,12 +211,13 @@ function TicketListPage() {
     >
       <div className="mobile-page-shell">
         <div className="mobile-page-container" aria-busy={loading || undefined}>
+          <MoreBackLink />
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
-              <div>
-                <h1 className="mobile-page-title">盘票</h1>
-                <p className="mt-2 text-sm text-text-muted">仅提供信息发布，不参与交易</p>
-              </div>
+              <h1 className="mobile-page-title mobile-page-icon-title">
+                <Ticket aria-hidden="true" />
+                盘票
+              </h1>
               <div className="mobile-action-row">
                 {loading && <Spinner size="sm" label="盘票刷新中" />}
                 {user && !isBanned && (
@@ -288,6 +290,7 @@ function TicketListPage() {
                 搜索
               </Button>
             </form>
+            <p className="text-sm text-text-muted">仅提供信息发布，不参与交易</p>
           </div>
 
           <ListPageContentState

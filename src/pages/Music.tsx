@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Music as MusicIcon } from '@/src/components/icons'
 import { useAuth } from '../context/AuthContext'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import { useRouteActive } from '../lib/routeActivity'
@@ -356,11 +357,11 @@ const Music = () => {
           {/* Header */}
           <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
-              <h1 className="mobile-page-title">{t('music.title')}</h1>
+              <h1 className="mobile-page-title mobile-page-icon-title">
+                <MusicIcon aria-hidden="true" />
+                {t('music.title')}
+              </h1>
               {activeListState.isRefreshing && <Spinner size="sm" label="音乐刷新中" />}
-            </div>
-            <div className="col-span-2 mt-3 flex">
-              <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
             </div>
             <MobileTagFilters scopeKey={activeTab} {...tagPanelProps} />
           </header>

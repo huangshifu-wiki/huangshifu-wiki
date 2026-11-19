@@ -107,16 +107,18 @@
   color: var(--home-gold);
 }
 
-.navLink[aria-current='page'] {
+.navLink:is([aria-current='page'], [aria-current='location']),
+.siteMobileLink:is([aria-current='page'], [aria-current='location']) {
   color: var(--home-gold);
   font-weight: 600;
 }
 
-.navLink[aria-current='page']::after {
+.navLink:is([aria-current='page'], [aria-current='location'])::after {
   width: 100%;
 }
 
-.siteNavLinks:hover .navLink[aria-current='page']:not(:hover)::after {
+.siteNavLinks:hover
+  .navLink:is([aria-current='page'], [aria-current='location']):not(:hover)::after {
   width: 0;
 }
 

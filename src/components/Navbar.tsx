@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Menu, Search, X } from '@/src/components/icons'
 import { logoutRequest } from '../lib/auth'
 import { HeaderUserControls } from './HeaderUserControls'
@@ -7,7 +7,7 @@ import { useToast } from './Toast'
 import { getErrorMessage } from '../lib/errorHandler'
 import { ErrorBoundary } from './ErrorBoundary'
 import type { AuthMode } from './Navbar/types'
-import { NAV_LINK_ITEMS } from './Navbar/NavLinks'
+import { TopNavLinks } from './Navbar/NavLinks'
 import { MobileMenu } from './Navbar/MobileMenu'
 import { NavbarSearchBox } from './Navbar/NavbarSearchBox'
 import { useDismissableLayer } from '../hooks/useClickOutside'
@@ -111,14 +111,7 @@ export const Navbar = () => {
           </Link>
         </div>
 
-        <div className={styles.siteNavLinks}>
-          {NAV_LINK_ITEMS.map(({ to, label, Icon }) => (
-            <NavLink key={to} to={to} className={styles.navLink}>
-              <Icon size={16} />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </div>
+        <TopNavLinks className={styles.siteNavLinks} linkClassName={styles.navLink} />
 
         <div className={styles.siteNavRight}>
           <div className={styles.siteDesktopControls}>

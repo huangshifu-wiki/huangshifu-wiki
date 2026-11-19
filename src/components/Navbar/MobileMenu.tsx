@@ -1,11 +1,11 @@
 import { useState, type FormEvent, type Ref } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Bell, LogOut, Search as SearchIcon } from '@/src/components/icons'
 import type { FloatingPresence } from '../../hooks/useFloatingPresence'
 import { useAuth } from '../../context/AuthContext'
 import { DEFAULT_AVATAR, handleAvatarError } from '../../lib/defaultAvatar'
 import { ThemeToggle } from '../ThemeToggle'
-import { NAV_LINK_ITEMS } from './NavLinks'
+import { TopNavLinks } from './NavLinks'
 import type { AuthMode } from './types'
 import { Button, Input } from '@/src/components/ui'
 import styles from '../Navbar.module.css'
@@ -79,14 +79,7 @@ export const MobileMenu = ({
             </div>
           </form>
 
-          <div className={styles.siteMobileLinks}>
-            {NAV_LINK_ITEMS.map(({ to, label, Icon }) => (
-              <NavLink key={to} to={to} className={styles.siteMobileLink}>
-                <Icon size={16} />
-                <span>{label}</span>
-              </NavLink>
-            ))}
-          </div>
+          <TopNavLinks className={styles.siteMobileLinks} linkClassName={styles.siteMobileLink} />
 
           <div className={`${styles.siteMobileTheme} ${styles.siteMobileThemeGroup}`}>
             <ThemeToggle fullWidth />

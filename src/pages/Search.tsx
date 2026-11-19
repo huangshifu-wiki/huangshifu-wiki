@@ -1,4 +1,5 @@
 import React from 'react'
+import { Search as SearchIcon } from '@/src/components/icons'
 import { ViewModeSelector } from '../components/ViewModeSelector'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import { useSearchPage } from '../hooks/useSearchPage'
@@ -48,12 +49,10 @@ const Search: React.FC = () => {
       <div className="mobile-page-container search-page">
         <header className="mobile-page-header">
           <div className="mobile-page-titlebar">
-            <div className="min-w-0">
-              <h1 className="mobile-page-title">搜索</h1>
-              <div className="mt-3 flex">
-                <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
-              </div>
-            </div>
+            <h1 className="mobile-page-title mobile-page-icon-title">
+              <SearchIcon aria-hidden="true" />
+              搜索
+            </h1>
             <div className="mobile-action-row">
               <ViewModeSelector value={viewMode} onChange={setViewMode} size="sm" />
             </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Calendar } from '@/src/components/icons'
 import { clsx } from 'clsx'
 import { EventCard } from '../components/Events/EventCard'
 import { DatedListControls, type DateSortOrder } from '../components/DatedListControls'
@@ -113,12 +114,10 @@ const Events = () => {
         <div className="mobile-page-container" aria-busy={eventsState.isRefreshing || undefined}>
           <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
-              <div className="min-w-0">
-                <h1 className="mobile-page-title">游记</h1>
-                <div className="mt-3 flex">
-                  <div className="h-px w-16 bg-gradient-to-r from-brand-gold/40 to-transparent" />
-                </div>
-              </div>
+              <h1 className="mobile-page-title mobile-page-icon-title">
+                <Calendar aria-hidden="true" />
+                游记
+              </h1>
               {eventsState.isRefreshing && <Spinner size="sm" label="游记刷新中" />}
             </div>
             <MobileTagFilters scopeKey="events" {...tagPanelProps} />
