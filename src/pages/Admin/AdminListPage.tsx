@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Ticket,
   Trash2,
+  Video,
   XCircle,
 } from '@/src/components/icons'
 import { clsx } from 'clsx'
@@ -29,6 +30,7 @@ import { getErrorMessage } from '../../lib/errorHandler'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { validateMaxLength, validateRequiredText, validateUrl } from '../../lib/clientValidation'
 import { formatDateTime } from '../../lib/dateUtils'
+import { formatVideoDateTime } from '../../lib/videoFormat'
 import { getStatusClassName, getStatusText } from '../../lib/contentUtils'
 import { useDialog } from '../../components/Dialog'
 import { useToast } from '../../components/Toast'
@@ -41,11 +43,14 @@ import type { AdminDataItem } from '../../types/entities'
 import type { AdminDataListResponse } from '../../types/api'
 import { Button, Checkbox, Input, LinkButton, LoadErrorState } from '@/src/components/ui'
 import { FormModal } from '../../components/Modal/FormModal'
+import { AdminVideoFormModal } from '../../components/AdminVideoFormModal'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { hasFormChanges } from '../../utils/formDirty'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
 
 import { routeLoaders } from '../../lib/routePrefetch'
+import { formatVideoPlatforms } from '../../lib/videoFormat'
+import { useRouteActive } from '../../lib/routeActivity'
 
 const AdminEventEdit = routeLoaders.AdminEventEditor.Component
 
@@ -56,6 +61,7 @@ type ListType =
   | 'galleries'
   | 'ticket-listings'
   | 'events'
+  | 'videos'
   | 'sections'
   | 'announcements'
 type ColumnKey =
@@ -177,6 +183,20 @@ const configMap: Record<ListType, ListConfig> = {
     ],
     hasCreate: false,
   },
+  videos: {
+    title: '视频管理',
+    icon: Video,
+    apiPath: 'videos',
+    columns: [
+      { key: 'details', label: '视频', className: 'min-w-[280px]' },
+      { key: 'status', label: '公开', className: 'min-w-[110px]' },
+      { key: 'owner', label: '创建者', className: 'min-w-[140px]' },
+      { key: 'tags', label: '标签', className: 'min-w-[180px]' },
+      { key: 'lifecycle', label: '时间', className: 'min-w-[180px]' },
+      { key: 'actions', label: '操作', className: 'min-w-[240px] text-left' },
+    ],
+    hasCreate: false,
+  },
   sections: {
     title: '版块管理',
     icon: Layers,
@@ -260,6 +280,9 @@ const renderDateBlock = (item: AdminDataItem) => {
 
   return (
     <div className="space-y-1 text-xs text-text-muted">
+      {typeof item.videoTime === 'string' && item.videoTime.trim() && (
+        <p>视频时间：{formatVideoDateTime(item.videoTime)}</p>
+      )}
       <p>更新：{formatDateTime(item.updatedAt, 'N/A')}</p>
       <p>创建：{formatDateTime(item.createdAt, 'N/A')}</p>
       {reviewedAt && <p>审核：{formatDateTime(reviewedAt, 'N/A')}</p>}
@@ -303,14 +326,25 @@ const renderDetails = (type: ListType, item: AdminDataItem, Icon: React.ElementT
   const subtitle =
     type === 'ticket-listings'
       ? `${item.type === 'offer' ? '出票' : '收票'} · ${item.quantity || 0}张 · ${item.ticketTier || '未填写票档'}`
-      : item.content?.slice(0, 80) || item.description?.slice(0, 80) || ''
+      : type === 'videos'
+        ? [
+            formatVideoPlatforms(item.platforms ?? []),
+            typeof item.description === 'string' && item.description.trim()
+              ? item.description.trim().slice(0, 60)
+              : typeof item.note === 'string'
+                ? item.note.trim().slice(0, 60)
+                : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : item.content?.slice(0, 80) || item.description?.slice(0, 80) || ''
 
   return (
     <div className="flex items-center gap-3">
-      {type === 'galleries' || type === 'events' ? (
+      {type === 'galleries' || type === 'events' || type === 'videos' ? (
         <SmartImage
           src={
-            type === 'events'
+            type === 'events' || type === 'videos'
               ? String(item.coverThumbnailUrl || item.coverUrl || '')
               : (getImages(item)[0] as { thumbnailUrl?: string } | undefined)?.thumbnailUrl || ''
           }
@@ -349,6 +383,7 @@ const renderDetails = (type: ListType, item: AdminDataItem, Icon: React.ElementT
           {type === 'posts' && `ID: ${toText(item.id)}`}
           {type === 'galleries' && `ID: ${toText(item.id)}`}
           {type === 'events' && `slug: ${toText(item.slug)}`}
+          {type === 'videos' && `ID: ${toText(item.id)}`}
           {type === 'sections' && `ID: ${toText(item.id)}`}
           {type === 'wiki-categories' && `ID: ${toText(item.id)}`}
           {type === 'announcements' && `ID: ${toText(item.id)}`}
@@ -367,7 +402,7 @@ const renderStatus = (type: ListType, item: AdminDataItem) => {
       item.active ? 'theme-status-success' : 'bg-surface-alt text-text-muted'
     )
   }
-  if (type === 'events') {
+  if (type === 'events' || type === 'videos') {
     return renderBadge('公开', 'theme-status-success')
   }
   if (type === 'galleries') {
@@ -401,7 +436,7 @@ const renderOwner = (type: ListType, item: AdminDataItem) => {
       </div>
     )
   }
-  if (type === 'events') {
+  if (type === 'events' || type === 'videos') {
     return (
       <div className="space-y-1 text-xs">
         <p className="font-medium text-text-primary">{toText(item.createdByName, '匿名')}</p>
@@ -505,7 +540,9 @@ const renderCell = (
   if (key === 'metrics') return renderMetrics(type, item)
   if (key === 'relations') return renderRelations(type, item)
   if (key === 'tags')
-    return type === 'events' ? renderTagBadges(getTags(item)) : renderTagsAndLocation(item)
+    return type === 'events' || type === 'videos'
+      ? renderTagBadges(getTags(item))
+      : renderTagsAndLocation(item)
   if (key === 'media') return renderMedia(item)
   if (key === 'link') return renderLink(item)
   if (key === 'order')
@@ -551,6 +588,11 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
   const [editingCategory, setEditingCategory] = useState<AdminDataItem | null>(null)
   const [categoryBaseline, setCategoryBaseline] = useState<AdminDataItem | null>(null)
   const [editingEventId, setEditingEventId] = useState<string | null>(null)
+  const [videoEditor, setVideoEditor] = useState<{ video: AdminDataItem | null } | null>(null)
+  const active = useRouteActive()
+  useEffect(() => {
+    if (!active && type === 'videos') setVideoEditor(null)
+  }, [active, type])
   const showDeleted = searchParams.get('includeDeleted') === 'true'
   const scope = JSON.stringify([type, showDeleted])
   const total = totalState?.scope === scope ? totalState.total : undefined
@@ -593,6 +635,10 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
     }
 
     invalidateApiCacheByPrefix(`/api/admin/${cfg.apiPath}`)
+    if (type === 'videos') {
+      invalidateApiCacheByPrefix('/api/videos')
+      invalidateApiCacheByPrefix('/api/search')
+    }
   }
 
   const fetchData = async (options?: { silent?: boolean }) => {
@@ -1046,6 +1092,19 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
             编辑
           </Button>
         )}
+        {type === 'videos' && !item.isDeleted && !isPending && item.id && (
+          <Button
+            type="button"
+            onClick={() => setVideoEditor({ video: item })}
+            variant="warning"
+            appearance="plain"
+            soft
+            size="sm"
+            leftIcon={<Edit3 size={14} />}
+          >
+            编辑
+          </Button>
+        )}
         {!isPending && item.isDeleted ? (
           <>
             <Button
@@ -1114,6 +1173,16 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
               >
                 <Plus size={14} /> 新增活动
               </LinkButton>
+            )}
+            {type === 'videos' && (
+              <Button
+                type="button"
+                variant="primary"
+                leftIcon={<Plus size={14} />}
+                onClick={() => setVideoEditor({ video: null })}
+              >
+                新增视频
+              </Button>
             )}
             <Button
               variant={showDeleted ? 'primary' : 'secondary'}
@@ -1432,6 +1501,16 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
             }}
           />
         </React.Suspense>
+      )}
+      {type === 'videos' && active && videoEditor && (
+        <AdminVideoFormModal
+          video={videoEditor.video}
+          onClose={() => setVideoEditor(null)}
+          onSuccess={() => {
+            invalidateCurrentDataCaches()
+            void fetchData({ silent: true })
+          }}
+        />
       )}
     </>
   )

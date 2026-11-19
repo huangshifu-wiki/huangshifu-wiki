@@ -26,6 +26,7 @@ import {
   toGalleryResponse,
   toGalleryListResponse,
   toMusicResponse,
+  toVideoListResponse,
   toAlbumResponse,
   parseDate,
   enhancedCache,
@@ -43,6 +44,8 @@ import type { LyricMatchLine, LyricSearchItem } from '../../types/entities'
 import type { ImageSourceType, ImageEmbeddingPayload } from '../vector/qdrantService'
 import type { SemanticSearchResult } from '../../types/api'
 import { createUploadStorageInfo } from '../uploadPath'
+import { getVideoCacheGeneration, videoInclude } from '../services/videoModeration.service'
+import { formatVideoPlatforms } from '../../lib/videoFormat'
 
 const router = Router()
 
@@ -759,7 +762,8 @@ export function buildHybridResponse(
   degraded: boolean,
   degradationReason?: string,
   textResults?: TextSearchResult[],
-  favoritedMusicIds?: Set<string>
+  favoritedMusicIds?: Set<string>,
+  sourceType?: string
 ): HybridSearchResponse {
   const keywordFlat: HybridSearchItem[] = [
     ...keywordResults.wiki.map((d, i) => ({
@@ -804,31 +808,38 @@ export function buildHybridResponse(
     })),
   ]
 
-  const vectorFlat: HybridSearchItem[] = vectorResults.map((r, i) => ({
-    id: `${r.sourceType}:${r.sourceId}`,
-    type: r.sourceType === 'gallery' ? 'gallery' : r.sourceType === 'wiki' ? 'wiki' : 'post',
-    data: r.data,
-    relevanceScore: 0,
-    matchType: 'vector' as const,
-    vectorDistance: r.similarity,
-    vectorRank: i,
-  }))
+  const vectorFlat: HybridSearchItem[] = []
+  vectorResults.forEach((r, vectorRank) => {
+    if (sourceType && r.sourceType !== sourceType) return
+    vectorFlat.push({
+      id: `${r.sourceType}:${r.sourceId}`,
+      type: r.sourceType,
+      data: r.data,
+      relevanceScore: 0,
+      matchType: 'vector',
+      vectorDistance: r.similarity,
+      vectorRank,
+    })
+  })
 
-  const textFlat: HybridSearchItem[] = (textResults || []).map((r, i) => ({
-    id: `${r.sourceType}:${r.sourceId}`,
-    type: r.sourceType as HybridSearchItem['type'],
-    data: r.entity,
-    relevanceScore: 0,
-    matchType: 'text' as const,
-    textRank: i,
-  }))
+  const textFlat: HybridSearchItem[] = []
+  textResults?.forEach((r, textRank) => {
+    if (sourceType && r.sourceType !== sourceType) return
+    textFlat.push({
+      id: `${r.sourceType}:${r.sourceId}`,
+      type: r.sourceType as HybridSearchItem['type'],
+      data: r.entity,
+      relevanceScore: 0,
+      matchType: 'text',
+      textRank,
+    })
+  })
 
-  const hasVectorResults = vectorResults.length > 0
-  const hasTextResults = (textResults || []).length > 0
-  const hasKeywordResults = keywordFlat.length > 0
+  const vectorResultCount = vectorFlat.length
+  const textVectorResultCount = textFlat.length
   const keywordResultCount = keywordFlat.length
 
-  if (mode === 'hybrid' && (hasVectorResults || hasTextResults) && hasKeywordResults) {
+  if (mode === 'hybrid' && (vectorResultCount || textVectorResultCount)) {
     const vectorMap = new Map(vectorFlat.map((v) => [v.id, v]))
     const textMap = new Map(textFlat.map((v) => [v.id, v]))
 
@@ -881,8 +892,8 @@ export function buildHybridResponse(
         query,
         degraded: false,
         keywordResultCount: 0,
-        vectorResultCount: vectorResults.length,
-        textVectorResultCount: (textResults || []).length,
+        vectorResultCount,
+        textVectorResultCount,
       },
     }
   }
@@ -916,8 +927,8 @@ export function buildHybridResponse(
       degraded,
       ...(degradationReason ? { degradationReason } : {}),
       keywordResultCount: keywordResultCount,
-      vectorResultCount: vectorResults.length,
-      textVectorResultCount: (textResults || []).length,
+      vectorResultCount,
+      textVectorResultCount,
     },
   }
 }
@@ -926,8 +937,6 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
     const type = typeof req.query.type === 'string' ? req.query.type : 'all'
-    const mode = (typeof req.query.mode === 'string' ? req.query.mode : 'keyword') as
-      'keyword' | 'vector' | 'hybrid'
     const category = typeof req.query.category === 'string' ? req.query.category : undefined
     const startDate =
       typeof req.query.startDate === 'string' ? parseDate(req.query.startDate) : null
@@ -946,6 +955,7 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
     const wantsMusic = type === 'all' || type === 'music'
     const wantsAlbums = type === 'all' || type === 'albums'
     const wantsLyrics = type === 'all' || type === 'lyrics'
+    const wantsVideos = type === 'all' || type === 'videos'
     const wikiPage = parsePagination({ page: req.query.wikiPage, limit: SEARCH_PAGE_SIZE })
     const postsPage = parsePagination({ page: req.query.postsPage, limit: SEARCH_PAGE_SIZE })
     const galleriesPage = parsePagination({
@@ -955,8 +965,18 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
     const musicPage = parsePagination({ page: req.query.musicPage, limit: SEARCH_PAGE_SIZE })
     const albumsPage = parsePagination({ page: req.query.albumsPage, limit: SEARCH_PAGE_SIZE })
     const lyricsPage = parsePagination({ page: req.query.lyricsPage, limit: SEARCH_PAGE_SIZE })
+    const videosPage = parsePagination({ page: req.query.videosPage, limit: SEARCH_PAGE_SIZE })
     // 搜索详情开关控制其他内容的正文匹配；歌词分类始终按歌词内容检索
     const includeDetail = parseBoolean(req.query.detail)
+    const requestedMode = req.query.mode
+    const mode =
+      q &&
+      includeDetail &&
+      type !== 'lyrics' &&
+      type !== 'videos' &&
+      (requestedMode === 'vector' || requestedMode === 'hybrid')
+        ? requestedMode
+        : 'keyword'
     if (q) {
       increaseSearchKeywordCount(q)
     }
@@ -964,9 +984,10 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
     const wikiVisibilityWhere = buildWikiVisibilityWhere(req.authUser)
     const postVisibilityWhere = buildPostVisibilityWhere(req.authUser)
     const galleryVisibilityWhere = buildGalleryVisibilityWhere(req.authUser)
-    const cacheKey = `search:${q}:${category || 'all'}:${type}:${mode}:${req.authUser?.uid || 'anonymous'}:${includeDetail ? 'detail' : 'title'}:${JSON.stringify({ tags: [...tags].sort(), startDate, endDate, pages: { wiki: wikiPage.page, posts: postsPage.page, galleries: galleriesPage.page, music: musicPage.page, albums: albumsPage.page, lyrics: lyricsPage.page } })}`
+    const cacheKey = `search:${q}:${category || 'all'}:${type}:${mode}:${req.authUser?.uid || 'anonymous'}:${includeDetail ? 'detail' : 'title'}:${JSON.stringify({ tags: [...tags].sort(), startDate, endDate, pages: { wiki: wikiPage.page, posts: postsPage.page, galleries: galleriesPage.page, music: musicPage.page, albums: albumsPage.page, lyrics: lyricsPage.page, videos: videosPage.page } })}`
     const cached = enhancedCache.get(cacheKey)
     if (cached) return res.json(cached)
+    const videoCacheGeneration = getVideoCacheGeneration()
 
     const musicArtistMatchDocIds = wantsMusic && q ? await findMusicDocIdsByArtistPartial(q) : []
     const wikiPromise = wantsWiki
@@ -1239,6 +1260,43 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
             take: mode === 'keyword' ? lyricsPage.limit : undefined,
           })
         : Promise.resolve([])
+    const videosWhere: Prisma.VideoWhereInput = {
+      deletedAt: null,
+      ...(q
+        ? {
+            OR: [
+              { title: { contains: q } },
+              { platforms: { some: { label: { contains: q } } } },
+              ...(includeDetail
+                ? [{ description: { contains: q } }, { note: { contains: q } }]
+                : []),
+            ],
+          }
+        : {}),
+      ...(tags.length ? { tags: { array_contains: tags } } : {}),
+      ...(startDate || endDate
+        ? {
+            updatedAt: {
+              ...(startDate ? { gte: startDate } : {}),
+              ...(endDate ? { lte: endDate } : {}),
+            },
+          }
+        : {}),
+    }
+    const includeVideos = wantsVideos && mode !== 'vector'
+    const videosPromise = includeVideos
+      ? prisma.video.findMany({
+          where: videosWhere,
+          include: videoInclude,
+          orderBy: [
+            { videoTime: { sort: 'desc', nulls: 'last' } },
+            { updatedAt: 'desc' },
+            { id: 'asc' },
+          ],
+          skip: videosPage.offset,
+          take: videosPage.limit,
+        })
+      : Promise.resolve([])
     const wikiCountPromise =
       mode === 'keyword' && wantsWiki
         ? prisma.wikiPage.count({
@@ -1364,6 +1422,9 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
             },
           })
         : Promise.resolve(0)
+    const videosCountPromise = includeVideos
+      ? prisma.video.count({ where: videosWhere })
+      : Promise.resolve(0)
 
     const [
       wiki,
@@ -1372,12 +1433,14 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
       music,
       albums,
       lyrics,
+      videos,
       wikiTotal,
       postsTotal,
       galleriesTotal,
       musicTotal,
       albumsTotal,
       lyricsTotal,
+      videosTotal,
     ] = await Promise.all([
       wikiPromise,
       postsPromise,
@@ -1385,12 +1448,14 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
       musicPromise,
       albumsPromise,
       lyricsPromise,
+      videosPromise,
       wikiCountPromise,
       postsCountPromise,
       galleriesCountPromise,
       musicCountPromise,
       albumsCountPromise,
       lyricsCountPromise,
+      videosCountPromise,
     ])
 
     const favoritedMusicSet = await fetchFavoritedMusicDocIds(
@@ -1398,7 +1463,8 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
       req.authUser
     )
 
-    if ((mode === 'hybrid' || mode === 'vector') && q && type !== 'lyrics' && includeDetail) {
+    const videoResults = makeSearchPage(await toVideoListResponse(videos), videosTotal, videosPage)
+    if (mode !== 'keyword') {
       const keywordRaw = {
         wiki: wiki.map(toWikiResponse),
         posts: posts.map(toPostResponse),
@@ -1426,8 +1492,6 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
           favoritedMusicSet
         )
       } else {
-        let vectorResults: SemanticSearchResult[] = []
-        let textResults: TextSearchResult[] = []
         let degraded = false
         let degradationReason: string | undefined
 
@@ -1459,8 +1523,14 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
           }),
         ])
 
-        vectorResults = vectorResponse.results
-        textResults = textResponse.results
+        const source =
+          type === 'posts'
+            ? 'post'
+            : type === 'galleries'
+              ? 'gallery'
+              : type === 'albums'
+                ? 'album'
+                : type
 
         if (vectorResponse.timedOut || textResponse.timedOut) {
           degraded = true
@@ -1470,25 +1540,31 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
 
         hybridResponse = buildHybridResponse(
           keywordRaw,
-          vectorResults,
+          vectorResponse.results,
           mode,
           q,
           degraded,
           degradationReason,
-          textResults,
-          favoritedMusicSet
+          textResponse.results,
+          favoritedMusicSet,
+          type === 'all' ? undefined : source
         )
       }
-      res.json(
-        makeHybridPagedResponse(hybridResponse, {
+      res.json({
+        ...makeHybridPagedResponse(hybridResponse, {
           wiki: wikiPage,
           posts: postsPage,
           galleries: galleriesPage,
           music: musicPage,
           albums: albumsPage,
           lyrics: lyricsPage,
-        })
-      )
+        }),
+        videos: videoResults,
+        searchMeta: {
+          ...hybridResponse.searchMeta,
+          keywordResultCount: hybridResponse.searchMeta.keywordResultCount + videosTotal,
+        },
+      })
       return
     }
     const builtLyrics = buildLyricSearchItems(lyrics, q)
@@ -1509,17 +1585,26 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
       ),
       albums: makeSearchPage(albums.map(toAlbumResponse), albumsTotal, albumsPage),
       lyrics: makeSearchPage(builtLyrics, lyricsTotal, lyricsPage),
+      videos: videoResults,
       searchMeta: {
         mode: 'keyword',
         query: q,
         degraded: false,
         keywordResultCount:
-          wikiTotal + postsTotal + galleriesTotal + musicTotal + albumsTotal + lyricsTotal,
+          wikiTotal +
+          postsTotal +
+          galleriesTotal +
+          musicTotal +
+          albumsTotal +
+          lyricsTotal +
+          videosTotal,
         vectorResultCount: 0,
         textVectorResultCount: 0,
       },
     }
-    enhancedCache.set(cacheKey, keywordResult, 30)
+    if (videoCacheGeneration === getVideoCacheGeneration()) {
+      enhancedCache.set(cacheKey, keywordResult, 30)
+    }
     res.json(keywordResult)
   } catch (error) {
     logger.error({ err: error }, 'Search error')
@@ -1783,7 +1868,7 @@ router.get('/suggest', searchLimiter, async (req: AuthenticatedRequest, res) => 
       isSearchHotKeywordsEnabled(),
     ])
 
-    const [keywordMatches, wikiMatches, postMatches, musicMatches, albumMatches] =
+    const [keywordMatches, wikiMatches, postMatches, musicMatches, albumMatches, videoMatches] =
       await Promise.all([
         hotKeywordsEnabled
           ? prisma.searchKeyword.findMany({
@@ -1834,10 +1919,23 @@ router.get('/suggest', searchLimiter, async (req: AuthenticatedRequest, res) => 
           take: 3,
           select: { slug: true, title: true, artist: true },
         }),
+        prisma.video.findMany({
+          where: {
+            deletedAt: null,
+            OR: [{ title: { contains: q } }, { platforms: { some: { label: { contains: q } } } }],
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: 3,
+          select: {
+            id: true,
+            title: true,
+            platforms: { orderBy: { position: 'asc' }, select: { label: true } },
+          },
+        }),
       ])
 
     const suggestions: Array<{
-      type: 'keyword' | 'wiki' | 'post' | 'music' | 'album'
+      type: 'keyword' | 'wiki' | 'post' | 'music' | 'album' | 'video'
       text: string
       subtext?: string
       id?: string
@@ -1866,6 +1964,15 @@ router.get('/suggest', searchLimiter, async (req: AuthenticatedRequest, res) => 
 
     albumMatches.forEach((a) => {
       suggestions.push({ type: 'album', text: a.title, subtext: a.artist, id: a.slug })
+    })
+
+    videoMatches.forEach((v) => {
+      suggestions.push({
+        type: 'video',
+        text: v.title,
+        subtext: formatVideoPlatforms(v.platforms),
+        id: v.id,
+      })
     })
 
     res.json({ suggestions })

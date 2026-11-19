@@ -26,6 +26,8 @@ import {
   toGalleryListResponse,
   toEventResponse,
   toEventListResponse,
+  toVideoResponse,
+  toVideoListResponse,
   toTicketListingResponse,
   toTicketListingListResponse,
   toUserResponse,
@@ -77,6 +79,13 @@ import {
   cleanupUnusedMediaAssetById,
   cleanupUntrackedUploadImageByUrl,
 } from '../services/mediaAssetCleanupService'
+import {
+  invalidateVideoCaches,
+  permanentlyDeleteVideo,
+  restoreVideo,
+  softDeleteVideo,
+  videoInclude,
+} from '../services/videoModeration.service'
 import {
   generateMediaRestoreReport,
   isMediaRestoreReportFilename,
@@ -335,6 +344,7 @@ const MODERATION_TARGET_TYPES: Record<string, ModerationTargetType> = {
   posts: 'post',
   galleries: 'gallery',
   events: 'event',
+  videos: 'video',
   music: 'music',
   albums: 'album',
   announcements: 'announcement',
@@ -3127,6 +3137,28 @@ router.get(
         return
       }
 
+      if (tab === 'videos') {
+        const [data, total] = await Promise.all([
+          prisma.video.findMany({
+            where: activeWhere,
+            include: videoInclude,
+            orderBy: [
+              { videoTime: { sort: 'desc', nulls: 'last' } },
+              { createdAt: 'desc' },
+              { id: 'asc' },
+            ],
+            take: limit,
+            skip,
+          }),
+          prisma.video.count({ where: activeWhere }),
+        ])
+        res.json({
+          data: await toVideoListResponse(data),
+          ...createPaginationMeta(total, page, limit, data.length),
+        })
+        return
+      }
+
       if (tab === 'users') {
         const [data, total] = await Promise.all([
           prisma.user.findMany({
@@ -3488,6 +3520,19 @@ router.get(
         return
       }
 
+      if (tab === 'videos') {
+        const item = await prisma.video.findUnique({
+          where: { id },
+          include: videoInclude,
+        })
+        if (!item) {
+          res.status(404).json({ error: '记录不存在' })
+          return
+        }
+        res.json({ item: await toVideoResponse(item) })
+        return
+      }
+
       if (tab === 'users') {
         const item = await prisma.user.findUnique({
           where: { uid: id },
@@ -3763,6 +3808,15 @@ router.delete(
           data: softDeleteData(req.authUser!.uid),
         })
         invalidateSoftDeleteCaches(tab)
+        res.json({ success: true })
+        return
+      }
+      if (tab === 'videos') {
+        if (!(await softDeleteVideo(id, req.authUser!.uid))) {
+          res.status(404).json({ error: '视频不存在' })
+          return
+        }
+
         res.json({ success: true })
         return
       }
@@ -4042,6 +4096,20 @@ router.post(
         res.json({ success: true })
         return
       }
+      if (tab === 'videos') {
+        const video = await restoreVideo(id, req.authUser!.uid)
+        if (!video) {
+          res.status(404).json({ error: '视频不存在' })
+          return
+        }
+        if (video === 'active') {
+          res.status(400).json({ error: '该记录未被删除' })
+          return
+        }
+
+        res.json({ success: true })
+        return
+      }
       if (tab === 'music') {
         const song = await prisma.musicTrack.findUnique({
           where: { docId: id },
@@ -4269,6 +4337,15 @@ router.delete(
         res.json({ success: true })
         return
       }
+      if (tab === 'videos') {
+        const deleted = await permanentlyDeleteVideo(id, req.authUser!.uid)
+        if (!deleted) {
+          res.status(404).json({ error: '视频不存在' })
+          return
+        }
+        res.json({ success: true })
+        return
+      }
       if (tab === 'music') {
         const deleted = await permanentlyDeleteMusicTrackByDocId(id, req.authUser!.uid)
         if (!deleted) {
@@ -4389,6 +4466,7 @@ router.delete(
             },
           })
         })
+        invalidateVideoCaches()
         clearUserCache(id)
         res.json({ success: true })
         return

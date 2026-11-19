@@ -9,7 +9,8 @@ import { SiteFooterContent } from '../../components/SiteFooter'
 import { useMusic } from '../../context/MusicContext'
 import { useRouteEntry } from '../../lib/routeActivity'
 import { apiGet } from '../../lib/apiClient'
-import { formatEventListDate, getEventCoverSrc, getEventListDayOffset } from '../../lib/eventFormat'
+import { formatEventListDate, getEventListDayOffset } from '../../lib/eventFormat'
+import { getCoverImageSrc } from '../../utils/imageFormat'
 import { EventDateOffset } from '../../components/Events/EventDateOffset'
 import {
   getFirstGalleryImage,
@@ -204,7 +205,7 @@ function GalleryTile({ gallery, index }: { gallery: GalleryItem; index: number }
 }
 
 function EventCover({ event }: { event: EventItem }) {
-  const src = getEventCoverSrc(event)
+  const src = getCoverImageSrc(event)
 
   if (src) {
     return <SmartImage src={src} alt={event.title} className="home-list-cover-img" loading="lazy" />

@@ -69,17 +69,6 @@ export function getEventListDayOffset(timeSlots: readonly EventTimeSlot[], today
   return Math.round((eventDate.getTime() - todayStart.getTime()) / 86400000)
 }
 
-export const getEventCoverSrc = (
-  event: {
-    coverUrl?: string | null
-    coverThumbnailUrl?: string | null
-  },
-  preferOriginal = false
-) =>
-  preferOriginal
-    ? event.coverUrl || event.coverThumbnailUrl || ''
-    : event.coverThumbnailUrl || event.coverUrl || ''
-
 export function formatEventTicketPrice(ticketPrice: EventTicketPrice) {
   const description = ticketPrice.description?.trim()
   return description ? `${description} ¥${ticketPrice.price}` : `¥${ticketPrice.price}`

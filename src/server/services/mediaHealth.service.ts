@@ -226,38 +226,45 @@ async function collectPagedText<T extends Record<string, string | null>>(
 
 async function collectBusinessReferences(prisma: PrismaClient) {
   const references = createReferenceIndex()
-  const [users, galleryImages, events, eventPosters, songCovers, albumCovers] = await Promise.all([
-    prisma.user.findMany({
-      where: { photoURL: { not: null }, deletedAt: null },
-      select: { uid: true, photoURL: true, photoAssetId: true },
-      orderBy: { uid: 'asc' },
-    }),
-    prisma.galleryImage.findMany({
-      where: { gallery: { deletedAt: null } },
-      select: { id: true, url: true, assetId: true },
-      orderBy: { id: 'asc' },
-    }),
-    prisma.event.findMany({
-      where: { deletedAt: null },
-      select: { id: true, coverUrl: true, coverAssetId: true },
-      orderBy: { id: 'asc' },
-    }),
-    prisma.eventPoster.findMany({
-      where: { event: { deletedAt: null } },
-      select: { id: true, url: true, assetId: true },
-      orderBy: { id: 'asc' },
-    }),
-    prisma.songCover.findMany({
-      where: { song: { deletedAt: null } },
-      select: { id: true, storageKey: true, publicUrl: true, thumbnailUrl: true, assetId: true },
-      orderBy: { id: 'asc' },
-    }),
-    prisma.albumCover.findMany({
-      where: { album: { deletedAt: null } },
-      select: { id: true, storageKey: true, publicUrl: true, thumbnailUrl: true, assetId: true },
-      orderBy: { id: 'asc' },
-    }),
-  ])
+  const [users, galleryImages, events, eventPosters, videos, songCovers, albumCovers] =
+    await Promise.all([
+      prisma.user.findMany({
+        where: { photoURL: { not: null }, deletedAt: null },
+        select: { uid: true, photoURL: true, photoAssetId: true },
+        orderBy: { uid: 'asc' },
+      }),
+      prisma.galleryImage.findMany({
+        where: { gallery: { deletedAt: null } },
+        select: { id: true, url: true, assetId: true },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.event.findMany({
+        where: { deletedAt: null },
+        select: { id: true, coverUrl: true, coverAssetId: true },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.eventPoster.findMany({
+        where: { event: { deletedAt: null } },
+        select: { id: true, url: true, assetId: true },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.video.findMany({
+        // 回收站中的视频仍持有封面，直到永久删除。
+        where: { OR: [{ coverAssetId: { not: null } }, { coverUrl: { not: null } }] },
+        select: { id: true, coverUrl: true, coverAssetId: true },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.songCover.findMany({
+        where: { song: { deletedAt: null } },
+        select: { id: true, storageKey: true, publicUrl: true, thumbnailUrl: true, assetId: true },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.albumCover.findMany({
+        where: { album: { deletedAt: null } },
+        select: { id: true, storageKey: true, publicUrl: true, thumbnailUrl: true, assetId: true },
+        orderBy: { id: 'asc' },
+      }),
+    ])
 
   for (const item of users) {
     addUrlFieldReference(references, item.photoURL, {
@@ -306,6 +313,19 @@ async function collectBusinessReferences(prisma: PrismaClient) {
       source: 'EventPoster',
       id: item.id,
       field: 'assetId',
+    })
+  }
+  // 视频封面同样登记进引用索引，避免被媒体清理误删
+  for (const item of videos) {
+    addUrlFieldReference(references, item.coverUrl, {
+      source: 'Video',
+      id: item.id,
+      field: 'coverUrl',
+    })
+    addMediaAssetReference(references, item.coverAssetId, {
+      source: 'Video',
+      id: item.id,
+      field: 'coverAssetId',
     })
   }
   for (const item of songCovers) {

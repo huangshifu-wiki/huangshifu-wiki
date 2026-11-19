@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { apiGet } from '../lib/apiClient'
 
-export type TagSuggestionResource = 'wiki' | 'post' | 'gallery' | 'event' | 'music' | 'album'
+export type TagSuggestionResource =
+  'wiki' | 'post' | 'gallery' | 'event' | 'music' | 'album' | 'video'
 
 const TAG_SUGGESTION_ENDPOINTS: Record<TagSuggestionResource, string> = {
   wiki: '/api/wiki/tags',
   post: '/api/posts/tags',
   gallery: '/api/galleries/tags',
   event: '/api/events/tags',
+  video: '/api/videos/tags',
   music: '/api/music/tags',
   album: '/api/albums/tags',
 }

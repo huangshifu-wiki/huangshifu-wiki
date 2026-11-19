@@ -44,6 +44,7 @@ const adminRoutes = (
     <Route path="/admin/galleries" element={<AdminListPage type="galleries" />} />
     <Route path="/admin/ticket-listings" element={<AdminListPage type="ticket-listings" />} />
     <Route path="/admin/events" element={<AdminListPage type="events" />} />
+    <Route path="/admin/videos" element={<AdminListPage type="videos" />} />
     <Route path="/admin/sections" element={<AdminListPage type="sections" />} />
     <Route path="/admin/announcements" element={<AdminListPage type="announcements" />} />
     <Route path="/admin/users" element={<AdminUsers />} />

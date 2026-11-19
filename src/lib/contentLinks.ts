@@ -8,6 +8,7 @@ const INTERNAL_LINK_ROOTS = [
   'forum',
   'gallery',
   'events',
+  'videos',
   'tickets',
   'music',
   'album',
@@ -49,11 +50,10 @@ export function isInternalLinkPath(value: string) {
   return (INTERNAL_LINK_ROOTS as readonly string[]).includes(root)
 }
 
-// 丢掉名称和地址都为空的行，其余去掉首尾空白后提交
-export function normalizeContentLinks(links: ContentLink[]): ContentLink[] {
+export function normalizeContentLinks(links: ContentLink[], allowEmptyUrl = false): ContentLink[] {
   return links
     .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
-    .filter((link) => link.label && link.url)
+    .filter((link) => link.label && (allowEmptyUrl || link.url))
 }
 
 /**
@@ -68,12 +68,16 @@ export function validateContentLinks(
     labelLimit,
     maxItems,
     allowInternalPath,
+    allowEmptyUrl,
+    minItems = 0,
   }: {
     field?: string
     label: string
     labelLimit: number
     maxItems: number
     allowInternalPath?: boolean
+    allowEmptyUrl?: boolean
+    minItems?: number
   }
 ): ClientValidationError | null {
   const field = fieldOption ?? label
@@ -82,13 +86,15 @@ export function validateContentLinks(
     .map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
     .filter((link) => link.label || link.url)
 
+  if (filledLinks.length < minItems) return error(`${label}至少填写${minItems}条`)
+
   if (filledLinks.length > maxItems) {
     return error(`${label}最多${maxItems}条`)
   }
 
   for (const { label: linkLabel, url } of filledLinks) {
     if (!linkLabel) return error(`${label}名称不能为空`)
-    if (!url) return error(`${label}地址不能为空`)
+    if (!url && !allowEmptyUrl) return error(`${label}地址不能为空`)
     if (linkLabel.length > labelLimit) return error(`${label}名称不能超过${labelLimit}个字符`)
     if (allowInternalPath && isInternalLinkPath(url)) continue
     // 看着像站内路径但没落在内容路由上，单独提示，免得被当成只收站外地址

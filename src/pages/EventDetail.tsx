@@ -14,8 +14,8 @@ import {
   formatEventTicketPrices,
   formatEventTimeSlot,
   formatEventTimeStatus,
-  getEventCoverSrc,
 } from '../lib/eventFormat'
+import { getCoverImageSrc } from '../utils/imageFormat'
 import {
   getDetailFallbackSeo,
   SEO_SITE_NAME,
@@ -121,12 +121,12 @@ const EventDetail = () => {
   const posterImages = useMemo<EventPosterImage[]>(() => {
     if (!event) return []
 
-    const coverUrl = getEventCoverSrc(event, true)
+    const coverUrl = getCoverImageSrc(event, true)
     const coverImage = coverUrl
       ? [
           {
             id: `${event.id}-cover`,
-            url: getEventCoverSrc(event),
+            url: getCoverImageSrc(event),
             originalUrl: coverUrl,
             name: `${event.title} 封面`,
           },
@@ -150,7 +150,7 @@ const EventDetail = () => {
 
   // SEO 元数据：加载中/失败不可索引，成功后输出活动详情与 Event JSON-LD
   const eventPath = `/events/${slug}`
-  const eventCoverUrl = event ? getEventCoverSrc(event) : ''
+  const eventCoverUrl = event ? getCoverImageSrc(event) : ''
   const eventDescription = event
     ? summarizeSeoText(event.content, `${event.location || '未知地点'}的活动记录，黄诗扶 Wiki。`)
     : ''
@@ -248,7 +248,7 @@ const EventDetail = () => {
     )
   }
 
-  const coverSrc = getEventCoverSrc(event)
+  const coverSrc = getCoverImageSrc(event)
   const ticketPrices = formatEventTicketPrices(event.ticketPrices)
 
   return (

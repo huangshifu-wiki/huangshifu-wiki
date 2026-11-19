@@ -55,6 +55,7 @@ function createPrismaMock(data: Record<string, unknown[]> = {}) {
     galleryImage: { findMany: findMany('galleryImage', data) },
     event: { findMany: findMany('event', data) },
     eventPoster: { findMany: findMany('eventPoster', data) },
+    video: { findMany: findMany('video', data) },
     songCover: { findMany: findMany('songCover', data) },
     albumCover: { findMany: findMany('albumCover', data) },
     wikiImageEmbedding: { findMany: findMany('wikiImageEmbedding', data) },

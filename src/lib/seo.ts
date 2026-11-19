@@ -187,6 +187,7 @@ const PUBLIC_LIST_ROUTES: Record<string, string> = {
   '/gallery': '图集',
   '/events': '活动',
   '/music': '音乐',
+  '/videos': '视频',
 }
 
 const buildListSeo = (pathname: string, robots: SeoRobots): SeoMetadata => {

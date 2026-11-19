@@ -34,6 +34,7 @@ import { registerWikiRoutes } from './src/server/routes/wiki.routes'
 import { registerPostsRoutes } from './src/server/routes/posts.routes'
 import { registerGalleriesRoutes } from './src/server/routes/galleries.routes'
 import { registerEventsRoutes } from './src/server/routes/events.routes'
+import { registerVideosRoutes } from './src/server/routes/videos.routes'
 import { registerTicketListingsRoutes } from './src/server/routes/ticket-listings.routes'
 import { registerMusicRoutes } from './src/server/routes/music.routes'
 import { registerAlbumsRoutes } from './src/server/routes/albums.routes'
@@ -373,6 +374,7 @@ registerPostsRoutes(app)
 registerGalleriesRoutes(app)
 registerTicketListingsRoutes(app)
 registerEventsRoutes(app)
+registerVideosRoutes(app)
 registerMusicRoutes(app)
 registerAlbumsRoutes(app)
 registerSearchRoutes(app)

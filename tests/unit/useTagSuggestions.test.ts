@@ -15,6 +15,7 @@ const endpointByResource: Record<Exclude<TagSuggestionResource, 'album'>, string
   post: '/api/posts/tags',
   gallery: '/api/galleries/tags',
   event: '/api/events/tags',
+  video: '/api/videos/tags',
   music: '/api/music/tags',
 }
 

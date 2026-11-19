@@ -26,6 +26,7 @@ const contentTypeLabels: Record<string, string> = {
   music: '音乐',
   lyrics: '歌词',
   albums: '专辑',
+  videos: '视频',
 }
 
 export const SearchFilters: React.FC<SearchFiltersProps> = ({
@@ -143,7 +144,16 @@ export const SearchFilters: React.FC<SearchFiltersProps> = ({
                 </h4>
                 <div className="flex flex-wrap gap-2">
                   {(
-                    ['all', 'wiki', 'posts', 'galleries', 'music', 'lyrics', 'albums'] as const
+                    [
+                      'all',
+                      'wiki',
+                      'posts',
+                      'galleries',
+                      'music',
+                      'lyrics',
+                      'albums',
+                      'videos',
+                    ] as const
                   ).map((type) => (
                     <Button
                       appearance="plain"

@@ -20,6 +20,7 @@ describe('isInternalLinkPath', () => {
   it('接受已注册内容路由的站内路径，允许带查询和锚点', () => {
     expect(isInternalLinkPath('/gallery/1024')).toBe(true)
     expect(isInternalLinkPath('/events/259')).toBe(true)
+    expect(isInternalLinkPath('/videos?videoId=video-1')).toBe(true)
     expect(isInternalLinkPath('/music?kw=星河')).toBe(true)
     expect(isInternalLinkPath('/wiki/huangshifu#早年')).toBe(true)
   })

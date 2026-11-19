@@ -1,6 +1,6 @@
 import { Calendar } from '@/src/components/icons'
 import { clsx } from 'clsx'
-import { getEventCoverSrc } from '../../lib/eventFormat'
+import { getCoverImageSrc } from '../../utils/imageFormat'
 import type { EventItem } from '../../types/entities'
 import { SmartImage } from '../SmartImage'
 import { CoverPlaceholder } from '../CoverPlaceholder'
@@ -12,7 +12,7 @@ interface EventCoverProps {
 }
 
 const EventCover = ({ event, className, imageClassName }: EventCoverProps) => {
-  const src = getEventCoverSrc(event)
+  const src = getCoverImageSrc(event)
 
   if (src) {
     return (

@@ -483,6 +483,20 @@ async function updateLegacyUrlReferences(
       },
       {
         findRows: () =>
+          client.video
+            .findMany({
+              where: { coverUrl: mapping.oldUrl },
+              select: { id: true, coverAssetId: true },
+            })
+            .then((rows) => rows.map((row) => ({ id: row.id, assetId: row.coverAssetId }))),
+        update: (id) =>
+          client.video.updateMany({
+            where: { id, coverUrl: mapping.oldUrl, OR: eventAllowed },
+            data: { coverUrl: mapping.newUrl },
+          }),
+      },
+      {
+        findRows: () =>
           client.eventPoster.findMany({
             where: { url: mapping.oldUrl },
             select: { id: true, assetId: true },

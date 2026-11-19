@@ -107,6 +107,7 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
       galleries: createEmptySearchResultPage(),
       music: createEmptySearchResultPage(),
       albums: createEmptySearchResultPage(),
+      videos: createEmptySearchResultPage(),
       lyrics: createEmptySearchResultPage(),
     },
     loading: Boolean(initialQuery),
@@ -133,6 +134,7 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
 
   const stateRef = useRef(state)
   stateRef.current = state
+  const appliedFiltersRef = useRef(state.filters)
   // 搜索请求序号：丢弃过期响应，避免快速切换开关/换词时后返回者覆盖新结果
   const searchRequestRef = useRef(0)
   const suggestionRequestRef = useRef(0)
@@ -201,15 +203,28 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
 
     if (!contextChanged) {
       if (previousPageSignature === searchPageSignature) return
-      if (changedCategories.length === 1) {
-        const category = changedCategories[0]
+      const { contentType } = appliedFiltersRef.current
+      const categories =
+        contentType === 'all'
+          ? changedCategories
+          : changedCategories.filter((category) => category === contentType)
+      if (contentType !== 'all' && categories.length === 0) return
+      if (categories.length === 1) {
+        const category = categories[0]
         const page = Number(searchParams.get(SEARCH_PAGE_PARAM_BY_CATEGORY[category])) || 1
         void searchCategoryPage(category, page)
         return
       }
     }
 
-    void performSearch(initialQuery, undefined, urlIncludeDetail, { preservePagination: true })
+    void performSearch(
+      initialQuery,
+      contextChanged ? undefined : appliedFiltersRef.current,
+      urlIncludeDetail,
+      {
+        preservePagination: true,
+      }
+    )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuery, urlIncludeDetail, searchPageSignature])
   const hasPendingGalleryThumbnails = getPendingGalleryIds(state).length > 0
@@ -364,6 +379,7 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
         setSearchParams(sp)
       }
       const filters = { ...stateRef.current.filters, ...filtersOverride }
+      appliedFiltersRef.current = filters
       const searchMode = filters.semanticImageSearch ? 'hybrid' : 'keyword'
       const pageParams = options?.preservePagination
         ? Object.fromEntries(
@@ -380,7 +396,6 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
         const data = await traditionalSearch.search(currentQuery, filters, {
           mode: searchMode,
           includeDetail,
-          requestType: 'all',
           pageParams,
         })
         if (requestId !== searchRequestRef.current) return
@@ -417,8 +432,9 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
       const currentQuery = stateRef.current.query.trim()
       if (!currentQuery || stateRef.current.isMixedSearch) return
 
+      const filters = appliedFiltersRef.current
+      if (filters.contentType !== 'all' && filters.contentType !== category) return
       const requestId = ++searchRequestRef.current
-      const filters = stateRef.current.filters
       const includeDetail = stateRef.current.includeDetail
       const searchMode = filters.semanticImageSearch ? 'hybrid' : 'keyword'
       const previousPage = stateRef.current.results[category].page
@@ -666,6 +682,7 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
     galleries: getSearchResultCount(state.results.galleries),
     music: getSearchResultCount(state.results.music),
     albums: getSearchResultCount(state.results.albums),
+    videos: getSearchResultCount(state.results.videos),
     lyrics: getSearchResultCount(state.results.lyrics),
   }
   const totalResults = Object.values(resultCounts).reduce((sum, count) => sum + count, 0)
@@ -705,6 +722,7 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
           ...(resultCounts.lyrics > 0
             ? [{ id: 'lyrics', label: '歌词', count: resultCounts.lyrics }]
             : []),
+          { id: 'videos', label: '视频', count: resultCounts.videos },
           { id: 'albums', label: '专辑', count: resultCounts.albums },
         ]
   ).filter((tab) => tab.id === 'all' || tab.count > 0)

@@ -340,6 +340,41 @@ describe('buildHybridResponse - fusion logic', () => {
     expect(result.albums).toHaveLength(0)
   })
 
+  it('分类搜索保留与全部搜索相同的融合排名', () => {
+    const keywords = {
+      wiki: [
+        { slug: 'first', title: 'First' },
+        { slug: 'second', title: 'Second' },
+      ],
+      posts: [],
+      galleries: [],
+      music: [],
+      albums: [],
+    }
+    const candidates = [
+      { sourceType: 'post', sourceId: 'a', data: { title: 'A' } },
+      { sourceType: 'post', sourceId: 'b', data: { title: 'B' } },
+      { sourceType: 'wiki', sourceId: 'third', data: { title: 'Third' } },
+    ].map((result) => ({ ...result, imageUrl: '', similarity: 0.9 })) as Parameters<
+      typeof buildHybridResponse
+    >[1]
+    const all = buildHybridResponse(keywords, candidates, 'hybrid', 'q', false)
+    const wiki = buildHybridResponse(
+      keywords,
+      candidates,
+      'hybrid',
+      'q',
+      false,
+      undefined,
+      undefined,
+      undefined,
+      'wiki'
+    )
+    expect(all.wiki.map((item) => item.title)).toEqual(['First', 'Second', 'Third'])
+    expect(wiki.wiki).toEqual(all.wiki)
+    expect(wiki.posts).toEqual([])
+  })
+
   it('handles mode=vector with no vector results', () => {
     const kwResults = {
       wiki: [{ slug: 'a', title: 'A' }],

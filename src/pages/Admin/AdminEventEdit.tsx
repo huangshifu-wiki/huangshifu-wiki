@@ -1,15 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { clsx } from 'clsx'
-import {
-  Calendar,
-  Image as ImageIcon,
-  Loader2,
-  Plus,
-  Trash2,
-  Upload,
-  X,
-} from '@/src/components/icons'
+import { Calendar, Image as ImageIcon, Plus, Trash2, Upload, X } from '@/src/components/icons'
 import MarkdownEditor from '../../components/MarkdownEditor'
 import {
   BookEditorSection,
@@ -20,6 +12,7 @@ import {
 import { FormModal } from '../../components/Modal/FormModal'
 import { SmartImage } from '../../components/SmartImage'
 import { CoverPlaceholder } from '../../components/CoverPlaceholder'
+import { UploadProgressOverlay } from '../../components/UploadProgressOverlay'
 import { LinkRowsEditor } from '../../components/LinkRowsEditor'
 import { useDialog } from '../../components/Dialog'
 import { useToast } from '../../components/Toast'
@@ -35,7 +28,6 @@ import { useContentEditorNavigation } from '../../hooks/useContentEditorNavigati
 import {
   EVENT_ALLOWED_IMAGE_TYPES,
   EVENT_IMAGE_ACCEPT,
-  getEventCoverSrc,
   isEventTicketPrice,
 } from '../../lib/eventFormat'
 import { validateMaxLength, validateRequiredText, validateTags } from '../../lib/clientValidation'
@@ -58,6 +50,7 @@ import type {
 import { Button, IconButton, LoadErrorState, TagInput } from '@/src/components/ui'
 import { runInBatches } from '../../utils/asyncBatch'
 import { hasFormChanges } from '../../utils/formDirty'
+import { getCoverImageSrc } from '../../utils/imageFormat'
 
 type EditablePoster = {
   clientId: string
@@ -185,7 +178,7 @@ const createDraftFromEvent = (event: EventItem): EventDraft => ({
   externalLinks: event.externalLinks,
   relatedLinks: event.relatedLinks,
   coverAssetId: event.coverAssetId,
-  coverUrl: getEventCoverSrc(event),
+  coverUrl: getCoverImageSrc(event),
   posters: event.posters.map(toEditablePoster),
 })
 
@@ -1468,40 +1461,6 @@ const ListHeader = ({ title, onAdd }: { title: string; onAdd: () => void }) => (
       <Plus size={13} />
       添加
     </Button>
-  </div>
-)
-
-const UploadProgressOverlay = ({
-  label,
-  progress,
-  status,
-  error,
-}: {
-  label: string
-  progress: number
-  status: UploadStatus
-  error?: string
-}) => (
-  <div className="absolute inset-x-0 bottom-0 bg-[var(--book-panel-bg-strong)] p-2 text-xs text-text-primary backdrop-blur-sm">
-    <div className="mb-1 flex items-center justify-between gap-2">
-      <span className="flex min-w-0 items-center gap-1 truncate">
-        {isBusyUploadStatus(status) && <Loader2 size={12} className="shrink-0 animate-spin" />}
-        <span className="truncate">{error || label}</span>
-      </span>
-      {status !== 'error' && <span className="shrink-0 tabular-nums">{progress}%</span>}
-    </div>
-    <div
-      className="h-1.5 overflow-hidden rounded-full bg-[var(--book-panel-bg)]"
-      role="progressbar"
-    >
-      <div
-        className={clsx(
-          'h-full rounded-full transition-all',
-          status === 'error' ? 'bg-red-500' : 'bg-brand-gold'
-        )}
-        style={{ width: `${status === 'error' ? 100 : progress}%` }}
-      />
-    </div>
   </div>
 )
 

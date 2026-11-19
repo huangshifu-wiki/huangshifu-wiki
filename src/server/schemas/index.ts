@@ -27,6 +27,7 @@ export {
 export { galleryDeleteSchema, galleryRelatedLinksSchema } from './gallery.schema'
 export { eventWriteSchema } from './event.schema'
 export { ticketListingWriteSchema } from './ticket-listing.schema'
+export { videoWriteSchema, type VideoWriteInput } from './video.schema'
 export {
   backupCreateSchema,
   backupNoteSchema,

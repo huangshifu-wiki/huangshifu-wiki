@@ -4,7 +4,10 @@ import { LoadErrorState } from './ui'
 import { PageSkeleton, type PageSkeletonVariant } from './PageSkeleton'
 
 export interface ListPageLoadingBoundaryProps {
-  variant: Extract<PageSkeletonVariant, 'wiki' | 'gallery' | 'music' | 'forum' | 'events'>
+  variant: Extract<
+    PageSkeletonVariant,
+    'wiki' | 'gallery' | 'music' | 'forum' | 'events' | 'videos'
+  >
   isInitialLoading: boolean
   children: React.ReactNode
 }

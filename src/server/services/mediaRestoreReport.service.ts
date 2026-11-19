@@ -2,7 +2,7 @@ import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import type { PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import { runtimeConfigService } from './runtimeConfig.service'
 import {
   buildUploadPublicUrl,
@@ -183,6 +183,7 @@ export async function collectReferencedStorageKeys(prisma: PrismaClient) {
     galleryImages,
     events,
     eventPosters,
+    videos,
     songCovers,
     albumCovers,
     wikiEmbeddings,
@@ -209,6 +210,18 @@ export async function collectReferencedStorageKeys(prisma: PrismaClient) {
       where: { event: { deletedAt: null } },
       select: { id: true, url: true },
     }),
+    prisma.video
+      .findMany({
+        where: { coverUrl: { not: null } },
+        select: { id: true, coverUrl: true },
+      })
+      .catch((error: unknown) => {
+        // 旧备份可能尚未迁移到包含视频的版本。
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2021') {
+          return []
+        }
+        throw error
+      }),
     prisma.songCover.findMany({
       select: { id: true, storageKey: true, publicUrl: true, thumbnailUrl: true },
     }),
@@ -261,6 +274,14 @@ export async function collectReferencedStorageKeys(prisma: PrismaClient) {
       source: 'EventPoster',
       id: item.id,
       field: 'url',
+    })
+  }
+
+  for (const item of videos) {
+    addReference(references, item.coverUrl, {
+      source: 'Video',
+      id: item.id,
+      field: 'coverUrl',
     })
   }
 

@@ -118,6 +118,8 @@ export {
   toGalleryListResponse,
   toEventResponse,
   toEventListResponse,
+  toVideoResponse,
+  toVideoListResponse,
   toMusicResponse,
   toEditLockResponse,
   toUserResponse,

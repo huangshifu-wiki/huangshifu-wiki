@@ -9,6 +9,7 @@ export const routeLoaders = {
   Gallery: moduleLoader(() => import('../pages/Gallery')),
   GalleryDetail: moduleLoader(() => import('../pages/GalleryDetail')),
   Events: moduleLoader(() => import('../pages/Events')),
+  Videos: moduleLoader(() => import('../pages/Videos')),
   EventDetail: moduleLoader(() => import('../pages/EventDetail')),
   Wiki: moduleLoader(() => import('../pages/wiki')),
   Search: moduleLoader(() => import('../pages/Search')),
@@ -108,6 +109,8 @@ export function getRouteModule(pathname: string): ModuleName | undefined {
       return 'Gallery'
     case '/events':
       return 'Events'
+    case '/videos':
+      return 'Videos'
     case '/search':
       return 'Search'
     case '/more':

@@ -54,6 +54,7 @@ enum ModerationTargetType {
   config
   user
   ticketListing
+  video
 }
 
 enum ModerationAction {
@@ -207,6 +208,8 @@ model User {
   galleries     Gallery[]      @relation("UserGalleries")
   createdEvents Event[]        @relation("EventCreator")
   updatedEvents Event[]        @relation("EventUpdater")
+  createdVideos Video[]        @relation("VideoCreator")
+  updatedVideos Video[]        @relation("VideoUpdater")
   postLikes     PostLike[]
   postDislikes  PostDislike[] @relation("UserDislikes")
   wikiLikes     WikiLike[]
@@ -778,6 +781,7 @@ model MediaAsset {
   galleryImages GalleryImage[]  @relation("GalleryImageAsset")
   eventCovers   Event[]         @relation("EventCoverAsset")
   eventPosters  EventPoster[]   @relation("EventPosterAsset")
+  videoCovers   Video[]         @relation("VideoCoverAsset")
   songCovers    SongCover[]     @relation("SongCoverAsset")
   albumCovers   AlbumCover[]    @relation("AlbumCoverAsset")
 
@@ -857,6 +861,49 @@ model EventPoster {
   @@index([eventId, sortOrder])
   @@index([assetId])
 }
+
+model Video {
+  id           String          @id @default(cuid())
+  title        String
+  videoTime    String?
+  description  String          @default("")
+  note         String          @default("")
+  tags         Json            @default("[]")
+  coverAssetId String?
+  coverUrl     String?
+  coverName    String?
+  createdByUid String
+  updatedByUid String?
+  deletedAt    DateTime?
+  deletedBy    String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  coverAsset   MediaAsset?     @relation("VideoCoverAsset", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  createdBy    User            @relation("VideoCreator", fields: [createdByUid], references: [uid], onDelete: Cascade)
+  updatedBy    User?           @relation("VideoUpdater", fields: [updatedByUid], references: [uid], onDelete: SetNull)
+  platforms    VideoPlatform[]
+
+  @@index([deletedAt])
+  @@index([videoTime])
+  @@index([createdAt])
+  @@index([updatedAt])
+  @@index([coverAssetId])
+  @@index([createdByUid])
+  @@index([tags], map: "Video_tags_gin", type: Gin)
+  @@index([title(ops: raw("gin_trgm_ops"))], map: "Video_title_trgm_idx", type: Gin)
+}
+
+model VideoPlatform {
+  videoId  String
+  position Int
+  label    String
+  url      String @default("")
+  video    Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, position])
+  @@index([label])
+}
+
 model TicketListing {
   id             String           @id @default(cuid())
   slug           String           @unique

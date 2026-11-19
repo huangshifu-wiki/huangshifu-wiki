@@ -1,11 +1,18 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { clsx } from 'clsx'
-import { Book, Image as ImageIcon, Music, MessageSquare, Clock } from '@/src/components/icons'
+import {
+  Book,
+  Image as ImageIcon,
+  Music,
+  MessageSquare,
+  Clock,
+  Video,
+} from '@/src/components/icons'
 import { SmartImage } from '../SmartImage'
 import type { ViewMode } from '../../types/userPreferences'
 
-export type SearchResultType = 'wiki' | 'gallery' | 'music' | 'album' | 'post'
+export type SearchResultType = 'wiki' | 'gallery' | 'music' | 'album' | 'post' | 'video'
 
 export interface SearchResultCardConfig {
   id: string
@@ -33,6 +40,7 @@ const typeIconMap: Record<SearchResultType, React.ReactNode> = {
   music: <Music size={24} className="text-brand-gold/40" />,
   album: <Music size={24} className="text-brand-gold/40" />,
   post: <MessageSquare size={24} className="text-brand-gold/40" />,
+  video: <Video size={24} className="text-brand-gold/40" />,
 }
 
 const MATCH_SOURCE_LABELS: Record<string, string> = {

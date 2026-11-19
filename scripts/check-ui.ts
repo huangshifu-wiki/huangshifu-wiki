@@ -62,7 +62,7 @@ const migratedFiles = [
   'src/components/BookEditor.tsx',
   'src/components/CommentActionMenu.tsx',
   'src/components/ErrorBoundary.tsx',
-  'src/components/Events/EventFilters.tsx',
+  'src/components/DatedListControls.tsx',
   'src/components/IncrementalLoadFooter.tsx',
   'src/components/Navbar.tsx',
   'src/components/Navbar/AuthModal.tsx',

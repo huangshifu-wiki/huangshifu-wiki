@@ -325,6 +325,15 @@ parseInteger 仅在对应路由显式调用时生效；数值输入会被转整�
 | [DELETE /api/events/:id](#api-delete-api-events-id)                     | 删除/移除 events                | 管理员         |
 | [POST /api/events/:id/restore](#api-post-api-events-id-restore)         | 创建/提交/触发 events / restore | 管理员         |
 | [DELETE /api/events/:id/permanent](#api-delete-api-events-id-permanent) | 删除/移除 events / permanent    | 管理员         |
+| [GET /api/videos](#api-get-api-videos)                                  | 读取 videos                     | 公开/可选身份  |
+| [GET /api/videos/tags](#api-get-api-videos-tags)                        | 读取 videos / tags              | 公开/可选身份  |
+| [GET /api/videos/platforms](#api-get-api-videos-platforms)              | 读取 videos / platforms         | 公开/可选身份  |
+| [GET /api/videos/:id](#api-get-api-videos-id)                           | 读取 videos                     | 公开/可选身份  |
+| [POST /api/videos](#api-post-api-videos)                                | 创建/提交/触发 videos           | 管理员         |
+| [PUT /api/videos/:id](#api-put-api-videos-id)                           | 更新/执行 videos                | 管理员         |
+| [DELETE /api/videos/:id](#api-delete-api-videos-id)                     | 删除/移除 videos                | 管理员         |
+| [POST /api/videos/:id/restore](#api-post-api-videos-id-restore)         | 创建/提交/触发 videos / restore | 管理员         |
+| [DELETE /api/videos/:id/permanent](#api-delete-api-videos-id-permanent) | 删除/移除 videos / permanent    | 管理员         |
 
 #### 12. 收藏、通知与公告
 
@@ -3296,6 +3305,96 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/events/REPLACE_ID
 ```bash
 curl --fail-with-body -X DELETE -H "$AUTH_HEADER" "$BASE_URL/api/events/REPLACE_ID/permanent"
 ```
+
+<a id="api-get-api-videos"></a>
+
+### GET /api/videos
+
+- 用途：读取 videos；公开分页查询站外视频收录列表。
+- 权限：公开/可选身份。
+- 参数契约：path 无；query platform 可选 string，精确匹配任一相关平台；tag 可重复传入；tagMode 可选 any|all；sortOrder 可选 asc|desc；page 可选 integer，默认 1；limit 可选 integer，默认 20；无请求体。
+- 成功响应：HTTP 200：application/json <code>videos</code>、<code>total</code>、<code>page</code>、<code>limit</code>、<code>totalPages</code>、<code>hasMore</code>。
+- HTTP 状态/失败：200, 400, 401, 429。
+
+<a id="api-get-api-videos-tags"></a>
+
+### GET /api/videos/tags
+
+- 用途：读取 videos / tags；返回全站未删除视频的去重标签。
+- 权限：公开/可选身份。
+- 参数契约：path 无；query 无；无请求体。
+- 成功响应：HTTP 200：application/json <code>tags</code>。
+- HTTP 状态/失败：200, 401, 429。
+
+<a id="api-get-api-videos-platforms"></a>
+
+### GET /api/videos/platforms
+
+- 用途：读取 videos / platforms；返回已收录视频的去重平台列表。
+- 权限：公开/可选身份。
+- 参数契约：path 无；query 无；无请求体。
+- 成功响应：HTTP 200：application/json <code>platforms</code>。
+- HTTP 状态/失败：200, 401, 429。
+
+<a id="api-get-api-videos-id"></a>
+
+### GET /api/videos/:id
+
+- 用途：读取 videos；获取单条视频详情。
+- 权限：公开/可选身份。
+- 参数契约：path id 必填 string；query 无；无请求体。
+- 成功响应：HTTP 200：application/json <code>video</code>，其中 <code>platforms</code> 按录入顺序返回，未填写的地址为空字符串。
+- HTTP 状态/失败：200, 401, 404, 429。HTTP 404: 视频不存在。
+
+<a id="api-post-api-videos"></a>
+
+### POST /api/videos
+
+- 用途：创建/提交/触发 videos；新增站外视频元信息记录。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：title 必填 string ≤200；platforms 必填（1–20 条），每条包含 label（平台名称，必填 string ≤50）和 url（可选 HTTP/HTTPS 地址 ≤2048）；videoTime 可选 string|null；description 可选 string；note 可选 string；tags 可选 string[]；coverAssetId 可选 string|null；uploadSessionId 可选 string|null。
+- 成功响应：HTTP 201：application/json <code>video</code>。
+- HTTP 状态/失败：201, 400, 401, 403, 429, default。
+
+<a id="api-put-api-videos-id"></a>
+
+### PUT /api/videos/:id
+
+- 用途：更新/执行 videos；覆盖更新视频元信息、相关平台列表及封面资产。
+- 权限：管理员。
+- 参数契约：path id 必填 string；query 无；application/json 同 POST /api/videos。
+- 成功响应：HTTP 200：application/json <code>video</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 404, 429, default。
+
+<a id="api-delete-api-videos-id"></a>
+
+### DELETE /api/videos/:id
+
+- 用途：删除/移除 videos；将视频连同平台链接和封面移入回收站。
+- 权限：管理员。
+- 参数契约：path id 必填 string；query 无；无请求体。
+- 成功响应：HTTP 200：application/json <code>success</code>。
+- HTTP 状态/失败：200, 401, 403, 404, 429。
+
+<a id="api-post-api-videos-id-restore"></a>
+
+### POST /api/videos/:id/restore
+
+- 用途：创建/提交/触发 videos / restore；恢复软删除视频。
+- 权限：管理员。
+- 参数契约：path id 必填 string；query 无；无请求体。
+- 成功响应：HTTP 200：application/json <code>video</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 404, 429。
+
+<a id="api-delete-api-videos-id-permanent"></a>
+
+### DELETE /api/videos/:id/permanent
+
+- 用途：删除/移除 videos / permanent；永久删除视频及未复用封面资产。
+- 权限：管理员。
+- 参数契约：path id 必填 string；query 无；无请求体。
+- 成功响应：HTTP 200：application/json <code>success</code>。
+- HTTP 状态/失败：200, 401, 403, 404, 429。
 
 ## 12. 收藏、通知与公告
 

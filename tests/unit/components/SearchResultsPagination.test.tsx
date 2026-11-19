@@ -13,6 +13,7 @@ import type {
   LyricSearchItem,
   PostItem,
   SongItem,
+  VideoItem,
   WikiItem,
 } from '../../../src/types/entities'
 
@@ -64,6 +65,7 @@ const emptyResults = {
   music: emptyPage<SongItem>(),
   albums: emptyPage<AlbumItem>(),
   lyrics: emptyPage<LyricSearchItem>(),
+  videos: emptyPage<VideoItem>(),
 }
 
 const makeState = (overrides: Partial<SearchState> = {}): SearchState => ({

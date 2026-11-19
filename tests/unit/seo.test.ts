@@ -180,6 +180,11 @@ describe('getStaticRouteSeo', () => {
       robots: 'index,follow',
       canonicalPath: '/music',
     })
+    expect(getStaticRouteSeo('/videos', '')).toMatchObject({
+      title: `视频｜${SEO_SITE_NAME}`,
+      robots: 'index,follow',
+      canonicalPath: '/videos',
+    })
   })
 
   it('搜索页与带 query 的列表页 noindex,follow', () => {

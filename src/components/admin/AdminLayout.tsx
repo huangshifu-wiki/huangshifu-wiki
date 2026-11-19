@@ -14,6 +14,7 @@ import {
   Lock,
   FileText,
   Calendar,
+  Video,
   Ticket,
   Shield,
   Database,
@@ -65,6 +66,7 @@ const contentNav: AdminNavItem[] = [
   { id: 'galleries', label: '图集管理', path: '/admin/galleries', icon: ImageIcon },
   { id: 'ticket-listings', label: '盘票管理', path: '/admin/ticket-listings', icon: Ticket },
   { id: 'events', label: '活动管理', path: '/admin/events', icon: Calendar },
+  { id: 'videos', label: '视频管理', path: '/admin/videos', icon: Video },
   { id: 'sections', label: '版块管理', path: '/admin/sections', icon: Layers },
   { id: 'announcements', label: '公告管理', path: '/admin/announcements', icon: Megaphone },
 ]

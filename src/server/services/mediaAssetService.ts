@@ -949,7 +949,6 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
       },
     })
     const externallyReferenced = isMediaReferenced(references, {
-      assetId: asset.id,
       imageMapId: asset.imageMapId,
       urls: [
         asset.publicUrl,
@@ -960,7 +959,8 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
       ],
       storageKeys: [asset.storageKey],
     })
-    if (externallyReferenced) {
+    // 其他资产可以继续持有共享映射，无需保留这份未引用的声明。
+    if (references.mediaAssetIds.has(asset.id) || (externallyReferenced && !remainingClaims)) {
       if (asset.status === 'deleted') {
         await tx.mediaAsset.update({ where: { id: asset.id }, data: { status: 'ready' } })
       }

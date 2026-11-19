@@ -3,7 +3,7 @@ export const SEARCH_PAGE_SIZE = 20
 export const SEARCH_PAGINATION_DOCK_GROUP = 'search-results'
 
 export type SearchPaginationCategory =
-  'wiki' | 'posts' | 'galleries' | 'music' | 'lyrics' | 'albums'
+  'wiki' | 'posts' | 'galleries' | 'music' | 'lyrics' | 'albums' | 'videos'
 
 export const SEARCH_PAGE_PARAM_BY_CATEGORY = {
   semantic: 'searchSemanticPage',
@@ -13,6 +13,7 @@ export const SEARCH_PAGE_PARAM_BY_CATEGORY = {
   music: 'searchMusicPage',
   lyrics: 'searchLyricsPage',
   albums: 'searchAlbumsPage',
+  videos: 'searchVideosPage',
 } as const
 export const SEARCH_API_PAGE_PARAM_BY_CATEGORY = {
   wiki: 'wikiPage',
@@ -21,6 +22,7 @@ export const SEARCH_API_PAGE_PARAM_BY_CATEGORY = {
   music: 'musicPage',
   lyrics: 'lyricsPage',
   albums: 'albumsPage',
+  videos: 'videosPage',
 } as const satisfies Record<SearchPaginationCategory, string>
 export const SEARCH_CATEGORY_TYPE_BY_PAGE_PARAM = {
   [SEARCH_PAGE_PARAM_BY_CATEGORY.wiki]: 'wiki',
@@ -29,6 +31,7 @@ export const SEARCH_CATEGORY_TYPE_BY_PAGE_PARAM = {
   [SEARCH_PAGE_PARAM_BY_CATEGORY.music]: 'music',
   [SEARCH_PAGE_PARAM_BY_CATEGORY.lyrics]: 'lyrics',
   [SEARCH_PAGE_PARAM_BY_CATEGORY.albums]: 'albums',
+  [SEARCH_PAGE_PARAM_BY_CATEGORY.videos]: 'videos',
 } as const
 
 export const SEARCH_PAGE_PARAMS = Object.freeze(Object.values(SEARCH_PAGE_PARAM_BY_CATEGORY))

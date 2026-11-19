@@ -79,6 +79,16 @@ export const CONTENT_LIMITS = {
     contact: 100 * 1024,
     reviewNote: 1000,
   },
+  video: {
+    title: 200,
+    platform: 50,
+    platforms: 20,
+    videoTime: 32,
+    description: 50000,
+    note: 5000,
+    tag: 50,
+    tags: 30,
+  },
 
   announcement: {
     content: 5000,

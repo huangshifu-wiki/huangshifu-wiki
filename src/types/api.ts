@@ -11,6 +11,7 @@ import type {
   TicketListingItem,
   TicketListingSummary,
   WikiItem,
+  VideoItem,
 } from './entities'
 import type { Platform } from './common'
 
@@ -94,6 +95,7 @@ export interface SearchResultsResponse {
   music: SearchResultPage<SongItem>
   albums: SearchResultPage<AlbumItem>
   lyrics: SearchResultPage<LyricSearchItem>
+  videos: SearchResultPage<VideoItem>
   searchMeta?: SearchMeta
 }
 
@@ -232,6 +234,14 @@ export interface TicketListingEventsResponse {
 
 export interface AdminEventDetailResponse {
   item: EventItem
+}
+
+export interface VideoListResponse extends PaginationMeta {
+  videos: VideoItem[]
+}
+
+export interface VideoDetailResponse {
+  video: VideoItem
 }
 
 export interface ImageStats {

@@ -12,6 +12,7 @@ const { prismaMock, mockLogger } = vi.hoisted(() => {
       event: createModel(),
       musicTrack: createModel(),
       album: createModel(),
+      video: { findFirst: vi.fn() },
     },
     mockLogger: {
       error: vi.fn(),
@@ -28,14 +29,15 @@ import { enhancedCache } from '../../src/server/utils/cache'
 
 type SitemapRow = { slug: string; updatedAt: Date }
 
-const allModels = Object.keys(prismaMock) as Array<keyof typeof prismaMock>
+const { video, ...listModels } = prismaMock
+const allModels = Object.keys(listModels) as Array<keyof typeof listModels>
 
-const setFindManyResult = (model: keyof typeof prismaMock, rows: SitemapRow[]) => {
-  prismaMock[model].findMany.mockResolvedValue(rows)
+const setFindManyResult = (model: keyof typeof listModels, rows: SitemapRow[]) => {
+  listModels[model].findMany.mockResolvedValue(rows)
 }
 
-const setFindManyError = (model: keyof typeof prismaMock) => {
-  prismaMock[model].findMany.mockRejectedValue(new Error('db down'))
+const setFindManyError = (model: keyof typeof listModels) => {
+  listModels[model].findMany.mockRejectedValue(new Error('db down'))
 }
 
 const app = express()
@@ -50,6 +52,7 @@ describe('服务端 SEO 路由', () => {
   beforeEach(() => {
     enhancedCache.clear()
     vi.clearAllMocks()
+    video.findFirst.mockResolvedValue(null)
   })
 
   afterEach(() => {
@@ -93,6 +96,7 @@ describe('服务端 SEO 路由', () => {
       setFindManyResult('event', [slugRow('e4', '2024-03-04T00:00:00Z')])
       setFindManyResult('musicTrack', [slugRow('t5', '2024-03-05T00:00:00Z')])
       setFindManyResult('album', [slugRow('a6', '2024-03-06T00:00:00Z')])
+      video.findFirst.mockResolvedValue({ updatedAt: new Date('2024-03-07T00:00:00Z') })
 
       const response = await request(app).get('/sitemap.xml').expect(200)
 
@@ -108,6 +112,8 @@ describe('服务端 SEO 路由', () => {
       expect(response.text).toContain('<loc>https://seo.example.com/events/e4</loc>')
       expect(response.text).toContain('<loc>https://seo.example.com/music/t5</loc>')
       expect(response.text).toContain('<loc>https://seo.example.com/album/a6</loc>')
+      expect(response.text).toContain('<loc>https://seo.example.com/videos</loc>')
+      expect(response.text).toContain('<lastmod>2024-03-07T00:00:00.000Z</lastmod>')
       expect(response.text).toContain('<lastmod>2024-03-06T00:00:00.000Z</lastmod>')
       // URL 不携带 query/hash，原始字符不直接输出
       expect(response.text).not.toContain('w&1')

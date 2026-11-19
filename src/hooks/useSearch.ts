@@ -21,7 +21,7 @@ export type ImageSearchResponse = ImageSearchSessionResponse
  * 搜索建议项
  */
 export interface SearchSuggestion {
-  type: 'keyword' | 'wiki' | 'post' | 'music' | 'album'
+  type: 'keyword' | 'wiki' | 'post' | 'music' | 'album' | 'video'
   text: string
   subtext?: string
   id?: string
@@ -34,6 +34,7 @@ const EMPTY_TRADITIONAL_RESULTS: SearchResultsResponse = {
   music: createEmptySearchResultPage(),
   albums: createEmptySearchResultPage(),
   lyrics: createEmptySearchResultPage(),
+  videos: createEmptySearchResultPage(),
 }
 /**
  * 搜索过滤器
@@ -41,7 +42,7 @@ const EMPTY_TRADITIONAL_RESULTS: SearchResultsResponse = {
 export interface SearchFilters {
   selectedTags: string[]
   dateRange: { start: string; end: string }
-  contentType: 'all' | 'wiki' | 'posts' | 'galleries' | 'music' | 'albums' | 'lyrics'
+  contentType: 'all' | 'wiki' | 'posts' | 'galleries' | 'music' | 'albums' | 'lyrics' | 'videos'
   semanticImageSearch: boolean
 }
 

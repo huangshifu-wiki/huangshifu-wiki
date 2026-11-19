@@ -52,6 +52,7 @@ const emptySearchResponse = {
   music: page(),
   albums: page(),
   lyrics: page(),
+  videos: page(),
   searchMeta: {
     mode: 'keyword',
     query: '搜索',
@@ -267,7 +268,6 @@ describe('搜索分页 URL 生命周期', () => {
 
     const [, , options] = mocks.search.mock.calls[0]
     expect(options).toMatchObject({
-      requestType: 'all',
       pageParams: { wikiPage: 2, postsPage: 2 },
     })
   })

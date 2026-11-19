@@ -644,22 +644,19 @@ function resolveThumbnailStatus(
   return localUrl ? (lookup.byLocalUrl.get(localUrl)?.variantStatus ?? null) : null
 }
 
-async function loadImageMaps(images: ImageMapLookupInput[]): Promise<GalleryImageMapLookup> {
-  const imageMapIds = [
-    ...new Set(
-      images.map((image) => image.asset?.imageMapId).filter((id): id is string => Boolean(id))
-    ),
-  ]
-  const localUrls = [
-    ...new Set(
-      images
-        .filter((image) => !image.asset?.imageMap)
-        .map((image) =>
-          image.asset?.storageKey ? `/uploads/${image.asset.storageKey}` : image.url
-        )
-        .filter((url): url is string => Boolean(url && url.startsWith('/uploads/')))
-    ),
-  ]
+async function loadImageMaps(
+  images: readonly (ImageMapLookupInput | null)[]
+): Promise<GalleryImageMapLookup> {
+  const ids = new Set<string>()
+  const urls = new Set<string>()
+  for (const image of images) {
+    if (!image || image.asset?.imageMap) continue
+    if (image.asset?.imageMapId) ids.add(image.asset.imageMapId)
+    const url = image.asset?.storageKey ? `/uploads/${image.asset.storageKey}` : image.url
+    if (url.startsWith('/uploads/')) urls.add(url)
+  }
+  const imageMapIds = [...ids]
+  const localUrls = [...urls]
   const where =
     imageMapIds.length && localUrls.length
       ? { deletedAt: null, OR: [{ id: { in: imageMapIds } }, { localUrl: { in: localUrls } }] }
@@ -791,20 +788,25 @@ function arrayJson(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-function resolveEventCoverImage(event: EventInput): EventImageInput | null {
-  if (!event.coverUrl && !event.coverAsset?.publicUrl) return null
+function resolveCoverImage(cover: {
+  coverAssetId?: string | null
+  coverUrl?: string | null
+  coverName?: string | null
+  coverAsset?: MediaImageInput['asset']
+}): MediaImageInput | null {
+  if (!cover.coverUrl && !cover.coverAsset?.publicUrl) return null
   return {
-    id: event.coverAssetId || 'cover',
-    assetId: event.coverAssetId || null,
-    url: event.coverUrl || event.coverAsset?.publicUrl || '',
-    name: event.coverName || event.coverAsset?.fileName || 'cover',
+    id: cover.coverAssetId || 'cover',
+    assetId: cover.coverAssetId || null,
+    url: cover.coverUrl || cover.coverAsset?.publicUrl || '',
+    name: cover.coverName || cover.coverAsset?.fileName || 'cover',
     sortOrder: 0,
-    asset: event.coverAsset || null,
+    asset: cover.coverAsset || null,
   }
 }
 
 function getEventImages(event: EventInput): EventImageInput[] {
-  const cover = resolveEventCoverImage(event)
+  const cover = resolveCoverImage(event)
   return cover ? [cover, ...event.posters] : event.posters
 }
 
@@ -824,7 +826,7 @@ function toEventPosterResponse(image: EventImageInput, imageMapLookup: GalleryIm
 }
 
 function toEventResponseWithImageMaps(event: EventInput, imageMapLookup: GalleryImageMapLookup) {
-  const cover = resolveEventCoverImage(event)
+  const cover = resolveCoverImage(event)
   const coverResponse = cover ? toEventPosterResponse(cover, imageMapLookup) : null
 
   return {
@@ -872,6 +874,77 @@ export async function toEventListResponse(events: EventInput[]) {
   if (events.length === 0) return []
   const imageMapLookup = await loadImageMaps(events.flatMap(getEventImages))
   return events.map((event) => toEventResponseWithImageMaps(event, imageMapLookup))
+}
+
+type VideoInput = {
+  id: string
+  title: string
+  platforms: { label: string; url: string }[]
+  videoTime?: string | null
+  description: string
+  note: string
+  tags: unknown
+  coverAssetId?: string | null
+  coverUrl?: string | null
+  coverName?: string | null
+  coverAsset?: MediaImageInput['asset']
+  createdByUid: string
+  updatedByUid?: string | null
+  deletedAt?: Date | null
+  deletedBy?: string | null
+  createdAt: Date
+  updatedAt: Date
+  createdBy?: { displayName: string } | null
+  updatedBy?: { displayName: string } | null
+}
+
+function toVideoResponseWithImageMaps(
+  video: VideoInput,
+  cover: MediaImageInput | null,
+  imageMapLookup: GalleryImageMapLookup
+) {
+  const thumbnailUrl = cover ? resolveThumbnailUrl(cover, imageMapLookup) : null
+  const originalUrl = cover ? resolveImageUrl(cover, imageMapLookup) : null
+  const thumbnailStatus = cover ? resolveThumbnailStatus(cover, imageMapLookup) : null
+
+  return {
+    id: video.id,
+    title: video.title,
+    platforms: video.platforms,
+    videoTime: video.videoTime || null,
+    description: video.description,
+    note: video.note,
+    tags: serializeTags(video.tags),
+    coverAssetId: video.coverAssetId || null,
+    coverUrl: originalUrl || video.coverUrl || null,
+    coverName: video.coverName || video.coverAsset?.fileName || null,
+    coverThumbnailUrl: thumbnailUrl,
+    coverThumbnailStatus: thumbnailStatus,
+    createdByUid: video.createdByUid,
+    createdByName: video.createdBy?.displayName || null,
+    updatedByUid: video.updatedByUid || null,
+    updatedByName: video.updatedBy?.displayName || null,
+    isDeleted: Boolean(video.deletedAt),
+    deletedAt: video.deletedAt ? video.deletedAt.toISOString() : null,
+    deletedBy: video.deletedBy || null,
+    createdAt: video.createdAt.toISOString(),
+    updatedAt: video.updatedAt.toISOString(),
+  }
+}
+
+export async function toVideoResponse(video: VideoInput) {
+  const cover = resolveCoverImage(video)
+  const imageMapLookup = await loadImageMaps(cover ? [cover] : [])
+  return toVideoResponseWithImageMaps(video, cover, imageMapLookup)
+}
+
+export async function toVideoListResponse(videos: VideoInput[]) {
+  if (videos.length === 0) return []
+  const covers = videos.map(resolveCoverImage)
+  const imageMapLookup = await loadImageMaps(covers)
+  return videos.map((video, index) =>
+    toVideoResponseWithImageMaps(video, covers[index], imageMapLookup)
+  )
 }
 
 export function toMusicResponse(

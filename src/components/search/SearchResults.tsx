@@ -10,15 +10,19 @@ import {
   Search as SearchIcon,
   Tag,
   FileText,
+  Video,
 } from '@/src/components/icons'
 import { VIEW_MODE_CONFIG } from '../../lib/viewModes'
 import type { ViewMode } from '../../types/userPreferences'
 import { formatDate } from '../../lib/dateUtils'
 import { summarizeSeoText } from '../../lib/seo'
+import { formatVideoDateTime, formatVideoPlatforms } from '../../lib/videoFormat'
+import { getCoverImageSrc } from '../../utils/imageFormat'
 import type { SearchState } from '../../hooks/useSearchPage'
-import type { WikiItem, PostItem, GalleryItem, AlbumItem } from '../../types/entities'
+import type { WikiItem, PostItem, GalleryItem, AlbumItem, VideoItem } from '../../types/entities'
 import { MixedSearchResultCard } from '../MixedSearchResultCard'
 import { SearchResultCard } from './SearchResultCard'
+import type { SearchResultCardConfig } from './SearchResultCard'
 import { LyricSearchResultCard } from './LyricSearchResultCard'
 import { MusicSearchResults } from './MusicSearchResults'
 import { useRoutedPagination } from '../../hooks/useRoutedPagination'
@@ -112,6 +116,20 @@ function postToConfig(post: PostItem): import('./SearchResultCard').SearchResult
   }
 }
 
+function videoToConfig(video: VideoItem): SearchResultCardConfig {
+  return {
+    id: video.id,
+    title: video.title,
+    subtitle: formatVideoPlatforms(video.platforms),
+    description: summarizeSeoText(video.description || video.note, '', 80) || undefined,
+    link: `/videos?videoId=${encodeURIComponent(video.id)}`,
+    image: getCoverImageSrc(video) || undefined,
+    tags: video.tags.slice(0, 3),
+    meta: formatVideoDateTime(video.videoTime) || undefined,
+    type: 'video',
+  }
+}
+
 export const SearchResults: React.FC<SearchResultsProps> = ({
   state,
   viewMode,
@@ -159,6 +177,7 @@ export const SearchResults: React.FC<SearchResultsProps> = ({
     music: getSearchResultCount(results.music),
     albums: getSearchResultCount(results.albums),
     lyrics: getSearchResultCount(results.lyrics),
+    videos: getSearchResultCount(results.videos),
   }
   const totalResults = Object.values(resultCounts).reduce((sum, count) => sum + count, 0)
   const paginationTotalKnown = !loading
@@ -203,6 +222,12 @@ export const SearchResults: React.FC<SearchResultsProps> = ({
     SEARCH_PAGE_PARAM_BY_CATEGORY.albums,
     paginationTotalKnown,
     results.albums.totalPages
+  )
+  const videosPagination = useSearchResultsPagination(
+    resultCounts.videos,
+    SEARCH_PAGE_PARAM_BY_CATEGORY.videos,
+    paginationTotalKnown,
+    results.videos.totalPages
   )
 
   if (loading) {
@@ -462,6 +487,27 @@ export const SearchResults: React.FC<SearchResultsProps> = ({
                       getItemKey={(album) => album.docId}
                       renderItem={(album) => (
                         <SearchResultCard config={albumToConfig(album)} viewMode={viewMode} />
+                      )}
+                    />
+                  )
+                : null}
+
+              {effectiveTab === 'all' || effectiveTab === 'videos'
+                ? resultCounts.videos > 0 && (
+                    <SearchResultSection
+                      title="视频"
+                      dockGroup={searchPaginationDockGroup}
+                      icon={<Video size={14} className="text-brand-gold" />}
+                      items={results.videos.items}
+                      pagination={videosPagination}
+                      isLoading={state.loadingCategoryPages.has('videos')}
+                      error={state.pageErrorByCategory.videos}
+                      onPageChange={(page) => onCategoryPageChange?.('videos', page)}
+                      onRetry={() => onCategoryPageChange?.('videos', videosPagination.page)}
+                      resultGridClassName={resultGridClassName}
+                      getItemKey={(video) => video.id}
+                      renderItem={(video) => (
+                        <SearchResultCard config={videoToConfig(video)} viewMode={viewMode} />
                       )}
                     />
                   )

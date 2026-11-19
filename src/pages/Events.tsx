@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { clsx } from 'clsx'
 import { EventCard } from '../components/Events/EventCard'
-import { EventFilters, type EventSortOrder } from '../components/Events/EventFilters'
+import { DatedListControls, type DateSortOrder } from '../components/DatedListControls'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import Pagination from '../components/Pagination'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
@@ -25,7 +25,7 @@ const Events = () => {
   const [, setSearchParams] = useSearchParams()
   const tagFilter = useTagFilter({ tagParam: 'tag', modeParam: 'tagMode', pageParams: ['page'] })
   const { filter } = tagFilter
-  const [sortOrder, setSortOrder] = useState<EventSortOrder>('desc')
+  const [sortOrder, setSortOrder] = useState<DateSortOrder>('desc')
   const [events, setEvents] = useState<EventItem[]>([])
   const tags = useTagSuggestions('event')
   const [totalPagesState, setTotalPages] = useState<{ scope: string; total: number }>()
@@ -79,7 +79,7 @@ const Events = () => {
     }
   }, [page, retryNonce, filter, sortOrder, scope])
 
-  const handleSortOrderChange = (value: EventSortOrder) => {
+  const handleSortOrderChange = (value: DateSortOrder) => {
     if (value === sortOrder) return
     setSortOrder(value)
     setSearchParams(
@@ -126,12 +126,14 @@ const Events = () => {
 
           <div className="mobile-detail-grid">
             <div className="min-w-0">
-              <EventFilters
-                sortOrder={sortOrder}
-                viewMode={viewMode}
-                onSortOrderChange={handleSortOrderChange}
-                onViewModeChange={(mode) => void setScopedViewMode('events', mode)}
-              />
+              <div className="mobile-filterbar justify-end">
+                <DatedListControls
+                  sortOrder={sortOrder}
+                  viewMode={viewMode}
+                  onSortOrderChange={handleSortOrderChange}
+                  onViewModeChange={(mode) => void setScopedViewMode('events', mode)}
+                />
+              </div>
 
               <ListPageContentState
                 hasItems={eventsState.items.length > 0}

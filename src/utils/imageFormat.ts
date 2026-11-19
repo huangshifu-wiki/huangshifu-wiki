@@ -180,3 +180,11 @@ export const preloadCriticalImage = (url: string, as: 'image' | 'fetch' = 'image
 export const clearFormatSupportCache = (): void => {
   formatSupportCache = null
 }
+
+export const getCoverImageSrc = (
+  cover: { coverUrl?: string | null; coverThumbnailUrl?: string | null },
+  preferOriginal = false
+) =>
+  preferOriginal
+    ? cover.coverUrl || cover.coverThumbnailUrl || ''
+    : cover.coverThumbnailUrl || cover.coverUrl || ''

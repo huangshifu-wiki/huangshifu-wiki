@@ -1,7 +1,7 @@
 export const VIEW_MODES = ['large', 'medium', 'small', 'list'] as const
 export const THEME_MODES = ['default', 'dark', 'system'] as const
 export const LIST_LOAD_MODES = ['pagination', 'incremental'] as const
-export const VIEW_MODE_SCOPES = ['music', 'events', 'wiki', 'forum', 'gallery'] as const
+export const VIEW_MODE_SCOPES = ['music', 'events', 'wiki', 'forum', 'gallery', 'videos'] as const
 
 export type ViewMode = (typeof VIEW_MODES)[number]
 export type ThemeMode = (typeof THEME_MODES)[number]
@@ -15,6 +15,7 @@ export const DEFAULT_VIEW_MODES: ViewModePreferences = {
   wiki: 'list',
   forum: 'list',
   gallery: 'medium',
+  videos: 'large',
 }
 
 export interface UserPreferences {

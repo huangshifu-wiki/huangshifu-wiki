@@ -105,6 +105,10 @@
       "description": "用户资料与账号管理"
     },
     {
+      "name": "videos",
+      "description": "视频收录与管理"
+    },
+    {
       "name": "wiki",
       "description": "百科、分支与合并请求"
     }
@@ -13783,7 +13787,8 @@
                               "wikiCategory",
                               "config",
                               "user",
-                              "ticketListing"
+                              "ticketListing",
+                              "video"
                             ]
                           },
                           "targetId": {
@@ -16470,6 +16475,7 @@
                 "galleries",
                 "ticket-listings",
                 "events",
+                "videos",
                 "users",
                 "music",
                 "albums",
@@ -17687,6 +17693,33 @@
                         "data": {
                           "type": "array",
                           "items": {
+                            "$ref": "#/components/schemas/Video"
+                          }
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "totalPages": {
+                          "type": "integer"
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["data", "total", "page", "limit", "totalPages", "hasMore"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
                             "$ref": "#/components/schemas/User"
                           }
                         },
@@ -18205,7 +18238,16 @@
             "description": "管理资源类型；每种方法仅接受此处列出的分支。",
             "schema": {
               "type": "string",
-              "enum": ["wiki", "posts", "galleries", "ticket-listings", "events", "users", "locks"]
+              "enum": [
+                "wiki",
+                "posts",
+                "galleries",
+                "ticket-listings",
+                "events",
+                "videos",
+                "users",
+                "locks"
+              ]
             }
           },
           {
@@ -18481,6 +18523,15 @@
                       "type": "object",
                       "properties": {
                         "item": {
+                          "$ref": "#/components/schemas/Video"
+                        }
+                      },
+                      "required": ["item"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
                           "$ref": "#/components/schemas/User"
                         }
                       },
@@ -18573,6 +18624,7 @@
                 "galleries",
                 "ticket-listings",
                 "events",
+                "videos",
                 "music",
                 "albums",
                 "announcements",
@@ -18704,6 +18756,7 @@
                 "galleries",
                 "ticket-listings",
                 "events",
+                "videos",
                 "music",
                 "albums",
                 "announcements",
@@ -18817,6 +18870,7 @@
                 "galleries",
                 "ticket-listings",
                 "events",
+                "videos",
                 "music",
                 "albums",
                 "announcements",
@@ -23523,6 +23577,15 @@
             }
           },
           {
+            "name": "videosPage",
+            "in": "query",
+            "required": false,
+            "description": "videosPage 查询参数。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "detail",
             "in": "query",
             "required": false,
@@ -23704,6 +23767,33 @@
                           },
                           "required": ["items", "total", "page", "limit", "totalPages", "hasMore"]
                         },
+                        "videos": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Video"
+                              }
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "totalPages": {
+                              "type": "integer"
+                            },
+                            "hasMore": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["items", "total", "page", "limit", "totalPages", "hasMore"]
+                        },
                         "searchMeta": {
                           "type": "object",
                           "properties": {
@@ -23746,6 +23836,7 @@
                         "music",
                         "albums",
                         "lyrics",
+                        "videos",
                         "searchMeta"
                       ]
                     },
@@ -23914,6 +24005,33 @@
                           },
                           "required": ["items", "total", "page", "limit", "totalPages", "hasMore"]
                         },
+                        "videos": {
+                          "type": "object",
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/Video"
+                              }
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "totalPages": {
+                              "type": "integer"
+                            },
+                            "hasMore": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["items", "total", "page", "limit", "totalPages", "hasMore"]
+                        },
                         "searchMeta": {
                           "type": "object",
                           "properties": {
@@ -23965,6 +24083,7 @@
                         "music",
                         "albums",
                         "lyrics",
+                        "videos",
                         "searchMeta"
                       ]
                     }
@@ -25205,6 +25324,10 @@
                               {
                                 "type": "string",
                                 "const": "album"
+                              },
+                              {
+                                "type": "string",
+                                "const": "video"
                               }
                             ]
                           },
@@ -50668,6 +50791,738 @@
         },
         "x-express-path": "/api/events/:id"
       }
+    },
+    "/api/videos": {
+      "get": {
+        "tags": ["videos"],
+        "summary": "读取 videos",
+        "description": "公开分页列表，支持 platform、tag、tagMode=any|all、sortOrder=asc|desc、page、limit。\n\n允许匿名访问，也可携带 API 密钥；身份可能改变可见内容\n\n权限与业务条件：公开/可选身份。",
+        "operationId": "get_api_videos",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "description": "精确匹配任一相关平台的名称。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "description": "可重复传入的标签筛选值。",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          {
+            "name": "tagMode",
+            "in": "query",
+            "required": false,
+            "description": "tagMode 查询参数。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "description": "sortOrder 查询参数。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，最小按 1 处理。",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，限制到 1–100；非法值回退默认。",
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "videos": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Video"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "totalPages": {
+                      "type": "integer"
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["videos", "total", "page", "limit", "totalPages", "hasMore"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数或业务条件不合法",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["videos"],
+        "summary": "创建/提交/触发 videos",
+        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "operationId": "post_api_videos",
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "video": {
+                      "$ref": "#/components/schemas/Video"
+                    }
+                  },
+                  "required": ["video"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数或业务条件不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/ValidationError" },
+                    { "$ref": "#/components/schemas/ShortError" }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限、账号状态或资源归属不允许",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "处理器或依赖服务返回的业务错误",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoWriteRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/videos/tags": {
+      "get": {
+        "tags": ["videos"],
+        "summary": "读取 videos / tags",
+        "description": "允许匿名访问，也可携带 API 密钥；身份可能改变可见内容\n\n权限与业务条件：公开/可选身份。",
+        "operationId": "get_api_videos_tags",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": ["tags"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/videos/platforms": {
+      "get": {
+        "tags": ["videos"],
+        "summary": "读取 videos / platforms",
+        "description": "允许匿名访问，也可携带 API 密钥；身份可能改变可见内容\n\n权限与业务条件：公开/可选身份。",
+        "operationId": "get_api_videos_platforms",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "platforms": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": ["platforms"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/videos/{id}": {
+      "get": {
+        "tags": ["videos"],
+        "summary": "读取 videos",
+        "description": "允许匿名访问，也可携带 API 密钥；身份可能改变可见内容\n\n权限与业务条件：公开/可选身份。",
+        "operationId": "get_api_videos_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "目标记录的内部 ID。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "video": {
+                      "$ref": "#/components/schemas/Video"
+                    }
+                  },
+                  "required": ["video"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在、不可见或条件服务未启用",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["videos"],
+        "summary": "更新/执行 videos",
+        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "operationId": "put_api_videos_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "目标记录的内部 ID。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "video": {
+                      "$ref": "#/components/schemas/Video"
+                    }
+                  },
+                  "required": ["video"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数或业务条件不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    { "$ref": "#/components/schemas/ValidationError" },
+                    { "$ref": "#/components/schemas/ShortError" }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限、账号状态或资源归属不允许",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在、不可见或条件服务未启用",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "处理器或依赖服务返回的业务错误",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoWriteRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["videos"],
+        "summary": "删除/移除 videos",
+        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "operationId": "delete_api_videos_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "目标记录的内部 ID。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["success"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限、账号状态或资源归属不允许",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在、不可见或条件服务未启用",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/restore": {
+      "post": {
+        "tags": ["videos"],
+        "summary": "创建/提交/触发 videos / restore",
+        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "operationId": "post_api_videos_id_restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "目标记录的内部 ID。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "video": {
+                      "$ref": "#/components/schemas/Video"
+                    }
+                  },
+                  "required": ["video"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数或业务条件不合法",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限、账号状态或资源归属不允许",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在、不可见或条件服务未启用",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/permanent": {
+      "delete": {
+        "tags": ["videos"],
+        "summary": "删除/移除 videos / permanent",
+        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "operationId": "delete_api_videos_id_permanent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "目标记录的内部 ID。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["success"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "凭证无效、缺失或当前密码校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限、账号状态或资源归属不允许",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在、不可见或条件服务未启用",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShortError" }
+              }
+            }
+          },
+          "429": {
+            "description": "触发账号或 IP 限流，配额由站点配置决定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -52765,6 +53620,132 @@
           "updatedAt",
           "posters"
         ]
+      },
+      "VideoPlatformLink": {
+        "type": "object",
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 50 },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "default": "",
+            "description": "原视频的 HTTP 或 HTTPS 地址；未填写时为空字符串。"
+          }
+        },
+        "required": ["label"]
+      },
+      "Video": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "platforms": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/VideoPlatformLink" }
+          },
+          "videoTime": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "description": { "type": "string" },
+          "note": { "type": "string" },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "coverAssetId": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "coverUrl": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "coverName": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "coverThumbnailUrl": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "coverThumbnailStatus": {
+            "anyOf": [
+              { "type": "string", "enum": ["pending", "processing", "completed", "failed"] },
+              { "type": "null" }
+            ]
+          },
+          "createdByUid": { "type": "string" },
+          "createdByName": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "updatedByUid": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "updatedByName": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "isDeleted": { "type": "boolean" },
+          "deletedAt": {
+            "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }]
+          },
+          "deletedBy": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": [
+          "id",
+          "title",
+          "platforms",
+          "videoTime",
+          "description",
+          "note",
+          "tags",
+          "coverAssetId",
+          "coverUrl",
+          "coverName",
+          "coverThumbnailUrl",
+          "coverThumbnailStatus",
+          "createdByUid",
+          "createdByName",
+          "updatedByUid",
+          "updatedByName",
+          "isDeleted",
+          "deletedAt",
+          "deletedBy",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "VideoWriteRequest": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "platforms": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/VideoPlatformLink" }
+          },
+          "videoTime": {
+            "anyOf": [{ "type": "string", "maxLength": 32 }, { "type": "null" }]
+          },
+          "description": { "default": "", "type": "string", "maxLength": 50000 },
+          "note": { "default": "", "type": "string", "maxLength": 5000 },
+          "tags": {
+            "default": [],
+            "maxItems": 30,
+            "type": "array",
+            "items": { "type": "string", "maxLength": 50 }
+          },
+          "coverAssetId": {
+            "default": null,
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+          },
+          "uploadSessionId": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+          }
+        },
+        "required": ["title", "platforms"]
       },
       "EditLock": {
         "type": "object",

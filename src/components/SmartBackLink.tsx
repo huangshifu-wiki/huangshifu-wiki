@@ -19,6 +19,7 @@ const ORIGIN_BACK_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/music\//, '返回歌曲'],
   [/^\/album\//, '返回专辑'],
   [/^\/events(?:\/|$)/, '返回活动'],
+  [/^\/videos(?:\/|$)/, '返回视频'],
   [/^\/gallery\/?$/, '返回图集列表'],
   [/^\/forum\/?$/, '返回论坛列表'],
   [/^\/users\//, '返回个人主页'],

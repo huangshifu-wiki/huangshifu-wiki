@@ -6,6 +6,7 @@ import {
   Search,
   Settings,
   Ticket,
+  Video,
 } from '@/src/components/icons'
 import { Link } from 'react-router-dom'
 
@@ -35,6 +36,11 @@ const MORE_ENTRIES: MoreEntry[] = [
     to: '/tickets',
     label: '盘票',
     Icon: Ticket,
+  },
+  {
+    to: '/videos',
+    label: '视频',
+    Icon: Video,
   },
   {
     to: '/search',

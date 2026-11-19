@@ -11,6 +11,7 @@ export type PageSkeletonVariant =
   | 'music'
   | 'forum'
   | 'events'
+  | 'videos'
   | 'notifications'
   | 'search'
   | 'admin'
@@ -146,6 +147,28 @@ export const PageSkeleton: React.FC<PageSkeletonProps> = ({ variant = 'default' 
                 <div className="min-w-0 flex-1 space-y-2">
                   <SkeletonLine className="h-4 w-2/3" />
                   <SkeletonLine className="h-3 w-1/3" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </SkeletonShell>
+    )
+  }
+
+  if (variant === 'videos') {
+    return (
+      <SkeletonShell>
+        <div className="mobile-page-container">
+          <SkeletonLine className="mb-3 h-10 w-32" />
+          <SkeletonLine className="mb-5 h-9 w-full" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="overflow-hidden rounded-lg border border-border bg-surface">
+                <SkeletonLine className="aspect-video w-full rounded-none" />
+                <div className="space-y-2 p-3">
+                  <SkeletonLine className="h-4 w-3/4" />
+                  <SkeletonLine className="h-3 w-1/2" />
                 </div>
               </div>
             ))}

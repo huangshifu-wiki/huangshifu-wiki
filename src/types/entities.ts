@@ -340,6 +340,30 @@ export interface EventItem {
   posters: EventPosterItem[]
 }
 
+export interface VideoItem {
+  id: string
+  title: string
+  platforms: ContentLink[]
+  videoTime: string | null
+  description: string
+  note: string
+  tags: string[]
+  coverAssetId: string | null
+  coverUrl: string | null
+  coverName: string | null
+  coverThumbnailUrl?: string | null
+  coverThumbnailStatus?: ThumbnailStatus | null
+  createdByUid: string
+  createdByName: string | null
+  updatedByUid: string | null
+  updatedByName: string | null
+  isDeleted?: boolean
+  deletedAt?: string | null
+  deletedBy?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface AnnouncementItem {
   id: string
   content: string
@@ -458,6 +482,7 @@ export interface AdminDataItem {
   cover?: string
   coverThumbnail?: string
   content?: string
+  platforms?: ContentLink[]
   description?: string
   artist?: string
   artists?: string[]

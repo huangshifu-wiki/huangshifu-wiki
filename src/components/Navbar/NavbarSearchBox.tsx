@@ -7,6 +7,7 @@ import { useDismissableLayer } from '../../hooks/useClickOutside'
 import { useTraditionalSearch } from '../../hooks/useSearch'
 import type { SearchSuggestion } from '../../hooks/useSearch'
 import { Button, Input } from '@/src/components/ui'
+import { getSuggestionUrl, suggestionClasses, suggestionLabels } from '../search/searchSuggestions'
 
 /**
  * 导航栏紧凑搜索框：位于通知按钮左侧。
@@ -79,57 +80,13 @@ export const NavbarSearchBox: React.FC = () => {
     submitSearch()
   }
 
-  const getSuggestionTypeLabel = (type: SearchSuggestion['type']) => {
-    switch (type) {
-      case 'keyword':
-        return '搜索'
-      case 'wiki':
-        return '百科'
-      case 'music':
-        return '音乐'
-      case 'album':
-        return '专辑'
-      default:
-        return '帖子'
-    }
-  }
-
-  const getSuggestionTypeClass = (type: SearchSuggestion['type']) => {
-    switch (type) {
-      case 'keyword':
-        return 'bg-surface-alt text-text-secondary'
-      case 'wiki':
-        return 'theme-tag'
-      case 'music':
-        return 'theme-status-error'
-      case 'album':
-        return 'theme-status-warning'
-      default:
-        return 'bg-surface-alt text-text-secondary'
-    }
-  }
-
-  // 建议条目对应目标页；keyword 类型无 URL（触发搜索）
-  const getSuggestionUrl = (s: SearchSuggestion): string | null => {
-    if (s.type === 'wiki' && s.id) return `/wiki/${s.id}`
-    if (s.type === 'post' && s.id) return `/forum/${s.id}`
-    if (s.type === 'music' && s.id) return `/music/${s.id}`
-    if (s.type === 'album' && s.id) return `/album/${s.id}`
-    return null
-  }
-
   const handleSuggestionClick = (s: SearchSuggestion) => {
     dismiss()
     if (s.type === 'keyword') {
       navigate('/search?q=' + encodeURIComponent(s.text))
-    } else if (s.type === 'wiki' && s.id) {
-      navigate(`/wiki/${s.id}`)
-    } else if (s.type === 'post' && s.id) {
-      navigate(`/forum/${s.id}`)
-    } else if (s.type === 'music' && s.id) {
-      navigate(`/music/${s.id}`)
-    } else if (s.type === 'album' && s.id) {
-      navigate(`/album/${s.id}`)
+    } else {
+      const url = getSuggestionUrl(s)
+      if (url) navigate(url)
     }
   }
 
@@ -235,10 +192,10 @@ export const NavbarSearchBox: React.FC = () => {
                       <span
                         className={clsx(
                           'shrink-0 px-2 py-0.5 rounded text-[10px] font-medium',
-                          getSuggestionTypeClass(s.type)
+                          suggestionClasses[s.type]
                         )}
                       >
-                        {getSuggestionTypeLabel(s.type)}
+                        {suggestionLabels[s.type]}
                       </span>
                       <span
                         className={clsx(
@@ -276,10 +233,10 @@ export const NavbarSearchBox: React.FC = () => {
                     <span
                       className={clsx(
                         'shrink-0 px-2 py-0.5 rounded text-[10px] font-medium',
-                        getSuggestionTypeClass(s.type)
+                        suggestionClasses[s.type]
                       )}
                     >
-                      {getSuggestionTypeLabel(s.type)}
+                      {suggestionLabels[s.type]}
                     </span>
                     <span
                       className={clsx(

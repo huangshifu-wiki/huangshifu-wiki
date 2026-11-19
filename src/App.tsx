@@ -39,6 +39,7 @@ const Forum = routeLoaders.Forum.Component
 const Music = routeLoaders.Music.Component
 const Gallery = routeLoaders.Gallery.Component
 const Events = routeLoaders.Events.Component
+const Videos = routeLoaders.Videos.Component
 const Tickets = routeLoaders.Tickets.Component
 const EventDetail = routeLoaders.EventDetail.Component
 const GalleryDetail = routeLoaders.GalleryDetail.Component
@@ -67,6 +68,7 @@ const publicRoutes = (
     <Route path="/gallery/:galleryId" element={<GalleryDetail />} />
     <Route path="/events" element={<Events />} />
     <Route path="/events/:slug" element={<EventDetail />} />
+    <Route path="/videos" element={<Videos />} />
     <Route path="/tickets/*" element={<Tickets />} />
     <Route path="/music" element={<Music />} />
     <Route path="/music/links" element={<Navigate to="/admin/music" replace />} />

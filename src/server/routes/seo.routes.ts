@@ -8,6 +8,7 @@ import {
   logger,
   type SitemapEntry,
 } from '../utils'
+import { getVideoCacheGeneration } from '../services/videoModeration.service'
 
 const SITEMAP_CACHE_KEY = 'seo:sitemap'
 const SITEMAP_CACHE_TTL_SEC = 600
@@ -30,7 +31,7 @@ const ROBOTS_DISALLOWED_PATHS = [
 
 // 汇总公开内容 URL：Wiki/Post/Gallery 要求已发布且未删除，其余仅要求未删除
 const loadSitemapEntries = async (): Promise<SitemapEntry[]> => {
-  const [wikis, posts, galleries, events, tracks, albums] = await Promise.all([
+  const [wikis, posts, galleries, events, tracks, albums, latestVideo] = await Promise.all([
     prisma.wikiPage.findMany({
       where: { status: 'published', deletedAt: null },
       select: { slug: true, updatedAt: true },
@@ -55,6 +56,11 @@ const loadSitemapEntries = async (): Promise<SitemapEntry[]> => {
       where: { deletedAt: null },
       select: { slug: true, updatedAt: true },
     }),
+    prisma.video.findFirst({
+      where: { deletedAt: null },
+      orderBy: { updatedAt: 'desc' },
+      select: { updatedAt: true },
+    }),
   ])
 
   const entries = new Map<string, SitemapEntry>()
@@ -71,6 +77,7 @@ const loadSitemapEntries = async (): Promise<SitemapEntry[]> => {
   events.forEach((item) => addEntry(`/events/${item.slug}`, item.updatedAt))
   tracks.forEach((item) => addEntry(`/music/${item.slug}`, item.updatedAt))
   albums.forEach((item) => addEntry(`/album/${item.slug}`, item.updatedAt))
+  if (latestVideo) addEntry('/videos', latestVideo.updatedAt)
 
   // 首页 lastmod 取全部内容的最新更新时间
   const latest = [...entries.values()].reduce<Date | null>(
@@ -88,8 +95,11 @@ const getSitemapEntries = async (): Promise<SitemapEntry[]> => {
   if (cached) {
     return cached
   }
+  const generation = getVideoCacheGeneration()
   const entries = await loadSitemapEntries()
-  enhancedCache.set(SITEMAP_CACHE_KEY, entries, SITEMAP_CACHE_TTL_SEC)
+  if (generation === getVideoCacheGeneration()) {
+    enhancedCache.set(SITEMAP_CACHE_KEY, entries, SITEMAP_CACHE_TTL_SEC)
+  }
   return entries
 }
 
