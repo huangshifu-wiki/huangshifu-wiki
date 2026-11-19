@@ -16,61 +16,19 @@
  *   - 确保测试数据库与开发数据库隔离
  */
 
-import dotenv from 'dotenv'
 import { execFileSync } from 'child_process'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import {
+  loadTestDatabaseTarget,
+  testDatabaseChildEnv,
+  testDatabasePgUrl,
+  type TestDatabaseTarget,
+} from './test-db-guard'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// 以 .env.test 提供默认值，但保留调用方显式传入的 DATABASE_URL
-dotenv.config({ path: path.resolve(__dirname, '../.env.test') })
-
-const DATABASE_URL = process.env.DATABASE_URL
 const npxCommand = process.platform === 'win32' ? 'npx.cmd' : 'npx'
-
-if (!DATABASE_URL) {
-  console.error('❌ 错误：未找到 DATABASE_URL 环境变量')
-  console.error('请确保 .env.test 文件存在并包含 DATABASE_URL')
-  process.exit(1)
-}
-
-interface DatabaseConfig {
-  user: string
-  password: string
-  host: string
-  port: string
-  database: string
-  adminUrl: string
-}
-
-// 解析数据库连接信息
-function parseDatabaseUrl(url: string): DatabaseConfig {
-  try {
-    const parsedUrl = new URL(url)
-    const database = parsedUrl.pathname.replace(/^\/+/, '')
-    if (!database) {
-      throw new Error('DATABASE_URL 缺少数据库名称')
-    }
-
-    const adminUrl = new URL(url)
-    adminUrl.pathname = '/postgres'
-
-    return {
-      user: decodeURIComponent(parsedUrl.username),
-      password: decodeURIComponent(parsedUrl.password),
-      host: parsedUrl.hostname,
-      port: parsedUrl.port || '5432',
-      database,
-      adminUrl: adminUrl.toString(),
-    }
-  } catch (error) {
-    console.error('❌ 解析 DATABASE_URL 失败:', error)
-    process.exit(1)
-  }
-}
-
-const dbConfig = parseDatabaseUrl(DATABASE_URL)
 
 function getExecErrorMessage(error: unknown): string {
   if (
@@ -92,7 +50,7 @@ function runPrismaCommand(
   execFileSync(npxCommand, ['prisma', ...args], {
     cwd: path.resolve(__dirname, '..'),
     env: {
-      ...process.env,
+      ...testDatabaseChildEnv(),
       NODE_ENV: 'test',
       ...(options?.databaseUrl ? { DATABASE_URL: options.databaseUrl } : {}),
     },
@@ -101,39 +59,25 @@ function runPrismaCommand(
   })
 }
 
-// 检查数据库名称是否包含 "test"
-if (!dbConfig.database.includes('test')) {
-  console.error('❌ 安全检查失败：数据库名称必须包含 "test"')
-  console.error(`当前数据库名称: ${dbConfig.database}`)
-  console.error('这可以防止意外操作生产或开发数据库')
-  process.exit(1)
-}
-
-console.log('========================================')
-console.log('测试数据库初始化脚本')
-console.log('========================================')
-console.log(`数据库主机: ${dbConfig.host}:${dbConfig.port}`)
-console.log(`数据库名称: ${dbConfig.database}`)
-console.log('========================================\n')
-
 // 创建数据库（如果不存在）
-function createDatabaseIfNotExists() {
+function createDatabaseIfNotExists(target: TestDatabaseTarget) {
   console.log('📦 步骤 1: 检查并创建测试数据库...')
 
   try {
-    const escapedDatabaseName = dbConfig.database.replace(/"/g, '""')
+    const adminUrl = new URL(target.connectionString)
+    adminUrl.pathname = '/postgres'
 
-    console.log(`📝 创建数据库 "${dbConfig.database}"（若不存在）...`)
+    console.log(`📝 创建数据库 "${target.database}"（若不存在）...`)
     runPrismaCommand(['db', 'execute', '--stdin'], {
       stdio: 'pipe',
-      databaseUrl: dbConfig.adminUrl,
-      input: `CREATE DATABASE "${escapedDatabaseName}";`,
+      databaseUrl: adminUrl.href,
+      input: `CREATE DATABASE "${target.database}";`,
     })
-    console.log(`✅ 数据库 "${dbConfig.database}" 创建成功\n`)
+    console.log(`✅ 数据库 "${target.database}" 创建成功\n`)
   } catch (error) {
     const message = getExecErrorMessage(error)
     if (message.includes('already exists')) {
-      console.log(`✅ 数据库 "${dbConfig.database}" 已存在\n`)
+      console.log(`✅ 数据库 "${target.database}" 已存在\n`)
       return
     }
 
@@ -173,7 +117,7 @@ function generatePrismaClient() {
 }
 
 // 可选：运行种子数据
-function runSeed() {
+function runSeed(connectionString: string) {
   const shouldSeed = process.argv.includes('--seed')
 
   if (!shouldSeed) {
@@ -184,7 +128,7 @@ function runSeed() {
   console.log('📦 步骤 4: 运行种子数据...')
 
   try {
-    runPrismaCommand(['db', 'seed'])
+    runPrismaCommand(['db', 'seed'], { databaseUrl: testDatabasePgUrl(connectionString) })
     console.log('✅ 种子数据完成\n')
   } catch (error) {
     console.error('❌ 种子数据失败:', error)
@@ -195,10 +139,12 @@ function runSeed() {
 // 主函数
 async function main() {
   try {
-    createDatabaseIfNotExists()
+    const target = await loadTestDatabaseTarget('初始化测试数据库', 'prisma-cli')
+    console.log(`测试数据库初始化：${target.endpoint}\n`)
+    createDatabaseIfNotExists(target)
     generatePrismaClient()
     runMigrations()
-    runSeed()
+    runSeed(target.connectionString)
 
     console.log('========================================')
     console.log('✅ 测试数据库初始化完成！')

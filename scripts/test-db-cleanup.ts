@@ -13,82 +13,23 @@
  *
  * 参数：
  *   --drop-db: 完全删除数据库（危险操作）
- *   --force: 跳过确认提示
+ *   --force: 跳过普通清理确认，不跳过数据库目标校验
  *
  * 环境变量：
  *   - 从 .env.test 文件加载测试数据库配置
  */
 
-import dotenv from 'dotenv'
 import { execFileSync } from 'child_process'
-import path from 'path'
-import { fileURLToPath } from 'url'
 import readline from 'readline'
 import { createPrismaClient } from '../src/server/prismaClient'
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-
-// 只加载测试环境变量，避免被 .env.local / .env 覆盖 DATABASE_URL
-dotenv.config({ path: path.resolve(__dirname, '../.env.test') })
-process.env.DOTENV_CONFIG_QUIET = 'true'
-
-const DATABASE_URL = process.env.DATABASE_URL
-
-if (!DATABASE_URL) {
-  console.error('❌ 错误：未找到 DATABASE_URL 环境变量')
-  console.error('请确保 .env.test 文件存在并包含 DATABASE_URL')
-  process.exit(1)
-}
-
-// 解析数据库连接信息
-function parseDatabaseUrl(url: string) {
-  try {
-    const regex = /postgresql:\/\/([^:]+):([^@]+)@([^:]+):(\d+)\/(.+)/
-    const match = url.match(regex)
-
-    if (!match) {
-      throw new Error('无法解析 DATABASE_URL')
-    }
-
-    return {
-      user: match[1],
-      password: match[2],
-      host: match[3],
-      port: match[4],
-      database: match[5],
-    }
-  } catch (error) {
-    console.error('❌ 解析 DATABASE_URL 失败:', error)
-    process.exit(1)
-  }
-}
-
-const dbConfig = parseDatabaseUrl(DATABASE_URL)
-const escapedDatabaseName = dbConfig.database.replace(/'/g, "''")
-
-// 安全检查：数据库名称必须明确匹配测试环境命名约定
-const isAllowedTestDatabase =
-  dbConfig.database === 'huangshifu_wiki_test' ||
-  dbConfig.database.startsWith('hsf_test_') ||
-  dbConfig.database.endsWith('_test')
-
-if (!isAllowedTestDatabase) {
-  console.error('❌ 安全检查失败：数据库名称必须是受允许的测试数据库命名')
-  console.error(`当前数据库名称: ${dbConfig.database}`)
-  console.error('这可以防止意外清理生产或开发数据库')
-  process.exit(1)
-}
+import {
+  loadTestDatabaseTarget,
+  testDatabaseChildEnv,
+  type TestDatabaseTarget,
+} from './test-db-guard'
 
 const shouldDropDb = process.argv.includes('--drop-db')
 const shouldForce = process.argv.includes('--force')
-
-console.log('========================================')
-console.log('测试数据库清理脚本')
-console.log('========================================')
-console.log(`数据库主机: ${dbConfig.host}:${dbConfig.port}`)
-console.log(`数据库名称: ${dbConfig.database}`)
-console.log(`操作类型: ${shouldDropDb ? '删除数据库' : '清空数据'}`)
-console.log('========================================\n')
 
 // 用户确认
 async function confirmAction(): Promise<boolean> {
@@ -134,7 +75,9 @@ async function truncateAllTables() {
 
     for (const { tablename } of tables) {
       console.log(`  清空表: ${tablename}`)
-      await prisma.$executeRawUnsafe(`TRUNCATE TABLE "${tablename}" CASCADE;`)
+      await prisma.$executeRawUnsafe(
+        `TRUNCATE TABLE public."${tablename.replace(/"/g, '""')}" CASCADE;`
+      )
     }
 
     // 重新启用外键检查
@@ -150,27 +93,39 @@ async function truncateAllTables() {
 }
 
 // 删除数据库
-async function dropDatabase() {
+async function dropDatabase(target: TestDatabaseTarget) {
   console.log('📦 删除测试数据库...\n')
 
   try {
+    const env = testDatabaseChildEnv()
+    if (target.dbPassword) env.PGPASSWORD = target.dbPassword
+    const parameters = new URL(target.connectionString).searchParams
+    for (const [parameter, variable] of [
+      ['sslmode', 'PGSSLMODE'],
+      ['sslrootcert', 'PGSSLROOTCERT'],
+      ['connect_timeout', 'PGCONNECT_TIMEOUT'],
+      ['application_name', 'PGAPPNAME'],
+    ]) {
+      const value = parameters.get(parameter)
+      if (value !== null) env[variable] = value
+    }
     // 断开所有连接
     execFileSync(
       'psql',
       [
         '-h',
-        dbConfig.host,
+        target.host,
         '-p',
-        dbConfig.port,
+        target.port,
         '-U',
-        dbConfig.user,
+        target.user,
         '-d',
         'postgres',
         '-c',
-        `SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity WHERE pg_stat_activity.datname = '${escapedDatabaseName}' AND pid <> pg_backend_pid();`,
+        `SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity WHERE pg_stat_activity.datname = '${target.database}' AND pid <> pg_backend_pid();`,
       ],
       {
-        env: { ...process.env, PGPASSWORD: dbConfig.password },
+        env,
         stdio: 'pipe',
       }
     )
@@ -178,14 +133,14 @@ async function dropDatabase() {
     // 删除数据库
     execFileSync(
       'dropdb',
-      ['-h', dbConfig.host, '-p', dbConfig.port, '-U', dbConfig.user, dbConfig.database],
+      ['-h', target.host, '-p', target.port, '-U', target.user, target.database],
       {
-        env: { ...process.env, PGPASSWORD: dbConfig.password },
+        env,
         stdio: 'inherit',
       }
     )
 
-    console.log(`\n✅ 数据库 "${dbConfig.database}" 已删除\n`)
+    console.log(`\n✅ 数据库 "${target.database}" 已删除\n`)
   } catch (error) {
     console.error('❌ 删除数据库失败:', error)
     console.error('\n请确保：')
@@ -199,6 +154,9 @@ async function dropDatabase() {
 // 主函数
 async function main() {
   try {
+    const action = shouldDropDb ? '删除测试数据库' : '清空测试数据库'
+    const target = await loadTestDatabaseTarget(action)
+    console.log(`${action}：${target.endpoint}\n`)
     const confirmed = await confirmAction()
 
     if (!confirmed) {
@@ -207,7 +165,7 @@ async function main() {
     }
 
     if (shouldDropDb) {
-      await dropDatabase()
+      await dropDatabase(target)
     } else {
       await truncateAllTables()
     }

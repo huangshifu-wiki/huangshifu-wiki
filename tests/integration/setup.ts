@@ -2,14 +2,13 @@
  * 集成测试全局配置
  *
  * 功能：
- * 1. 加载测试环境变量（.env.test）
+ * 1. 使用集成测试配置已校验的数据库地址
  * 2. 初始化测试数据库连接
  * 3. 提供全局测试工具函数
  * 4. 测试后清理数据库数据
  */
 
 import { beforeAll, afterAll, beforeEach } from 'vitest'
-import dotenv from 'dotenv'
 import type { User } from '@prisma/client'
 import { createPrismaClient } from '../../src/server/prismaClient'
 import type { SignOptions } from 'jsonwebtoken'
@@ -20,9 +19,6 @@ import { setLogLevel } from '../../src/server/utils/logger'
 beforeEach(() => {
   setLogLevel('error')
 })
-
-// 加载测试环境变量
-dotenv.config({ path: '.env.test', quiet: true })
 
 const verboseIntegrationLogging = process.env.DEBUG_INTEGRATION === '1'
 const PASSWORD_SALT_ROUNDS = getPasswordSaltRounds()
@@ -80,10 +76,6 @@ export function nextTestNumericSlug() {
  */
 beforeAll(async () => {
   console.log('[Integration Test] Starting test suite...')
-  console.log(
-    '[Integration Test] Database URL:',
-    process.env.DATABASE_URL?.replace(/:[^:@]+@/, ':***@')
-  )
 
   try {
     // 测试数据库连接
