@@ -111,14 +111,14 @@ const Events = () => {
   return (
     <ListPageLoadingBoundary variant="events" isInitialLoading={eventsState.isInitialLoading}>
       <div className="gufeng-events-page mobile-page-shell">
-        <div className="mobile-page-container" aria-busy={eventsState.isRefreshing || undefined}>
+        <div className="mobile-page-container">
           <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <Calendar aria-hidden="true" />
                 游记
               </h1>
-              {eventsState.isRefreshing && <Spinner size="sm" label="游记刷新中" />}
+              {eventsState.isPending && <Spinner size="sm" label="游记刷新中" />}
             </div>
             <MobileTagFilters scopeKey="events" {...tagPanelProps} />
           </header>
@@ -135,7 +135,8 @@ const Events = () => {
               </div>
 
               <ListPageContentState
-                hasItems={eventsState.items.length > 0}
+                hasItems={eventsState.hasItems}
+                isPending={eventsState.isPending}
                 error={eventsState.error}
                 onRetry={eventsState.retry}
                 staleDescription="当前数据可能不是最新内容。"

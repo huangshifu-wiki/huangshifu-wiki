@@ -1,42 +1,43 @@
 export interface IncrementalListLoadSource {
   isInitialLoading: boolean
+  loadingInitial?: boolean
   error: unknown | null
   initialError: unknown | null
   retry: () => void | Promise<void>
 }
 
-export interface ListLoadStateSource<T> {
-  items: readonly T[]
+interface ListLoadStateSource {
+  items: readonly unknown[]
   loading: boolean
   error: unknown | null
   retry: () => void
   incremental: IncrementalListLoadSource | null
 }
 
-export interface ListLoadState<T> {
-  items: readonly T[]
+interface ListLoadState {
+  hasItems: boolean
+  isPending: boolean
   isInitialLoading: boolean
-  isRefreshing: boolean
   error: unknown | null
   loadMoreError: unknown | null
   retry: () => void
 }
 
-export function getListLoadState<T>({
+export function getListLoadState({
   items,
   loading,
   error,
   retry,
   incremental,
-}: ListLoadStateSource<T>): ListLoadState<T> {
+}: ListLoadStateSource): ListLoadState {
   const isLoading = incremental?.isInitialLoading ?? loading
-  const listError = incremental ? incremental.initialError : error
+  const hasItems = items.length > 0
 
   return {
-    items,
-    isInitialLoading: isLoading && items.length === 0,
-    isRefreshing: isLoading && items.length > 0,
-    error: listError,
+    hasItems,
+    isPending: isLoading || (incremental?.loadingInitial ?? false),
+    isInitialLoading: isLoading && !hasItems,
+    error: incremental ? incremental.initialError : error,
     loadMoreError: incremental?.initialError === null ? incremental.error : null,
     retry: incremental?.retry ?? retry,
   }

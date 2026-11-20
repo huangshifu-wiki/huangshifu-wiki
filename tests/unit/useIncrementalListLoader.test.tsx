@@ -84,6 +84,32 @@ describe('useIncrementalListLoader preserveItemsOnReset', () => {
     })
     await waitFor(() => expect(screen.getByTestId('items')).toHaveTextContent('b'))
   })
+
+  it('重新启用后首批加载失败时不恢复停用前的条目和总数', async () => {
+    const { result, rerender } = renderHook(
+      ({ enabled, filter }) =>
+        useIncrementalListLoader<Item>({
+          enabled,
+          pageSize: 10,
+          resetKey: filter,
+          preserveItemsOnReset: true,
+          fetchPage: async () => {
+            if (filter === 'B') throw new Error('筛选失败')
+            return { items: [{ id: 'A' }], total: 12 }
+          },
+          getItemKey: (item) => item.id,
+        }),
+      { initialProps: { enabled: true, filter: 'A' } }
+    )
+    await waitFor(() => expect(result.current.items).toEqual([{ id: 'A' }]))
+
+    rerender({ enabled: false, filter: 'B' })
+    rerender({ enabled: true, filter: 'B' })
+
+    await waitFor(() => expect(result.current.initialError).toEqual(new Error('筛选失败')))
+    expect(result.current.items).toEqual([])
+    expect(result.current.total).toBe(0)
+  })
 })
 
 let failInitialRequest = true

@@ -17,15 +17,25 @@ export const ListPageLoadingBoundary = ({
   isInitialLoading,
   children,
 }: ListPageLoadingBoundaryProps): React.ReactElement => {
-  if (isInitialLoading) {
+  if (useInitialListLoading(isInitialLoading)) {
     return <PageSkeleton variant={variant} />
   }
 
   return <>{children}</>
 }
 
+export function useInitialListLoading(loadingWithoutItems: boolean): boolean {
+  const [hasShownContent, setHasShownContent] = React.useState(!loadingWithoutItems)
+  // 保留已经展示过的页面框架，包括空列表和请求失败后的界面。
+  if (!loadingWithoutItems && !hasShownContent) {
+    setHasShownContent(true)
+  }
+  return loadingWithoutItems && !hasShownContent
+}
+
 export interface ListPageContentStateProps {
   hasItems: boolean
+  isPending?: boolean
   error: unknown | null
   onRetry: () => void
   staleDescription?: React.ReactNode
@@ -35,29 +45,33 @@ export interface ListPageContentStateProps {
 
 export const ListPageContentState = ({
   hasItems,
+  isPending,
   error,
   onRetry,
   staleDescription,
   empty,
   children,
 }: ListPageContentStateProps): React.ReactElement => {
-  if (!hasItems && error) {
-    return <LoadErrorState error={error} onRetry={onRetry} />
-  }
-
-  if (hasItems && error) {
-    return (
-      <>
+  const visibleError = isPending ? null : error
+  const content = hasItems ? (
+    <>
+      {visibleError ? (
         <LoadErrorState
           className="py-5"
-          error={error}
+          error={visibleError}
           description={staleDescription ?? '当前内容可能不是最新内容。'}
           onRetry={onRetry}
         />
-        {children}
-      </>
-    )
-  }
+      ) : null}
+      {children}
+    </>
+  ) : isPending ? (
+    <div className="min-h-40" />
+  ) : visibleError ? (
+    <LoadErrorState error={visibleError} onRetry={onRetry} />
+  ) : (
+    empty
+  )
 
-  return hasItems ? <>{children}</> : <>{empty}</>
+  return <div aria-busy={isPending || undefined}>{content}</div>
 }

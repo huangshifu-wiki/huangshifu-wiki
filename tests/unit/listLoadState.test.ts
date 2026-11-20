@@ -3,25 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { getListLoadState } from '../../src/lib/listLoadState'
 
 describe('getListLoadState', () => {
-  it('普通列表空数据加载中时标记为初始加载', () => {
-    const retry = vi.fn()
-    const state = getListLoadState({
-      items: [],
-      loading: true,
-      error: null,
-      retry,
-      incremental: null,
-    })
-
-    expect(state.isInitialLoading).toBe(true)
-    expect(state.isRefreshing).toBe(false)
-    expect(state.error).toBeNull()
-    expect(state.loadMoreError).toBeNull()
-    expect(state.retry).toBe(retry)
-  })
-
-  it('普通列表已有数据刷新时保留内容状态', () => {
-    const items = [{ id: 'item-1' }]
+  it.each([
+    { items: [], hasItems: false, isInitialLoading: true },
+    { items: [{ id: 'item-1' }], hasItems: true, isInitialLoading: false },
+  ])('普通列表请求期间区分首次加载和刷新：$hasItems', ({ items, ...expected }) => {
     const state = getListLoadState({
       items,
       loading: true,
@@ -30,9 +15,7 @@ describe('getListLoadState', () => {
       incremental: null,
     })
 
-    expect(state.items).toBe(items)
-    expect(state.isInitialLoading).toBe(false)
-    expect(state.isRefreshing).toBe(true)
+    expect(state).toMatchObject({ ...expected, isPending: true })
   })
 
   it('增量初始错误使用初始错误和增量重试', () => {

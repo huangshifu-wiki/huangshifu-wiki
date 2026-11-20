@@ -210,7 +210,7 @@ function TicketListPage() {
       isInitialLoading={loading && listings.length === 0 && !error}
     >
       <div className="mobile-page-shell">
-        <div className="mobile-page-container" aria-busy={loading || undefined}>
+        <div className="mobile-page-container">
           <MoreBackLink />
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
@@ -295,6 +295,7 @@ function TicketListPage() {
 
           <ListPageContentState
             hasItems={listings.length > 0}
+            isPending={loading}
             error={error}
             onRetry={() => setRetryNonce((current) => current + 1)}
             empty={

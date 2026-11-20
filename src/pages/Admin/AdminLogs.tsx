@@ -16,6 +16,7 @@ import {
 } from '@/src/components/ui'
 import { LoadErrorState } from '@/src/components/ui'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 import Pagination from '../../components/Pagination'
 import { useRoutedPagination } from '../../hooks/useRoutedPagination'
 
@@ -87,7 +88,7 @@ export const AdminLogs = ({ type: propType }: { type?: 'moderation_logs' | 'ban_
   const Icon = logType === 'ban_logs' ? Shield : FileText
   const title = logType === 'ban_logs' ? '封禁日志' : '操作日志'
 
-  if (loading && data.length === 0) {
+  if (useInitialListLoading(loading && data.length === 0)) {
     return <PageSkeleton variant="admin" />
   }
 
@@ -101,7 +102,7 @@ export const AdminLogs = ({ type: propType }: { type?: 'moderation_logs' | 'ban_
           type="button"
           variant="secondary"
           onClick={fetchData}
-          leftIcon={<RefreshCw size={14} />}
+          leftIcon={<RefreshCw size={14} className={loading ? 'animate-spin' : undefined} />}
         >
           刷新
         </Button>
@@ -186,7 +187,7 @@ export const AdminLogs = ({ type: propType }: { type?: 'moderation_logs' | 'ban_
           ) : (
             <TableRow>
               <TableCell colSpan={5} className="px-5 py-16 text-center text-text-muted italic">
-                暂无数据
+                {loading ? <span role="status">日志加载中</span> : '暂无数据'}
               </TableCell>
             </TableRow>
           )}

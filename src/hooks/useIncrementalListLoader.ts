@@ -83,8 +83,8 @@ export function useIncrementalListLoader<T>({
       abortControllerRef.current = abortController
       failedRequestRef.current = null
       setError(null)
-      if (mode === 'initial') setInitialError(null)
       if (mode === 'initial') {
+        setInitialError(null)
         setLoadingInitial(true)
       } else {
         setLoadingMore(true)
@@ -130,21 +130,16 @@ export function useIncrementalListLoader<T>({
   )
 
   useEffect(() => {
-    if (!enabled) {
-      completedInitialKeyRef.current = null
-      return
-    }
-
-    if (!preserveItemsOnReset) {
-      setItems([])
+    completedInitialKeyRef.current = null
+    if (!enabled || !preserveItemsOnReset) {
+      setItems((current) => (current.length ? [] : current))
       setTotal(0)
     }
-    completedInitialKeyRef.current = null
+    if (!enabled) return
     setPage(0)
     setHasMore(false)
+    setLoadingMore(false)
     setAutoLoadEnabled(true)
-    setError(null)
-    setInitialError(null)
     void loadPage(1, 'initial')
 
     return () => {

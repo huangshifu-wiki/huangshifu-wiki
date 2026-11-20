@@ -142,7 +142,7 @@ const WikiList = () => {
   return (
     <ListPageLoadingBoundary variant="wiki" isInitialLoading={wikiState.isInitialLoading}>
       <div className="gufeng-wiki-page mobile-page-shell">
-        <div className="mobile-page-container" aria-busy={wikiState.isRefreshing || undefined}>
+        <div className="mobile-page-container">
           {navigationMode === 'mobile' && <MoreBackLink />}
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
@@ -151,7 +151,7 @@ const WikiList = () => {
                 百科
               </h1>
               <div className="mobile-action-row">
-                {wikiState.isRefreshing && <Spinner size="sm" label="百科刷新中" />}
+                {wikiState.isPending && <Spinner size="sm" label="百科刷新中" />}
                 {user && !isBanned && (
                   <LinkButton
                     variant="primary"
@@ -177,7 +177,8 @@ const WikiList = () => {
           />
 
           <ListPageContentState
-            hasItems={wikiState.items.length > 0}
+            hasItems={wikiState.hasItems}
+            isPending={wikiState.isPending}
             error={wikiState.error}
             onRetry={wikiState.retry}
             staleDescription="当前内容可能不是最新内容。"
@@ -214,21 +215,24 @@ const WikiList = () => {
                 ))}
               </div>
               {isIncrementalMode ? (
-                <IncrementalLoadFooter
-                  hasMore={incrementalList.hasMore}
-                  loading={incrementalList.loadingMore}
-                  total={visibleTotal}
-                  pageSize={pageSize}
-                  loaded={visiblePages.length}
-                  onLoadMore={incrementalList.loadMore}
-                  sentinelRef={incrementalList.sentinelRef}
-                  error={
-                    wikiState.loadMoreError
-                      ? getErrorMessage(wikiState.loadMoreError, '加载失败，请重试')
-                      : undefined
-                  }
-                  onRetry={wikiState.retry}
-                />
+                !wikiState.isPending &&
+                !wikiState.error && (
+                  <IncrementalLoadFooter
+                    hasMore={incrementalList.hasMore}
+                    loading={incrementalList.loadingMore}
+                    total={visibleTotal}
+                    pageSize={pageSize}
+                    loaded={visiblePages.length}
+                    onLoadMore={incrementalList.loadMore}
+                    sentinelRef={incrementalList.sentinelRef}
+                    error={
+                      wikiState.loadMoreError
+                        ? getErrorMessage(wikiState.loadMoreError, '加载失败，请重试')
+                        : undefined
+                    }
+                    onRetry={wikiState.retry}
+                  />
+                )
               ) : pagination.hasMultiplePages ? (
                 <Pagination
                   page={pagination.page}

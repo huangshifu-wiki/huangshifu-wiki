@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { Music, Plus, RefreshCw } from '@/src/components/icons'
@@ -15,6 +15,7 @@ import { SmartImage } from '../../components/SmartImage'
 import { CoverPlaceholder } from '../../components/CoverPlaceholder'
 import { Button, Checkbox, Input, LoadErrorState, Select } from '@/src/components/ui'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 import { SongAlbumRelationsModal } from '../../components/SongAlbumRelationsModal'
 import { SongFormModal } from '../../components/SongFormModal'
 import { useDialog } from '../../components/Dialog'
@@ -136,7 +137,7 @@ export const AdminMusicPage = () => {
   })
 
   const fetchSongs = useCallback(
-    async (signal?: AbortSignal, options?: { silent?: boolean }) => {
+    async (signal: AbortSignal, options?: { silent?: boolean }) => {
       const silent = options?.silent === true
       if (silent) saveScroll()
       else {
@@ -150,7 +151,7 @@ export const AdminMusicPage = () => {
           undefined,
           signal
         )
-        if (signal?.aborted) return
+        if (signal.aborted) return
         setSongs(response.data || [])
         setSongTotal(response.total || 0)
         setSongLoadError(null)
@@ -164,18 +165,18 @@ export const AdminMusicPage = () => {
           return previous
         })
       } catch (error) {
-        if (signal?.aborted) return
+        if (signal.aborted) return
         setSongLoadError(error)
         if (!silent) show(getErrorMessage(error, '获取歌曲列表失败'), { variant: 'error' })
       } finally {
-        if (!signal?.aborted && !silent) setSongLoading(false)
+        if (!signal.aborted) setSongLoading(false)
       }
     },
     [appliedFilters, saveScroll, show, songPagination.page, songPagination.pageSize]
   )
 
   const fetchAlbums = useCallback(
-    async (signal?: AbortSignal, options?: { silent?: boolean }) => {
+    async (signal: AbortSignal, options?: { silent?: boolean }) => {
       const silent = options?.silent === true
       if (silent) saveScroll()
       else {
@@ -189,23 +190,23 @@ export const AdminMusicPage = () => {
           undefined,
           signal
         )
-        if (signal?.aborted) return
+        if (signal.aborted) return
         setAlbums(response.data || [])
         setAlbumTotal(response.total || 0)
         setAlbumLoadError(null)
       } catch (error) {
-        if (signal?.aborted) return
+        if (signal.aborted) return
         setAlbumLoadError(error)
         if (!silent) show(getErrorMessage(error, '获取专辑列表失败'), { variant: 'error' })
       } finally {
-        if (!signal?.aborted && !silent) setAlbumLoading(false)
+        if (!signal.aborted) setAlbumLoading(false)
       }
     },
     [albumPagination.page, appliedFilters, saveScroll, show]
   )
 
   const fetchInactiveCount = useCallback(
-    async (activeTab: 'songs' | 'albums', signal?: AbortSignal) => {
+    async (activeTab: 'songs' | 'albums', signal: AbortSignal) => {
       const resource = activeTab === 'songs' ? 'albums' : 'songs'
       try {
         const response = await apiGet<AdminMusicListResponse | AdminAlbumListResponse>(
@@ -214,7 +215,7 @@ export const AdminMusicPage = () => {
           undefined,
           signal
         )
-        if (signal?.aborted) return
+        if (signal.aborted) return
         if (resource === 'songs') setSongTotal(response.total || 0)
         else setAlbumTotal(response.total || 0)
       } catch {
@@ -224,18 +225,31 @@ export const AdminMusicPage = () => {
     [appliedFilters]
   )
 
-  useEffect(() => {
+  const fetchActiveList = tab === 'songs' ? fetchSongs : fetchAlbums
+  const scope = { tab, fetchActiveList, fetchInactiveCount } as const
+  const latestScope = useRef(scope)
+  // 写操作完成时，以当前标签和筛选条件重读列表与计数。
+  latestScope.current = scope
+  const listRequest = useRef<AbortController | null>(null)
+  const loadCurrent = useCallback((options?: { silent?: boolean }) => {
+    listRequest.current?.abort()
     const controller = new AbortController()
-    void fetchInactiveCount(tab, controller.signal)
-    if (tab === 'songs') void fetchSongs(controller.signal)
-    else void fetchAlbums(controller.signal)
-    return () => controller.abort()
-  }, [fetchAlbums, fetchInactiveCount, fetchSongs, tab])
+    listRequest.current = controller
+    const { tab, fetchActiveList, fetchInactiveCount } = latestScope.current
+    return Promise.all([
+      fetchActiveList(controller.signal, options),
+      fetchInactiveCount(tab, controller.signal),
+    ])
+  }, [])
+
+  useEffect(() => {
+    void loadCurrent()
+    return () => listRequest.current?.abort()
+  }, [fetchActiveList, fetchInactiveCount, loadCurrent, tab])
 
   const refreshCurrent = async ({ silent = true }: { silent?: boolean } = {}) => {
     invalidateMusicApiCaches()
-    if (tab === 'songs') await fetchSongs(undefined, { silent })
-    else await fetchAlbums(undefined, { silent })
+    await loadCurrent({ silent })
   }
 
   const resetMusicPageParams = (previous: URLSearchParams) => {
@@ -362,17 +376,8 @@ export const AdminMusicPage = () => {
   const activeLoading = tab === 'songs' ? songLoading : albumLoading
   const activeLoadError = tab === 'songs' ? songLoadError : albumLoadError
 
-  if (activeLoading && activeItems.length === 0) {
+  if (useInitialListLoading(activeLoading && activeItems.length === 0)) {
     return <PageSkeleton variant="admin" />
-  }
-  if (activeLoadError && activeItems.length === 0) {
-    return (
-      <LoadErrorState
-        description="加载失败，请重试。"
-        error={activeLoadError}
-        onRetry={() => void refreshCurrent({ silent: false })}
-      />
-    )
   }
 
   return (
@@ -409,7 +414,9 @@ export const AdminMusicPage = () => {
             type="button"
             variant="secondary"
             onClick={() => void refreshCurrent({ silent: false })}
-            leftIcon={<RefreshCw size={15} />}
+            leftIcon={
+              <RefreshCw size={15} className={activeLoading ? 'animate-spin' : undefined} />
+            }
           >
             刷新
           </Button>
@@ -530,7 +537,13 @@ export const AdminMusicPage = () => {
         </section>
       )}
 
-      {tab === 'songs' ? (
+      {activeLoadError && activeItems.length === 0 ? (
+        <LoadErrorState
+          description="加载失败，请重试。"
+          error={activeLoadError}
+          onRetry={() => void refreshCurrent({ silent: false })}
+        />
+      ) : tab === 'songs' ? (
         <SongTable
           songs={songs}
           loading={songLoading}
@@ -932,7 +945,7 @@ const ResourceTable = ({
   loading: boolean
   empty: string
   headers: string[]
-  children: React.ReactNode
+  children: React.ReactElement[]
 }) => (
   <div className="overflow-hidden rounded border border-border bg-surface">
     <div className="overflow-x-auto">
@@ -950,16 +963,21 @@ const ResourceTable = ({
           </tr>
         </thead>
         <tbody>
-          {loading && React.Children.count(children) === 0 ? (
+          {children.length > 0 ? (
+            children
+          ) : loading ? (
             [1, 2, 3].map((item) => (
               <tr key={item}>
                 <td colSpan={headers.length} className="px-3 py-6">
+                  {item === 1 && (
+                    <span role="status" className="sr-only">
+                      列表加载中
+                    </span>
+                  )}
                   <div className="h-6 animate-pulse rounded bg-surface-alt" />
                 </td>
               </tr>
             ))
-          ) : React.Children.count(children) > 0 ? (
-            children
           ) : (
             <tr>
               <td

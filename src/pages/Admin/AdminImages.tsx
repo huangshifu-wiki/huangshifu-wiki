@@ -52,6 +52,7 @@ import {
   Switch,
 } from '@/src/components/ui'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 
 interface ImageMap {
   id: string
@@ -244,7 +245,7 @@ const AdminImages: React.FC = () => {
       setLoadError(error)
       if (!silent) show(getErrorMessage(error, '获取图片列表失败'), { variant: 'error' })
     } finally {
-      if (requestId === imageRequestIdRef.current && !silent) setLoading(false)
+      if (requestId === imageRequestIdRef.current) setLoading(false)
     }
   }
 
@@ -296,7 +297,7 @@ const AdminImages: React.FC = () => {
       a.click()
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
-      show(`成功导出 ${images.length} 条图片记录`, { variant: 'success' })
+      show('图片记录导出成功', { variant: 'success' })
     } catch (error) {
       show(getErrorMessage(error, '导出失败'), { variant: 'error' })
     }
@@ -439,17 +440,8 @@ const AdminImages: React.FC = () => {
     }
   }
 
-  if (loading && images.length === 0) {
+  if (useInitialListLoading(loading && images.length === 0)) {
     return <PageSkeleton variant="admin" />
-  }
-  if (loadError && images.length === 0) {
-    return (
-      <LoadErrorState
-        error={loadError}
-        description="图片列表加载失败，请重试。"
-        onRetry={() => void fetchImages()}
-      />
-    )
   }
 
   return (
@@ -461,7 +453,7 @@ const AdminImages: React.FC = () => {
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" type="button" onClick={() => fetchImages()}>
-            <RefreshCw size={16} /> 刷新
+            <RefreshCw size={16} className={loading ? 'animate-spin' : undefined} /> 刷新
           </Button>
           <Button variant="secondary" type="button" onClick={() => setShowPreferenceModal(true)}>
             <Settings size={16} /> 图片策略
@@ -668,8 +660,14 @@ const AdminImages: React.FC = () => {
           </div>
         </div>
 
-        {loading && images.length === 0 ? (
-          <div className="space-y-3">
+        {loadError && images.length === 0 ? (
+          <LoadErrorState
+            error={loadError}
+            description="图片列表加载失败，请重试。"
+            onRetry={() => void fetchImages()}
+          />
+        ) : loading && images.length === 0 ? (
+          <div className="space-y-3" role="status" aria-label="图片加载中">
             {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="h-20 bg-surface-alt rounded animate-pulse" />
             ))}

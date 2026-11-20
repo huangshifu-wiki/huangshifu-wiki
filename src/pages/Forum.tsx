@@ -257,7 +257,7 @@ const PostList = () => {
   return (
     <ListPageLoadingBoundary variant="forum" isInitialLoading={forumState.isInitialLoading}>
       <div className="gufeng-forum-page mobile-page-shell">
-        <div className="mobile-page-container" aria-busy={forumState.isRefreshing || undefined}>
+        <div className="mobile-page-container">
           {navigationMode === 'mobile' && <MoreBackLink />}
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
@@ -266,7 +266,7 @@ const PostList = () => {
                 {t('forum.title')}
               </h1>
               <div className="mobile-action-row">
-                {forumState.isRefreshing && <Spinner size="sm" label="论坛刷新中" />}
+                {forumState.isPending && <Spinner size="sm" label="论坛刷新中" />}
                 {user && !isBanned && (
                   <LinkButton
                     variant="primary"
@@ -291,7 +291,8 @@ const PostList = () => {
           />
 
           <ListPageContentState
-            hasItems={forumState.items.length > 0}
+            hasItems={forumState.hasItems}
+            isPending={forumState.isPending}
             error={forumState.error}
             onRetry={forumState.retry}
             empty={
@@ -326,21 +327,24 @@ const PostList = () => {
                 ))}
               </div>
               {isIncrementalMode ? (
-                <IncrementalLoadFooter
-                  hasMore={incrementalList.hasMore}
-                  loading={incrementalList.loadingMore}
-                  total={incrementalList.total}
-                  pageSize={pagination.pageSize}
-                  loaded={visiblePosts.length}
-                  onLoadMore={incrementalList.loadMore}
-                  sentinelRef={incrementalList.sentinelRef}
-                  error={
-                    forumState.loadMoreError
-                      ? getErrorMessage(forumState.loadMoreError, '加载失败，请重试')
-                      : undefined
-                  }
-                  onRetry={forumState.retry}
-                />
+                !forumState.isPending &&
+                !forumState.error && (
+                  <IncrementalLoadFooter
+                    hasMore={incrementalList.hasMore}
+                    loading={incrementalList.loadingMore}
+                    total={incrementalList.total}
+                    pageSize={pagination.pageSize}
+                    loaded={visiblePosts.length}
+                    onLoadMore={incrementalList.loadMore}
+                    sentinelRef={incrementalList.sentinelRef}
+                    error={
+                      forumState.loadMoreError
+                        ? getErrorMessage(forumState.loadMoreError, '加载失败，请重试')
+                        : undefined
+                    }
+                    onRetry={forumState.retry}
+                  />
+                )
               ) : pagination.hasMultiplePages ? (
                 <Pagination
                   page={pagination.page}

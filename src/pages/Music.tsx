@@ -161,6 +161,7 @@ const Music = () => {
     resetKey: JSON.stringify(['albums', sortOrder, albumFilter]),
     fetchPage: fetchAlbumPage,
     getItemKey: (album) => album.docId,
+    preserveItemsOnReset: true,
   })
   const visibleSongs = isIncrementalMode ? incrementalSongs.items : songs
   const visibleAlbums = isIncrementalMode ? incrementalAlbums.items : albums
@@ -350,10 +351,7 @@ const Music = () => {
   return (
     <ListPageLoadingBoundary variant="music" isInitialLoading={activeListState.isInitialLoading}>
       <div className="gufeng-music-page mobile-page-shell">
-        <div
-          className="mobile-page-container"
-          aria-busy={activeListState.isRefreshing || undefined}
-        >
+        <div className="mobile-page-container">
           {/* Header */}
           <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
@@ -361,7 +359,7 @@ const Music = () => {
                 <MusicIcon aria-hidden="true" />
                 {t('music.title')}
               </h1>
-              {activeListState.isRefreshing && <Spinner size="sm" label="音乐刷新中" />}
+              {activeListState.isPending && <Spinner size="sm" label="音乐刷新中" />}
             </div>
             <MobileTagFilters scopeKey={activeTab} {...tagPanelProps} />
           </header>
@@ -393,7 +391,8 @@ const Music = () => {
               {activeTab === 'music' ? (
                 <div className="mt-5 flex flex-col">
                   <ListPageContentState
-                    hasItems={songState.items.length > 0}
+                    hasItems={songState.hasItems}
+                    isPending={songState.isPending}
                     error={songState.error}
                     onRetry={songState.retry}
                     staleDescription="当前曲目可能不是最新内容。"
@@ -437,21 +436,23 @@ const Music = () => {
                         ))}
                       </div>
                       {isIncrementalMode ? (
-                        <IncrementalLoadFooter
-                          hasMore={incrementalSongs.hasMore}
-                          loading={incrementalSongs.loadingMore}
-                          total={visibleSongTotal}
-                          pageSize={musicPagination.pageSize}
-                          loaded={visibleSongs.length}
-                          onLoadMore={incrementalSongs.loadMore}
-                          sentinelRef={incrementalSongs.sentinelRef}
-                          error={
-                            songState.loadMoreError
-                              ? getErrorMessage(songState.loadMoreError, '加载失败，请重试')
-                              : undefined
-                          }
-                          onRetry={songState.retry}
-                        />
+                        songState.isPending || songState.error ? null : (
+                          <IncrementalLoadFooter
+                            hasMore={incrementalSongs.hasMore}
+                            loading={incrementalSongs.loadingMore}
+                            total={visibleSongTotal}
+                            pageSize={musicPagination.pageSize}
+                            loaded={visibleSongs.length}
+                            onLoadMore={incrementalSongs.loadMore}
+                            sentinelRef={incrementalSongs.sentinelRef}
+                            error={
+                              songState.loadMoreError
+                                ? getErrorMessage(songState.loadMoreError, '加载失败，请重试')
+                                : undefined
+                            }
+                            onRetry={songState.retry}
+                          />
+                        )
                       ) : musicPagination.hasMultiplePages ? (
                         <Pagination
                           page={musicPagination.page}
@@ -469,7 +470,8 @@ const Music = () => {
               ) : (
                 <div className="mt-5">
                   <ListPageContentState
-                    hasItems={albumState.items.length > 0}
+                    hasItems={albumState.hasItems}
+                    isPending={albumState.isPending}
                     error={albumState.error}
                     onRetry={albumState.retry}
                     staleDescription="当前专辑可能不是最新内容。"
@@ -503,21 +505,23 @@ const Music = () => {
                         ))}
                       </div>
                       {isIncrementalMode ? (
-                        <IncrementalLoadFooter
-                          hasMore={incrementalAlbums.hasMore}
-                          loading={incrementalAlbums.loadingMore}
-                          total={visibleAlbumTotal}
-                          pageSize={albumPagination.pageSize}
-                          loaded={visibleAlbums.length}
-                          onLoadMore={incrementalAlbums.loadMore}
-                          sentinelRef={incrementalAlbums.sentinelRef}
-                          error={
-                            albumState.loadMoreError
-                              ? getErrorMessage(albumState.loadMoreError, '加载失败，请重试')
-                              : undefined
-                          }
-                          onRetry={albumState.retry}
-                        />
+                        albumState.isPending || albumState.error ? null : (
+                          <IncrementalLoadFooter
+                            hasMore={incrementalAlbums.hasMore}
+                            loading={incrementalAlbums.loadingMore}
+                            total={visibleAlbumTotal}
+                            pageSize={albumPagination.pageSize}
+                            loaded={visibleAlbums.length}
+                            onLoadMore={incrementalAlbums.loadMore}
+                            sentinelRef={incrementalAlbums.sentinelRef}
+                            error={
+                              albumState.loadMoreError
+                                ? getErrorMessage(albumState.loadMoreError, '加载失败，请重试')
+                                : undefined
+                            }
+                            onRetry={albumState.retry}
+                          />
+                        )
                       ) : albumPagination.hasMultiplePages ? (
                         <Pagination
                           page={albumPagination.page}

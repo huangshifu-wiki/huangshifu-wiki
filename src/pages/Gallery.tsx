@@ -210,10 +210,7 @@ const GalleryList = () => {
   return (
     <ListPageLoadingBoundary variant="gallery" isInitialLoading={galleryState.isInitialLoading}>
       <div className="gufeng-gallery-page mobile-page-shell">
-        <div
-          className="mobile-page-container gallery-page"
-          aria-busy={galleryState.isRefreshing || undefined}
-        >
+        <div className="mobile-page-container gallery-page">
           <header className="mobile-page-header">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
@@ -221,7 +218,7 @@ const GalleryList = () => {
                 画廊
               </h1>
               <div className="mobile-action-row">
-                {galleryState.isRefreshing && <Spinner size="sm" label="图集刷新中" />}
+                {galleryState.isPending && <Spinner size="sm" label="图集刷新中" />}
                 <ViewModeSelector
                   value={viewMode}
                   onChange={(mode) => void setScopedViewMode('gallery', mode)}
@@ -241,7 +238,8 @@ const GalleryList = () => {
           </header>
 
           <ListPageContentState
-            hasItems={galleryState.items.length > 0}
+            hasItems={galleryState.hasItems}
+            isPending={galleryState.isPending}
             error={galleryState.error}
             onRetry={galleryState.retry}
             staleDescription="当前图集可能不是最新内容。"

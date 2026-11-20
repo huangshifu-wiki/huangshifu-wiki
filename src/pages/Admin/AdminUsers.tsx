@@ -14,6 +14,7 @@ import { clsx } from 'clsx'
 import { CharacterCount } from '../../components/CharacterCount'
 import { Input, Textarea, Button, LoadErrorState, Switch } from '@/src/components/ui'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 import {
   apiDelete,
   apiGet,
@@ -168,7 +169,7 @@ export const AdminUsers = () => {
       console.error(error)
       setLoadError(error)
     } finally {
-      if (requestId === requestIdRef.current && !silent) setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }
 
@@ -426,7 +427,7 @@ export const AdminUsers = () => {
     }
   }
 
-  if (loading && data.length === 0) {
+  if (useInitialListLoading(loading && data.length === 0)) {
     return <PageSkeleton variant="admin" />
   }
 
@@ -435,7 +436,7 @@ export const AdminUsers = () => {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-text-primary tracking-[0.12em]">用户管理</h1>
         <Button variant="secondary" type="button" onClick={() => void fetchData()}>
-          <RefreshCw size={14} className="inline mr-1" /> 刷新
+          <RefreshCw size={14} className={clsx('inline mr-1', loading && 'animate-spin')} /> 刷新
         </Button>
       </div>
       {loadError && data.length > 0 && (
@@ -640,7 +641,7 @@ export const AdminUsers = () => {
               ) : (
                 <tr>
                   <td colSpan={4} className="px-5 py-16 text-center text-text-muted italic">
-                    暂无数据
+                    {loading ? <span role="status">用户加载中</span> : '暂无数据'}
                   </td>
                 </tr>
               )}

@@ -229,7 +229,7 @@ const Videos = () => {
     <>
       <ListPageLoadingBoundary variant="videos" isInitialLoading={videosState.isInitialLoading}>
         <div className="mobile-page-shell">
-          <div className="mobile-page-container" aria-busy={videosState.isRefreshing || undefined}>
+          <div className="mobile-page-container">
             <MoreBackLink />
 
             <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
@@ -238,7 +238,7 @@ const Videos = () => {
                   <Video aria-hidden="true" />
                   视频
                 </h1>
-                {videosState.isRefreshing && <Spinner size="sm" label="视频刷新中" />}
+                {videosState.isPending && <Spinner size="sm" label="视频刷新中" />}
               </div>
               <MobileTagFilters scopeKey="videos" {...tagPanelProps} />
             </header>
@@ -256,7 +256,8 @@ const Videos = () => {
                 />
 
                 <ListPageContentState
-                  hasItems={videosState.items.length > 0}
+                  hasItems={videosState.hasItems}
+                  isPending={videosState.isPending}
                   error={videosState.error}
                   onRetry={videosState.retry}
                   staleDescription="当前数据可能不是最新内容。"

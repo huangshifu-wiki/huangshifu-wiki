@@ -19,6 +19,7 @@ import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { validateMaxLength } from '../../lib/clientValidation'
 import { Input, Textarea, Button, LoadErrorState } from '@/src/components/ui'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 import { useToast } from '../../components/Toast'
 import { useFloatingPresence } from '../../hooks/useFloatingPresence'
 import { isBackdropClick } from '../../utils/modal'
@@ -57,6 +58,7 @@ const AdminBackups = () => {
   const [lastMediaReport, setLastMediaReport] = useState<RestoreMediaReport | null>(null)
   const [lastMediaReportError, setLastMediaReportError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const listRequestRef = useRef<AbortController | null>(null)
   const lastDialogRef = useRef<Exclude<DialogType, null> | null>(null)
   const [restoreFile, setRestoreFile] = useState<File | null>(null)
   const { show } = useToast()
@@ -70,23 +72,33 @@ const AdminBackups = () => {
 
   const fetchBackups = useCallback(
     async (showSpinner = true) => {
+      listRequestRef.current?.abort()
+      const controller = new AbortController()
+      listRequestRef.current = controller
       if (showSpinner) {
         setLoading(true)
         setLoadError(null)
       }
       try {
-        const response = await apiGet<AdminBackupsResponse>('/api/admin/backup/list', undefined, {
-          staleTime: 0,
-          swr: false,
-        })
+        const response = await apiGet<AdminBackupsResponse>(
+          '/api/admin/backup/list',
+          undefined,
+          undefined,
+          controller.signal
+        )
+        if (controller.signal.aborted) return
         setBackups(response.backups || [])
         setLoadError(null)
       } catch (error) {
+        if (controller.signal.aborted) return
         console.error('Fetch backups failed:', error)
         setLoadError(error)
         if (showSpinner) show(getErrorMessage(error, '获取备份列表失败'), { variant: 'error' })
       } finally {
-        if (showSpinner) setLoading(false)
+        if (!controller.signal.aborted) {
+          listRequestRef.current = null
+          setLoading(false)
+        }
       }
     },
     [show]
@@ -94,7 +106,14 @@ const AdminBackups = () => {
 
   useEffect(() => {
     fetchBackups()
+    return () => listRequestRef.current?.abort()
   }, [fetchBackups])
+
+  const discardPendingList = () => {
+    listRequestRef.current?.abort()
+    listRequestRef.current = null
+    setLoading(false)
+  }
 
   const closeDialog = () => {
     setDialog(null)
@@ -142,6 +161,7 @@ const AdminBackups = () => {
       const response = body
         ? await apiPost<AdminBackupCreateResponse>('/api/admin/backup/create', body)
         : await apiPost<AdminBackupCreateResponse>('/api/admin/backup/create')
+      discardPendingList()
       show('备份创建成功')
       closeDialog()
       setBackups((current) => [
@@ -177,6 +197,7 @@ const AdminBackups = () => {
         `/api/admin/backup/${encodeURIComponent(noteTarget)}/note`,
         { note: editNote }
       )
+      discardPendingList()
       show(response.note ? '备份备注已更新' : '备份备注已清空')
       setBackups((current) =>
         current.map((item) =>
@@ -233,6 +254,7 @@ const AdminBackups = () => {
     setActionLoading('delete')
     try {
       await apiPost(`/api/admin/backup/${encodeURIComponent(deleteTarget)}/delete`)
+      discardPendingList()
       show('备份已删除')
       setBackups((current) => current.filter((item) => item.filename !== deleteTarget))
       closeDialog()
@@ -287,17 +309,8 @@ const AdminBackups = () => {
     }
   }
 
-  if (loading && backups.length === 0) {
+  if (useInitialListLoading(loading && backups.length === 0)) {
     return <PageSkeleton variant="admin" />
-  }
-  if (loadError && backups.length === 0) {
-    return (
-      <LoadErrorState
-        error={loadError}
-        description="备份列表加载失败，请重试。"
-        onRetry={() => void fetchBackups()}
-      />
-    )
   }
 
   return (
@@ -306,7 +319,7 @@ const AdminBackups = () => {
         <h2 className="text-2xl font-bold text-text-primary tracking-[0.12em]">数据库备份</h2>
         <div className="flex items-center gap-3">
           <Button variant="secondary" type="button" onClick={() => fetchBackups()}>
-            <RefreshCw size={14} /> 刷新
+            <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} /> 刷新
           </Button>
           <Button variant="secondary" type="button" onClick={() => setDialog('restore')}>
             <Upload size={14} /> 上传恢复
@@ -507,7 +520,17 @@ const AdminBackups = () => {
           ) : (
             <tr>
               <td colSpan={5} className="px-5 py-16 text-center text-text-muted italic">
-                暂无备份记录
+                {loadError ? (
+                  <LoadErrorState
+                    error={loadError}
+                    description="备份列表加载失败，请重试。"
+                    onRetry={() => void fetchBackups()}
+                  />
+                ) : loading ? (
+                  <span role="status">备份列表加载中</span>
+                ) : (
+                  '暂无备份记录'
+                )}
               </td>
             </tr>
           )}

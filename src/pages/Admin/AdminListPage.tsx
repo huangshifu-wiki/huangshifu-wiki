@@ -47,6 +47,7 @@ import { AdminVideoFormModal } from '../../components/AdminVideoFormModal'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { hasFormChanges } from '../../utils/formDirty'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 
 import { routeLoaders } from '../../lib/routePrefetch'
 import { formatVideoPlatforms } from '../../lib/videoFormat'
@@ -664,7 +665,7 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
       console.error(error)
       setLoadError(error)
     } finally {
-      if (requestId === requestIdRef.current && !silent) setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }
 
@@ -1144,7 +1145,7 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
     )
   }
 
-  if (loading && data.length === 0) {
+  if (useInitialListLoading(loading && data.length === 0)) {
     return <PageSkeleton variant="admin" />
   }
 
@@ -1193,7 +1194,7 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
               <Ban size={14} /> 显示已删除
             </Button>
             <Button variant="secondary" type="button" onClick={() => void fetchData()}>
-              <RefreshCw size={14} /> 刷新
+              <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} /> 刷新
             </Button>
           </div>
         </div>
@@ -1460,6 +1461,11 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
                   [1, 2, 3].map((i) => (
                     <tr key={i} className="animate-pulse">
                       <td colSpan={cfg.columns.length} className="px-5 py-4">
+                        {i === 1 && (
+                          <span role="status" className="sr-only">
+                            列表加载中
+                          </span>
+                        )}
                         <div className="h-6 rounded bg-surface-alt" />
                       </td>
                     </tr>

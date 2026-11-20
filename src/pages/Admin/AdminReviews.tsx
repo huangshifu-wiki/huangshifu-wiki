@@ -13,6 +13,7 @@ import Pagination from '../../components/Pagination'
 import { useRoutedPagination } from '../../hooks/useRoutedPagination'
 import { Button, LoadErrorState } from '@/src/components/ui'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 
 export const AdminReviews = () => {
   const [items, setItems] = useState<AdminReviewQueueMergedItem[]>([])
@@ -69,11 +70,8 @@ export const AdminReviews = () => {
     navigate(`/admin/reviews/workbench?type=${filter}`)
   }
 
-  if (loading && items.length === 0) {
+  if (useInitialListLoading(loading && items.length === 0)) {
     return <PageSkeleton variant="admin" />
-  }
-  if (loadError && items.length === 0) {
-    return <LoadErrorState error={loadError} onRetry={() => void fetchQueue()} />
   }
 
   return (
@@ -130,7 +128,9 @@ export const AdminReviews = () => {
         ))}
       </div>
 
-      {items.length > 0 ? (
+      {loadError && items.length === 0 ? (
+        <LoadErrorState error={loadError} onRetry={() => void fetchQueue()} />
+      ) : items.length > 0 ? (
         <div className="space-y-3">
           {items.map((item) => (
             <div
@@ -200,7 +200,7 @@ export const AdminReviews = () => {
         </div>
       ) : (
         <div className="bg-surface border border-border rounded py-16 text-center text-text-muted italic">
-          当前没有待审核内容
+          {loading ? <span role="status">审核队列加载中</span> : '当前没有待审核内容'}
         </div>
       )}
       {pagination.hasMultiplePages ? (

@@ -20,6 +20,7 @@ import {
 import Pagination from '../../components/Pagination'
 import { useRoutedPagination } from '../../hooks/useRoutedPagination'
 import { PageSkeleton } from '@/src/components/PageSkeleton'
+import { useInitialListLoading } from '@/src/components/ListPageState'
 import { LoadErrorState } from '@/src/components/ui'
 
 export const AdminLocks = () => {
@@ -69,7 +70,7 @@ export const AdminLocks = () => {
       console.error(e)
       setLoadError(e)
     } finally {
-      if (requestId === requestIdRef.current && !silent) setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }
 
@@ -142,7 +143,7 @@ export const AdminLocks = () => {
     }
   }
 
-  if (loading && data.length === 0) {
+  if (useInitialListLoading(loading && data.length === 0)) {
     return <PageSkeleton variant="admin" />
   }
 
@@ -166,7 +167,7 @@ export const AdminLocks = () => {
             type="button"
             variant="secondary"
             onClick={() => void fetchData()}
-            leftIcon={<RefreshCw size={14} />}
+            leftIcon={<RefreshCw size={14} className={loading ? 'animate-spin' : undefined} />}
           >
             刷新
           </Button>
@@ -207,6 +208,11 @@ export const AdminLocks = () => {
                 [1, 2, 3].map((i) => (
                   <TableRow key={i} className="animate-pulse">
                     <TableCell colSpan={5} className="px-5 py-4">
+                      {i === 1 && (
+                        <span role="status" className="sr-only">
+                          编辑锁加载中
+                        </span>
+                      )}
                       <div className="h-6 bg-surface-alt rounded" />
                     </TableCell>
                   </TableRow>
