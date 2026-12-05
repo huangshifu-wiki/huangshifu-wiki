@@ -33,6 +33,7 @@ const ORIGIN_BACK_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/forum\/?$/, '返回论坛列表'],
   [/^\/users\//, '返回个人主页'],
   [/^\/more\/?$/, '返回更多'],
+  [/^\/settings\/?$/, '返回设置'],
   [/^\/wiki\/[^/]+$/, '返回页面'],
   [/^\/wiki$/, '返回百科列表'],
 ]

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Calendar } from '@/src/components/icons'
-import { clsx } from 'clsx'
 import { EventCard } from '../components/Events/EventCard'
 import { DatedListControls, type DateSortOrder } from '../components/DatedListControls'
 import { useUserPreferences } from '../context/UserPreferencesContext'
@@ -13,8 +12,9 @@ import { useTagFilter } from '../hooks/useTagFilter'
 import { useTagSuggestions } from '../hooks/useTagSuggestions'
 import { TagFilterPanel } from '../components/TagFilterPanel'
 import { MobileTagFilters } from '../components/MobileTagFilters'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 import { apiGet } from '../lib/apiClient'
-import { VIEW_MODE_CONFIG } from '../lib/viewModes'
+import { getBrowseListClassName } from '../lib/viewModes'
 import type { EventListResponse } from '../types/api'
 import type { EventItem } from '../types/entities'
 import { getListLoadState } from '../lib/listLoadState'
@@ -37,7 +37,9 @@ const Events = () => {
   const [retryNonce, setRetryNonce] = useState(0)
   const { getScopedViewMode, setScopedViewMode } = useUserPreferences()
   const storedViewMode = getScopedViewMode('events')
-  const viewMode: ViewMode = storedViewMode === 'large' ? 'large' : 'list'
+  const mobile = useNavigationMode() === 'mobile'
+  const viewMode: ViewMode =
+    storedViewMode === 'large' || (mobile && storedViewMode !== 'list') ? 'large' : 'list'
   const {
     page,
     totalPages: resolvedTotalPages,
@@ -111,8 +113,8 @@ const Events = () => {
   return (
     <ListPageLoadingBoundary variant="events" isInitialLoading={eventsState.isInitialLoading}>
       <div className="gufeng-events-page mobile-page-shell">
-        <div className="mobile-page-container">
-          <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
+        <div className="mobile-page-container mobile-page-container--grouped">
+          <header className="mobile-inset mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <Calendar aria-hidden="true" />
@@ -125,7 +127,7 @@ const Events = () => {
 
           <div className="mobile-detail-grid">
             <div className="min-w-0">
-              <div className="mobile-filterbar justify-end">
+              <div className="mobile-inset mobile-filterbar justify-end">
                 <DatedListControls
                   sortOrder={sortOrder}
                   viewMode={viewMode}
@@ -147,18 +149,7 @@ const Events = () => {
                 }
               >
                 <>
-                  <div
-                    className={clsx(
-                      viewMode === 'list'
-                        ? 'flex flex-col gap-0.5'
-                        : clsx(
-                            'mobile-grid grid',
-                            viewMode === 'large' && 'events-large-grid',
-                            VIEW_MODE_CONFIG[viewMode].gridCols,
-                            VIEW_MODE_CONFIG[viewMode].gap
-                          )
-                    )}
-                  >
+                  <div className={getBrowseListClassName(viewMode, 'events-large-grid')}>
                     {events.map((event) => (
                       <EventCard key={event.id} event={event} viewMode={viewMode} />
                     ))}

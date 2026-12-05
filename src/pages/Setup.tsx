@@ -1,9 +1,10 @@
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { CharacterCount } from '../components/CharacterCount'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useToast } from '../components/Toast'
-import { Button, Input } from '@/src/components/ui'
+import { Button, Field, Input } from '@/src/components/ui'
 import { useAuth } from '../context/AuthContext'
 import { PROFILE_DISPLAY_NAME_MAX_LENGTH } from '../lib/contentLimits'
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../lib/passwordRules'
@@ -18,6 +19,7 @@ import {
 const Setup = () => {
   const navigate = useNavigate()
   const { refreshAuth } = useAuth()
+  const feedback = useFormFeedback()
   const { show } = useToast()
   const [statusLoading, setStatusLoading] = useState(true)
   const [requiresSetup, setRequiresSetup] = useState<boolean | null>(null)
@@ -50,15 +52,17 @@ const Setup = () => {
     }
   }, [show])
 
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (submitting) return
+    feedback.clear()
     const validationError =
       validateEmail(email, 'email', '邮箱') ||
       validateRequiredText(displayName, 'displayName', '显示名称') ||
       validateMaxLength(displayName, 'displayName', '显示名称', PROFILE_DISPLAY_NAME_MAX_LENGTH) ||
       validatePassword(password, 'password', '密码')
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(validationError, event.currentTarget)
       return
     }
 
@@ -75,9 +79,7 @@ const Setup = () => {
       navigate('/admin', { replace: true })
     } catch (error) {
       console.error('Setup failed:', error)
-      show(error instanceof Error ? error.message : '初始化失败，请稍后重试', {
-        variant: 'error',
-      })
+      feedback.failure(error, '初始化失败，请稍后重试')
     } finally {
       setSubmitting(false)
     }
@@ -100,15 +102,23 @@ const Setup = () => {
           </h1>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label htmlFor="setup-email" className="block text-sm text-text-secondary">
-              管理员邮箱 <span className="theme-text-error">*</span>
-            </label>
+        <form
+          ref={feedback.formRef}
+          noValidate
+          onChange={feedback.change}
+          onSubmit={handleSubmit}
+          className="space-y-3"
+        >
+          <Field
+            controlId="setup-email"
+            label="管理员邮箱"
+            error={feedback.fieldError('email')}
+            required
+          >
             <Input
-              id="setup-email"
+              name="email"
               type="email"
-              required
+
               autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -116,16 +126,18 @@ const Setup = () => {
               autoFocus
               className="theme-input"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="setup-display-name" className="block text-sm text-text-secondary">
-              显示名称 <span className="theme-text-error">*</span>
-            </label>
+          <Field
+            controlId="setup-display-name"
+            label="显示名称"
+            error={feedback.fieldError('displayName')}
+            required
+          >
             <Input
-              id="setup-display-name"
+              name="displayName"
               type="text"
-              required
+
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="显示名称"
@@ -135,16 +147,18 @@ const Setup = () => {
             <div className="mt-1 flex justify-end">
               <CharacterCount current={displayName.length} max={PROFILE_DISPLAY_NAME_MAX_LENGTH} />
             </div>
-          </div>
+          </Field>
 
-          <div>
-            <label htmlFor="setup-password" className="block text-sm text-text-secondary">
-              登录密码 <span className="theme-text-error">*</span>
-            </label>
+          <Field
+            controlId="setup-password"
+            label="登录密码"
+            error={feedback.fieldError('password')}
+            required
+          >
             <Input
-              id="setup-password"
+              name="password"
               type="password"
-              required
+
               minLength={PASSWORD_MIN_LENGTH}
               maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
@@ -156,11 +170,16 @@ const Setup = () => {
             <div className="mt-1 flex justify-end">
               <CharacterCount current={password.length} max={PASSWORD_MAX_LENGTH} />
             </div>
-          </div>
+          </Field>
 
           <Button type="submit" loading={submitting} fullWidth>
             {submitting ? '初始化中' : '创建超级管理员'}
           </Button>
+          {feedback.message && (
+            <p role="alert" className="theme-text-error">
+              {feedback.message}
+            </p>
+          )}
         </form>
       </div>
     </div>

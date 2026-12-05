@@ -17,10 +17,7 @@ const Wiki = () => {
       <Route
         path="/:slug/branches"
         element={
-          <RouteGuard
-            title="协作分支需要先登录"
-            description="登录后才能创建和维护自己的百科协作分支，并提交 PR。"
-          >
+          <RouteGuard>
             <WikiBranchWorkspace />
           </RouteGuard>
         }
@@ -28,10 +25,7 @@ const Wiki = () => {
       <Route
         path="/:slug/prs"
         element={
-          <RouteGuard
-            title="PR 列表需要先登录"
-            description="登录后才可以查看与你相关的百科协作 PR 以及审核状态。"
-          >
+          <RouteGuard>
             <WikiPullRequestList />
           </RouteGuard>
         }
@@ -39,14 +33,20 @@ const Wiki = () => {
       <Route
         path="/:slug/prs/:prId"
         element={
-          <RouteGuard
-            title="PR 详情需要先登录"
-            description="登录后才能查看协作 PR 的具体差异、评论与处理结果。"
-          >
+          <RouteGuard>
             <WikiPullRequestDetail />
           </RouteGuard>
         }
       />
+      <Route
+        path="/:slug/branches/edit"
+        element={
+          <RouteGuard>
+            <WikiBranchWorkspace />
+          </RouteGuard>
+        }
+      />
+      <Route path="/:slug/history/:revisionId" element={<WikiHistory />} />
       <Route path="/:slug/history" element={<WikiHistory />} />
       <Route path="*" element={<NotFound homePath="/wiki" homeLabel="返回百科" />} />
     </Routes>

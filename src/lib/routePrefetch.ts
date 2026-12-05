@@ -1,3 +1,4 @@
+import { getContentEditorRoute } from './contentEditorRoutes'
 import { moduleLoader } from './moduleLoader'
 
 export const routeLoaders = {
@@ -33,6 +34,7 @@ export const routeLoaders = {
     const module = await import('../pages/Tickets')
     return { default: module.TicketEditorPage }
   }),
+  AdminTask: moduleLoader(() => import('../pages/Admin/AdminTaskRoute')),
   AdminEventEditor: moduleLoader(() => import('../pages/Admin/AdminEventEdit')),
   SongForm: moduleLoader(async () => {
     const module = await import('../components/SongFormModal')
@@ -70,6 +72,7 @@ const requiredAccess: Partial<Record<ModuleName, keyof PrefetchAccess>> = {
   GalleryEditor: 'authenticated',
   TicketEditor: 'authenticated',
   AdminRoutes: 'admin',
+  AdminTask: 'admin',
   AdminEventEditor: 'admin',
   SongForm: 'admin',
   AlbumForm: 'admin',
@@ -88,7 +91,8 @@ export function getRouteModule(pathname: string): ModuleName | undefined {
   if (/^\/forum\/(?:new|[^/]+\/edit)$/.test(path)) return 'PostEditor'
   if (/^\/gallery\/(?:new|[^/]+\/edit)$/.test(path)) return 'GalleryEditor'
   if (/^\/tickets\/(?:new|[^/]+\/edit)$/.test(path)) return 'TicketEditor'
-  if (path === '/admin/events/new') return 'AdminEventEditor'
+  if (/^\/admin\/events\/(?:new|[^/]+\/edit)$/.test(path)) return 'AdminEventEditor'
+  if (path.startsWith('/admin/') && getContentEditorRoute(path)) return 'AdminTask'
   if (path === '/music/links' || /^\/admin(?:\/|$)/.test(path)) return 'AdminRoutes'
   if (/^\/music\/[^/]+$/.test(path)) return 'MusicDetail'
   if (/^\/album\/[^/]+$/.test(path)) return 'AlbumDetail'
@@ -102,6 +106,7 @@ export function getRouteModule(pathname: string): ModuleName | undefined {
   if (path.startsWith('/forgot-')) return 'ForgotPassword'
   switch (path) {
     case '/':
+    case '/discover':
       return 'Home'
     case '/music':
       return 'Music'

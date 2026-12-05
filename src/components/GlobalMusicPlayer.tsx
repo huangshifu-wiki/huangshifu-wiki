@@ -1,6 +1,16 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react'
+import { useMobileLayer } from '@/src/hooks/useMobileLayer'
+import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react'
 import { Music, Pause, Play, SkipBack, SkipForward, Volume2, X } from '@/src/components/icons'
-import { Spinner } from '@/src/components/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+  IconButton,
+  Input,
+  Spinner,
+} from '@/src/components/ui'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 import { SmartImage } from './SmartImage'
 import { CoverPlaceholder } from './CoverPlaceholder'
 import { useMusic } from '../context/MusicContext'
@@ -28,7 +38,118 @@ type ResolvedPlayUrlState = {
 const { t } = getI18n()
 const EMPTY_RESOLVED_PLAY_URL: ResolvedPlayUrlState = { docId: '', url: '' }
 
-export const GlobalMusicPlayer = () => {
+const MOBILE_RANGE_INPUT_CLASS =
+  'h-auto border-0 bg-transparent px-0 py-0 shadow-none accent-antique focus:shadow-none'
+
+interface MobilePlayerControlsProps {
+  songTitle: string
+  currentTime: number
+  duration: number
+  isPlaying: boolean
+  isMuted: boolean
+  volume: number
+  progressDisabled: boolean
+  onProgressChange: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onPrevious: (e: React.MouseEvent) => void
+  onTogglePlay: (e: React.MouseEvent) => void
+  onNext: (e: React.MouseEvent) => void
+  onVolumeChange: (volume: number) => void
+  onToggleMute: () => void
+  onClosePlayer: () => void
+}
+
+/** 仅在移动端播放器可见时挂载，确保播放控制抽屉的历史层生命周期与可见态同步 */
+function MobilePlayerControls({
+  songTitle,
+  currentTime,
+  duration,
+  isPlaying,
+  isMuted,
+  volume,
+  progressDisabled,
+  onProgressChange,
+  onPrevious,
+  onTogglePlay,
+  onNext,
+  onVolumeChange,
+  onToggleMute,
+  onClosePlayer,
+}: MobilePlayerControlsProps) {
+  const controls = useMobileLayer('sheet', 'player')
+  const pendingClose = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!controls.open && pendingClose.current) {
+      pendingClose.current = false
+      onClosePlayer()
+    }
+  }, [controls.open, onClosePlayer])
+
+  return (
+    <Dialog open={controls.open} onOpenChange={controls.setOpen}>
+      <DialogTrigger asChild>
+        <IconButton variant="ghost" aria-label="播放控制">
+          <Volume2 size={20} />
+        </IconButton>
+      </DialogTrigger>
+      <DialogContent title="播放控制">
+        <div className="grid gap-3 p-4">
+          <span>
+            {songTitle} · {formatTime(currentTime)} / {formatTime(duration)}
+          </span>
+          <Input
+            type="range"
+            aria-label="播放进度"
+            min={0}
+            max={duration || 0}
+            value={currentTime}
+            onChange={onProgressChange}
+            disabled={progressDisabled}
+            className={MOBILE_RANGE_INPUT_CLASS}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={onPrevious}>
+              上一首
+            </Button>
+            <Button onClick={onTogglePlay}>{isPlaying ? '暂停' : '播放'}</Button>
+            <Button variant="secondary" onClick={onNext}>
+              下一首
+            </Button>
+          </div>
+          <Input
+            type="range"
+            aria-label="音量"
+            min={0}
+            max={1}
+            step={0.01}
+            value={isMuted ? 0 : volume}
+            onChange={(e) => onVolumeChange(Number(e.target.value))}
+            className={MOBILE_RANGE_INPUT_CLASS}
+          />
+          <Button variant="secondary" aria-pressed={isMuted} onClick={onToggleMute}>
+            {isMuted ? '取消静音' : '静音'}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              if (!controls.open) {
+                onClosePlayer()
+                return
+              }
+              pendingClose.current = true
+              controls.setOpen(false)
+            }}
+          >
+            关闭播放器
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export const GlobalMusicPlayer = ({ hidden = false }: { hidden?: boolean }) => {
+  const mobile = useNavigationMode() === 'mobile'
   const {
     currentSong,
     setCurrentSong,
@@ -210,10 +331,23 @@ export const GlobalMusicPlayer = () => {
     }
 
     if (!activeAudioUrl) {
-      if (waitingForResolvedPlayUrl || playUrlError) return
+      if (waitingForResolvedPlayUrl) return
+      if (playbackBlocked) {
+        audio.pause()
+        setIsPlaying(false)
+        setPlayUrlError(t('music.unplayable'))
+        setPhase('error')
+        return
+      }
+      if (playUrlError) {
+        setPlayUrlError('')
+        setPhase('loading')
+        setResolveAttempt((attempt) => attempt + 1)
+        return
+      }
       audio.pause()
       setIsPlaying(false)
-      setPlayUrlError(playbackBlocked ? t('music.unplayable') : t('music.noSource'))
+      setPlayUrlError(t('music.noSource'))
       setPhase('error')
       return
     }
@@ -369,155 +503,208 @@ export const GlobalMusicPlayer = () => {
   if (!currentSong) return null
 
   return (
-    <div className="global-music-player fixed left-0 right-0 z-[200] border-t border-[var(--book-ink-line)] bg-[var(--book-panel-bg-strong)] shadow-[0_-14px_36px_rgba(72,53,25,0.08)] backdrop-blur-[16px]">
-      {/* Progress bar */}
-      <div
-        className="absolute top-[-1px] left-0 right-0 h-[2px] bg-[var(--book-ink-line)] cursor-pointer"
-        aria-label="播放进度"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={
-          contextDuration > 0 ? Math.round((contextCurrentTime / contextDuration) * 100) : 0
-        }
-      >
-        <input
-          type="range"
-          min="0"
-          max={contextDuration || 0}
-          value={contextCurrentTime}
-          onChange={handleProgressChange}
-          disabled={!contextDuration || resolvingPlayUrl}
-          className="absolute top-0 left-0 w-full h-[2px] appearance-none cursor-pointer bg-transparent accent-antique"
-        />
-        <div
-          ref={(el) => {
-            if (el)
-              el.style.width = `${contextDuration > 0 ? (contextCurrentTime / contextDuration) * 100 : 0}%`
-          }}
-          className="h-full bg-[var(--color-accent-antique)] pointer-events-none progress-bar-fill"
-        />
-      </div>
-
-      <div className="mx-auto flex max-w-[1100px] items-center gap-2 px-3 py-[8px] sm:gap-4 sm:px-6 sm:py-[10px] md:px-[24px]">
-        {/* Cover */}
-        <SmartImage
-          src={currentSong.coverThumbnail || currentSong.cover}
-          alt={`${currentSong.title} 封面`}
-          className="h-10 w-10 flex-shrink-0 rounded shadow-[0_6px_18px_rgba(72,53,25,0.12)] sm:h-11 sm:w-11"
-          lazy={false}
-          fallback={
-            <CoverPlaceholder
-              icon={<Music size={16} />}
-              label="无封面"
-              labelClassName="text-[0.65rem] leading-none"
-            />
-          }
-        />
-
-        {/* Info */}
-        <div className="flex-1 min-w-0">
-          <p className="text-[0.875rem] font-semibold text-text-primary truncate tracking-wide">
-            {currentSong.title}
-          </p>
-          <p className="text-xs text-text-muted truncate mt-0.5">
-            {formatMusicCredits(currentSong.artists, '未知歌手')}
-          </p>
-          <div
-            className={`mt-0.5 flex min-w-0 items-center gap-1 text-[0.7rem] ${statusError ? 'theme-text-error' : 'text-text-muted'}`}
-            aria-live="polite"
-            role={statusError ? 'alert' : undefined}
-          >
-            {showSpinner && (
-              <span aria-hidden="true" className="shrink-0">
-                <Spinner size="sm" className="h-3 w-3" />
-              </span>
-            )}
-            <span className="truncate">{statusText}</span>
+    <div
+      hidden={hidden}
+      className="global-music-player fixed left-0 right-0 z-[200] border-t border-[var(--book-ink-line)] bg-[var(--book-panel-bg-strong)] shadow-[0_-14px_36px_rgba(72,53,25,0.08)] backdrop-blur-[16px]"
+    >
+      {mobile ? (
+        <div className="mobile-player-bar mobile-inset">
+          <SmartImage
+            src={currentSong.coverThumbnail || currentSong.cover}
+            alt=""
+            className="size-9 shrink-0"
+            fallback={<Music size={20} />}
+          />
+          <div className="min-w-0 flex-1">
+            <strong className="block truncate">{currentSong.title}</strong>
+            <span
+              className={`block truncate text-xs ${
+                statusError ? 'text-[var(--color-error)]' : 'text-text-muted'
+              }`}
+              role={statusError ? 'alert' : 'status'}
+            >
+              {statusText}
+            </span>
           </div>
+          <IconButton variant="ghost" aria-label={isPlaying ? '暂停' : '播放'} onClick={togglePlay}>
+            {showSpinner ? (
+              <Spinner size="sm" />
+            ) : isPlaying ? (
+              <Pause size={18} />
+            ) : (
+              <Play size={18} />
+            )}
+          </IconButton>
+          <MobilePlayerControls
+            songTitle={currentSong.title}
+            currentTime={contextCurrentTime}
+            duration={contextDuration}
+            isPlaying={isPlaying}
+            isMuted={contextIsMuted}
+            volume={contextVolume}
+            progressDisabled={!contextDuration || resolvingPlayUrl}
+            onProgressChange={handleProgressChange}
+            onPrevious={handlePlayPrevious}
+            onTogglePlay={togglePlay}
+            onNext={handlePlayNext}
+            onVolumeChange={contextSetVolume}
+            onToggleMute={contextToggleMute}
+            onClosePlayer={() => setCurrentSong(null)}
+          />
         </div>
+      ) : (
+        <>
+          {/* Progress bar */}
+          <div
+            className="absolute top-[-1px] left-0 right-0 h-[2px] bg-[var(--book-ink-line)] cursor-pointer"
+            aria-label="播放进度"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={
+              contextDuration > 0 ? Math.round((contextCurrentTime / contextDuration) * 100) : 0
+            }
+          >
+            <input
+              type="range"
+              aria-label="播放进度"
+              min="0"
+              max={contextDuration || 0}
+              value={contextCurrentTime}
+              onChange={handleProgressChange}
+              disabled={!contextDuration || resolvingPlayUrl}
+              className="absolute top-0 left-0 w-full h-[2px] appearance-none cursor-pointer bg-transparent accent-antique"
+            />
+            <div
+              ref={(el) => {
+                if (el)
+                  el.style.width = `${contextDuration > 0 ? (contextCurrentTime / contextDuration) * 100 : 0}%`
+              }}
+              className="h-full bg-[var(--color-accent-antique)] pointer-events-none progress-bar-fill"
+            />
+          </div>
 
-        {/* Controls */}
-        <div className="flex flex-shrink-0 items-center gap-1 sm:gap-3">
-          <button
-            onClick={handlePlayPrevious}
-            aria-label="上一首"
-            className="hidden rounded-full p-1.5 text-text-secondary transition-all hover:bg-[var(--book-panel-hover)] hover:text-brand-gold sm:inline-flex"
-          >
-            <SkipBack size={18} />
-          </button>
-          <button
-            onClick={togglePlay}
-            aria-label={isPlaying ? '暂停' : '播放'}
-            className="mobile-touch-target flex h-9 w-9 items-center justify-center rounded-full theme-button-primary transition-all"
-          >
-            {isPlaying ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
-          </button>
-          <button
-            onClick={handlePlayNext}
-            aria-label="下一首"
-            className="hidden rounded-full p-1.5 text-text-secondary transition-all hover:bg-[var(--book-panel-hover)] hover:text-brand-gold sm:inline-flex"
-          >
-            <SkipForward size={18} />
-          </button>
-        </div>
-
-        {/* Time */}
-        <div className="hidden md:flex items-center gap-1 text-xs text-text-muted w-20 justify-end flex-shrink-0">
-          <span>{formatTime(contextCurrentTime)}</span>
-          <span>/</span>
-          <span>{formatTime(contextDuration)}</span>
-        </div>
-
-        {/* Volume */}
-        <div
-          className="relative hidden md:block flex-shrink-0"
-          onMouseEnter={handleVolumeMouseEnter}
-          onMouseLeave={handleVolumeMouseLeave}
-        >
-          <button
-            onClick={contextToggleMute}
-            aria-label={contextIsMuted ? '静音' : '音量'}
-            className="p-1.5 text-text-secondary hover:text-brand-gold hover:bg-[var(--book-panel-hover)] rounded-full transition-all"
-          >
-            <Volume2 size={18} />
-          </button>
-          {volumePresence.mounted && (
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2">
-              <div
-                className="floating-popover-up px-3 py-2 bg-[var(--ui-floating-bg)] rounded border border-[var(--book-ink-line)] flex items-center gap-2 shadow-[var(--book-panel-shadow)]"
-                data-state={volumePresence.state}
-                aria-hidden={!volumeSliderExpanded}
-              >
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  value={contextIsMuted ? 0 : contextVolume}
-                  onChange={(e) => contextSetVolume(parseFloat(e.target.value))}
-                  className="w-20 h-1 bg-border rounded-full appearance-none cursor-pointer accent-antique"
+          <div className="mx-auto flex max-w-[1100px] items-center gap-2 px-3 py-[8px] sm:gap-4 sm:px-6 sm:py-[10px] md:px-[24px]">
+            {/* Cover */}
+            <SmartImage
+              src={currentSong.coverThumbnail || currentSong.cover}
+              alt={`${currentSong.title} 封面`}
+              className="h-10 w-10 flex-shrink-0 rounded shadow-[0_6px_18px_rgba(72,53,25,0.12)] sm:h-11 sm:w-11"
+              lazy={false}
+              fallback={
+                <CoverPlaceholder
+                  icon={<Music size={16} />}
+                  label="无封面"
+                  labelClassName="text-[0.65rem] leading-none"
                 />
-                <span className="text-xs text-[var(--color-text-antique-muted)] w-6 text-right">
-                  {Math.round((contextIsMuted ? 0 : contextVolume) * 100)}
-                </span>
+              }
+            />
+
+            {/* Info */}
+            <div className="flex-1 min-w-0">
+              <p className="text-[0.875rem] font-semibold text-text-primary truncate tracking-wide">
+                {currentSong.title}
+              </p>
+              <p className="text-xs text-text-muted truncate mt-0.5">
+                {formatMusicCredits(currentSong.artists, '未知歌手')}
+              </p>
+              <div
+                className={`mt-0.5 flex min-w-0 items-center gap-1 text-[0.7rem] ${statusError ? 'theme-text-error' : 'text-text-muted'}`}
+                aria-live="polite"
+                role={statusError ? 'alert' : undefined}
+              >
+                {showSpinner && (
+                  <span aria-hidden="true" className="shrink-0">
+                    <Spinner size="sm" className="h-3 w-3" />
+                  </span>
+                )}
+                <span className="truncate">{statusText}</span>
               </div>
             </div>
-          )}
-        </div>
 
-        <button
-          onClick={() => setCurrentSong(null)}
-          aria-label="关闭播放器"
-          className="mobile-touch-target p-1.5 text-text-muted theme-icon-button-danger hover:bg-[var(--book-panel-hover)] rounded-full transition-all flex-shrink-0"
-        >
-          <X size={18} />
-        </button>
-      </div>
+            {/* Controls */}
+            <div className="flex flex-shrink-0 items-center gap-1 sm:gap-3">
+              <button
+                onClick={handlePlayPrevious}
+                aria-label="上一首"
+                className="hidden rounded-full p-1.5 text-text-secondary transition-all hover:bg-[var(--book-panel-hover)] hover:text-brand-gold sm:inline-flex"
+              >
+                <SkipBack size={18} />
+              </button>
+              <button
+                onClick={togglePlay}
+                aria-label={isPlaying ? '暂停' : '播放'}
+                className="mobile-touch-target flex h-9 w-9 items-center justify-center rounded-full theme-button-primary transition-all"
+              >
+                {isPlaying ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
+              </button>
+              <button
+                onClick={handlePlayNext}
+                aria-label="下一首"
+                className="hidden rounded-full p-1.5 text-text-secondary transition-all hover:bg-[var(--book-panel-hover)] hover:text-brand-gold sm:inline-flex"
+              >
+                <SkipForward size={18} />
+              </button>
+            </div>
+
+            {/* Time */}
+            <div className="hidden md:flex items-center gap-1 text-xs text-text-muted w-20 justify-end flex-shrink-0">
+              <span>{formatTime(contextCurrentTime)}</span>
+              <span>/</span>
+              <span>{formatTime(contextDuration)}</span>
+            </div>
+
+            {/* Volume */}
+            <div
+              className="relative hidden md:block flex-shrink-0"
+              onMouseEnter={handleVolumeMouseEnter}
+              onMouseLeave={handleVolumeMouseLeave}
+            >
+              <button
+                onClick={contextToggleMute}
+                aria-label={contextIsMuted ? '静音' : '音量'}
+                className="p-1.5 text-text-secondary hover:text-brand-gold hover:bg-[var(--book-panel-hover)] rounded-full transition-all"
+              >
+                <Volume2 size={18} />
+              </button>
+              {volumePresence.mounted && (
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2">
+                  <div
+                    className="floating-popover-up px-3 py-2 bg-[var(--ui-floating-bg)] rounded border border-[var(--book-ink-line)] flex items-center gap-2 shadow-[var(--book-panel-shadow)]"
+                    data-state={volumePresence.state}
+                    aria-hidden={!volumeSliderExpanded}
+                  >
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={contextIsMuted ? 0 : contextVolume}
+                      onChange={(e) => contextSetVolume(parseFloat(e.target.value))}
+                      className="w-20 h-1 bg-border rounded-full appearance-none cursor-pointer accent-antique"
+                    />
+                    <span className="text-xs text-[var(--color-text-antique-muted)] w-6 text-right">
+                      {Math.round((contextIsMuted ? 0 : contextVolume) * 100)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={() => setCurrentSong(null)}
+              aria-label="关闭播放器"
+              className="mobile-touch-target p-1.5 text-text-muted theme-icon-button-danger hover:bg-[var(--book-panel-hover)] rounded-full transition-all flex-shrink-0"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </>
+      )}
 
       <audio
         key={sourceKey}
         ref={audioRef}
-        src={activeAudioUrl}
+        src={activeAudioUrl || undefined}
         preload="auto"
         onTimeUpdate={onTimeUpdate}
         onLoadedMetadata={onLoadedMetadata}

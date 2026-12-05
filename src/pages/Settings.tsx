@@ -1,4 +1,8 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
+import { MoreBackLink, SmartBackLink } from '@/src/components/SmartBackLink'
+import { useMobileLayer } from '@/src/hooks/useMobileLayer'
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BookOpen,
@@ -76,6 +80,7 @@ import type {
 import type { ListLoadMode } from '../types/userPreferences'
 import {
   Button,
+  DirectoryLink,
   Field,
   IconButton,
   Input,
@@ -160,15 +165,25 @@ function isWechatPlaceholderEmail(email?: string | null) {
   return Boolean(email?.trim().toLowerCase().endsWith(WECHAT_PLACEHOLDER_EMAIL_SUFFIX))
 }
 
-const SECTION_NAV = [
-  { id: 'profile', label: '公开资料', icon: UserRound, path: '/settings/profile' },
-  { id: 'privacy', label: '隐私设置', icon: Eye, path: '/settings/privacy' },
-  { id: 'account', label: '账户', icon: Shield, path: '/settings/account' },
-  { id: 'api-keys', label: 'API 密钥', icon: KeyRound, path: '/settings/api-keys' },
-  { id: 'appearance', label: '外观', icon: SlidersHorizontal, path: '/settings/appearance' },
+const SETTINGS_NAV = {
+  profile: { label: '公开资料', icon: UserRound },
+  content: { label: '内容管理', icon: FileText },
+  privacy: { label: '隐私设置', icon: Eye },
+  appearance: { label: '外观', icon: SlidersHorizontal },
+  account: { label: '账户', icon: Shield },
+  'api-keys': { label: 'API 密钥', icon: KeyRound },
+}
+const MOBILE_SETTINGS_GROUPS = [
+  { label: '个人与内容', sections: ['profile', 'content'] },
+  { label: '偏好', sections: ['privacy', 'appearance'] },
+  { label: '账户与安全', sections: ['account', 'api-keys'] },
 ] as const
-const CONTENT_SECTION_NAV = [
-  { id: 'content', label: '内容管理', icon: FileText, path: '/settings/content' },
+const DESKTOP_SETTINGS_SECTIONS = [
+  'profile',
+  'privacy',
+  'account',
+  'api-keys',
+  'appearance',
 ] as const
 
 const LIST_LOAD_MODE_OPTIONS: Array<{ value: ListLoadMode; label: string }> = [
@@ -176,33 +191,19 @@ const LIST_LOAD_MODE_OPTIONS: Array<{ value: ListLoadMode; label: string }> = [
   { value: 'incremental', label: '分段加载' },
 ]
 
-const SETTINGS_SECTION_SET = new Set<SettingsSection>([
-  'profile',
-  'content',
-  'privacy',
-  'account',
-  'api-keys',
-  'appearance',
-])
 const CONTENT_TAB_SET = new Set<ContentTab>(['posts', 'wiki', 'galleries', 'comments', 'tickets'])
 const CONTENT_ITEM_LINK_CLASS =
-  'group -mx-3 block max-w-[calc(100%+1.5rem)] px-3 transition-colors hover:bg-surface-alt/70'
+  'group mobile-inset block transition-colors hover:bg-surface-alt/70 md:-mx-3 md:max-w-[calc(100%+1.5rem)] md:px-3'
 const CONTENT_META_ROW_CLASS =
   'flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 text-xs text-text-muted'
 const CONTENT_STATUS_BADGE_CLASS = 'max-w-full break-words rounded border px-1.5 py-0.5 text-[10px]'
 
-function SettingsNavLink({
-  item,
-  isActive,
-}: {
-  item: (typeof SECTION_NAV)[number] | (typeof CONTENT_SECTION_NAV)[number]
-  isActive: boolean
-}) {
-  const Icon = item.icon
+function SettingsNavLink({ section, isActive }: { section: SettingsSection; isActive: boolean }) {
+  const { icon: Icon, label } = SETTINGS_NAV[section]
 
   return (
     <Link
-      to={item.path}
+      to={`/settings/${section}`}
       className={[
         'inline-flex items-center gap-2 border-l-2 px-3 py-2 text-sm transition-colors',
         'whitespace-nowrap lg:w-full lg:justify-start',
@@ -213,7 +214,7 @@ function SettingsNavLink({
       aria-current={isActive ? 'page' : undefined}
     >
       <Icon size={16} />
-      <span>{item.label}</span>
+      <span>{label}</span>
     </Link>
   )
 }
@@ -223,7 +224,7 @@ function resolveSettingsSection(section?: string): SettingsSection | null {
     return 'profile'
   }
 
-  return SETTINGS_SECTION_SET.has(section as SettingsSection) ? (section as SettingsSection) : null
+  return Object.hasOwn(SETTINGS_NAV, section) ? (section as SettingsSection) : null
 }
 
 function resolveContentTab(tab: string | null): ContentTab {
@@ -250,12 +251,19 @@ function PrivacySwitch({
       label={label}
       labelFor={id}
       control={<Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />}
-      className="border-t-0 border-b pb-5 pt-0 last:border-b-0"
+      className="mobile-inset border-t-0 border-b pb-5 pt-0 last:border-b-0 max-md:py-3"
     />
   )
 }
 
 const Settings = () => {
+  const profileFeedback = useFormFeedback()
+  const emailFeedback = useFormFeedback()
+  const passwordFeedback = useFormFeedback()
+  const keyFeedback = useFormFeedback()
+
+  const mobile = useNavigationMode() === 'mobile'
+  const pageHeadingId = useId()
   const active = useRouteActive()
   const { user, profile, refreshAuth, isBanned } = useAuth()
   const { preferences, updatePreferences } = useUserPreferences()
@@ -279,7 +287,7 @@ const Settings = () => {
   const [passwordForm, setPasswordForm] = useState(EMPTY_PASSWORD_FORM)
   const [isEmailEditorOpen, setIsEmailEditorOpen] = useState(false)
   const [isPasswordEditorOpen, setIsPasswordEditorOpen] = useState(false)
-  const [avatarModalOpen, setAvatarModalOpen] = useState(false)
+  const { open: avatarModalOpen, setOpen: setAvatarModalOpen } = useMobileLayer('avatar')
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingEmail, setSavingEmail] = useState(false)
   const [sendingEmailVerification, setSendingEmailVerification] = useState(false)
@@ -613,9 +621,39 @@ const Settings = () => {
   ])
 
   if (!activeSection) {
-    return <Navigate to="/settings/profile" replace />
+    return <Navigate to={mobile ? '/settings' : '/settings/profile'} replace />
   }
 
+  if (mobile && !section)
+    return (
+      <div className="mobile-page-shell">
+        <div className="mobile-page-container mobile-page-container--grouped">
+          <header className="mobile-inset mobile-page-header settings-page-header">
+            <MoreBackLink />
+            <h1 className="mobile-page-title">设置</h1>
+          </header>
+          <div>
+            <nav aria-label="设置分类" className="space-y-5">
+              {MOBILE_SETTINGS_GROUPS.map(({ label, sections }) => (
+                <div key={label}>
+                  <h2 className="mobile-inset mb-2 text-sm font-medium text-text-muted">{label}</h2>
+                  <div className="mobile-group">
+                    {sections.map((id) => {
+                      const { icon: Icon, label: title } = SETTINGS_NAV[id]
+                      return (
+                        <DirectoryLink key={id} to={`/settings/${id}`} icon={<Icon size={20} />}>
+                          {title}
+                        </DirectoryLink>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </nav>
+          </div>
+        </div>
+      </div>
+    )
   if (!section) {
     return <Navigate to="/settings/profile" replace />
   }
@@ -659,6 +697,8 @@ const Settings = () => {
 
   const handleProfileSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (savingProfile) return
+    profileFeedback.clear()
     const profileError =
       validateMaxLength(
         profileForm.displayName,
@@ -669,7 +709,7 @@ const Settings = () => {
       validateMaxLength(profileForm.signature, 'signature', '签名', PROFILE_SIGNATURE_MAX_LENGTH) ||
       validateMaxLength(profileForm.bio, 'bio', '个人简介', WIKI_MAX_CONTENT_SIZE)
     if (profileError) {
-      show(profileError.message, { variant: 'error' })
+      profileFeedback.report(profileError)
       return
     }
 
@@ -687,13 +727,14 @@ const Settings = () => {
       show('公开资料已保存')
     } catch (error) {
       console.error('Error updating profile:', error)
-      show(getErrorMessage(error, '保存失败，请稍后重试'), { variant: 'error' })
+      profileFeedback.failure(error, '保存失败，请稍后重试')
     } finally {
       setSavingProfile(false)
     }
   }
 
   const openEmailEditor = () => {
+    emailFeedback.clear()
     setEmailForm(EMPTY_EMAIL_FORM)
     setIsEmailEditorOpen(true)
   }
@@ -708,12 +749,14 @@ const Settings = () => {
 
   const handleEmailSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (savingEmail) return
+    emailFeedback.clear()
 
     const emailError =
       validateRequiredText(emailForm.currentPassword, 'currentPassword', '当前密码') ||
       validateEmail(emailForm.newEmail, 'newEmail', '新邮箱')
     if (emailError) {
-      show(emailError.message, { variant: 'error' })
+      emailFeedback.report(emailError)
       return
     }
 
@@ -732,7 +775,7 @@ const Settings = () => {
       show('邮箱已更新，可按需发送验证邮件', { duration: 4000 })
     } catch (error) {
       console.error('Error updating email:', error)
-      show(getErrorMessage(error, '邮箱更新失败，请稍后重试'), { variant: 'error' })
+      emailFeedback.failure(error, '邮箱更新失败，请稍后重试')
     } finally {
       setSavingEmail(false)
     }
@@ -766,6 +809,7 @@ const Settings = () => {
   }
 
   const openPasswordEditor = () => {
+    passwordFeedback.clear()
     setPasswordForm(EMPTY_PASSWORD_FORM)
     setIsPasswordEditorOpen(true)
   }
@@ -777,17 +821,19 @@ const Settings = () => {
 
   const handlePasswordSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (savingPassword) return
+    passwordFeedback.clear()
 
     const passwordError =
       validateRequiredText(passwordForm.currentPassword, 'currentPassword', '当前密码') ||
       validatePassword(passwordForm.newPassword, 'newPassword', '新密码')
     if (passwordError) {
-      show(passwordError.message, { variant: 'error' })
+      passwordFeedback.report(passwordError)
       return
     }
 
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      show('两次输入的新密码不一致', { variant: 'error' })
+      passwordFeedback.report({ field: 'confirmPassword', message: '两次输入的新密码不一致' })
       return
     }
     setSavingPassword(true)
@@ -802,7 +848,7 @@ const Settings = () => {
       show('密码已更新')
     } catch (error) {
       console.error('Error updating password:', error)
-      show(getErrorMessage(error, '密码更新失败，请稍后重试'), { variant: 'error' })
+      passwordFeedback.failure(error, '密码更新失败，请稍后重试')
     } finally {
       setSavingPassword(false)
     }
@@ -811,7 +857,7 @@ const Settings = () => {
   const renderContentPanel = () => {
     if (contentLoading && !activeContentHasItems) {
       return (
-        <div className="space-y-3 py-8" role="status" aria-label="加载中">
+        <div className="mobile-inset space-y-3 py-8" role="status" aria-label="加载中">
           {[1, 2, 3, 4].map((item) => (
             <Skeleton key={item} className="h-12 w-full" />
           ))}
@@ -823,7 +869,7 @@ const Settings = () => {
 
     if (activeContentTab === 'posts') {
       return myPosts.length ? (
-        <ul>
+        <ul className="mobile-group">
           {myPosts.map((post) => (
             <li key={post.id} className="border-b border-border last:border-b-0">
               <Link
@@ -869,7 +915,7 @@ const Settings = () => {
 
     if (activeContentTab === 'wiki') {
       return myWikiPages.length ? (
-        <ul>
+        <ul className="mobile-group">
           {myWikiPages.map((page) => (
             <li key={page.slug} className="border-b border-border last:border-b-0">
               <Link
@@ -915,7 +961,7 @@ const Settings = () => {
 
     if (activeContentTab === 'galleries') {
       return myGalleries.length ? (
-        <ul>
+        <ul className="mobile-group">
           {myGalleries.map((gallery) => (
             <li key={gallery.id} className="border-b border-border last:border-b-0">
               <Link
@@ -977,7 +1023,7 @@ const Settings = () => {
 
     if (activeContentTab === 'tickets') {
       return myTicketListings.length ? (
-        <ul>
+        <ul className="mobile-group">
           {myTicketListings.map((listing) => (
             <li key={listing.id} className="border-b border-border last:border-b-0">
               <Link
@@ -1025,7 +1071,7 @@ const Settings = () => {
     }
 
     return myComments.length ? (
-      <ul>
+      <ul className="mobile-group">
         {myComments.map((comment) => {
           const target = comment.target || comment.post || comment.gallery || null
           const isGalleryComment = comment.targetType === 'gallery' || Boolean(comment.gallery)
@@ -1041,7 +1087,7 @@ const Settings = () => {
             <li
               key={comment.id}
               className={clsx(
-                'relative -mx-3 border-b border-border px-3 last:border-b-0 transition-colors',
+                'mobile-inset relative border-b border-border last:border-b-0 transition-colors md:-mx-3 md:px-3',
                 canOpenComment && 'group hover:bg-surface-alt/70'
               )}
             >
@@ -1125,9 +1171,11 @@ const Settings = () => {
 
   const handlePersonalApiKeyCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (creatingPersonalApiKey) return
+    keyFeedback.clear()
     const name = personalApiKeyName.trim()
     if (!name || name.length > 100) {
-      show('密钥名称须为 1 到 100 个字符', { variant: 'error' })
+      keyFeedback.report({ field: 'name', message: '密钥名称须为 1 到 100 个字符' })
       return
     }
     if (isBanned || visibleRevealedPersonalApiKey) return
@@ -1170,7 +1218,7 @@ const Settings = () => {
         scopeId === personalApiKeyScopeIdRef.current &&
         user.uid === ownerUid
       ) {
-        show(getErrorMessage(error, '创建 API 密钥失败'), { variant: 'error' })
+        keyFeedback.failure(error, '创建 API 密钥失败')
       }
     } finally {
       if (personalApiKeyCreateControllerRef.current === controller) {
@@ -1240,762 +1288,804 @@ const Settings = () => {
     }
   }
 
+  const { label: sectionTitle, icon: SectionIcon } = SETTINGS_NAV[activeSection]
+
   return (
     <div className="mobile-page-shell">
-      <div className="mobile-page-container max-w-[1180px]">
-        <header className="mobile-page-header mobile-page-titlebar">
-          <h1 className="mobile-page-title mobile-page-icon-title">
-            <SettingsIcon aria-hidden="true" />
-            设置
+      <div className="mobile-page-container mobile-page-container--grouped max-w-[1180px]">
+        <header
+          className={clsx(
+            'mobile-page-header',
+            mobile ? 'settings-page-header' : 'mobile-page-titlebar'
+          )}
+        >
+          {mobile && (
+            <SmartBackLink
+              fallbackTo="/settings"
+              fallbackLabel="返回设置"
+              skipSamePage
+              className="mobile-page-back-link"
+            />
+          )}
+          <h1 id={pageHeadingId} className="mobile-page-title mobile-page-icon-title">
+            {!mobile && <SettingsIcon aria-hidden="true" />}
+            {mobile ? sectionTitle : '设置'}
           </h1>
         </header>
 
         <div className="grid min-w-0 gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
-          <aside className="min-w-0 max-w-full lg:sticky lg:top-[84px] lg:self-start lg:border-r lg:border-border lg:pr-4">
-            <nav
-              className="flex max-w-full gap-1 overflow-x-auto overscroll-x-contain pb-2 lg:flex-col lg:gap-5 lg:overflow-visible lg:pb-0"
-              aria-label="设置分类"
-            >
-              <div className="flex shrink-0 gap-1 lg:flex-col">
-                {SECTION_NAV.map((item) => (
-                  <SettingsNavLink key={item.id} item={item} isActive={activeSection === item.id} />
-                ))}
-              </div>
-              <div className="flex shrink-0 gap-1 lg:flex-col lg:border-t lg:border-border lg:pt-4">
-                {CONTENT_SECTION_NAV.map((item) => (
-                  <SettingsNavLink key={item.id} item={item} isActive={activeSection === item.id} />
-                ))}
-              </div>
-            </nav>
-          </aside>
-
-          <main className="min-w-0 space-y-12">
-            {activeSection === 'profile' && (
-              <SettingsSection
-                title="公开资料"
-                headingId="settings-public-profile"
-                icon={<UserRound size={18} />}
+          {!mobile && (
+            <aside className="min-w-0 max-w-full lg:sticky lg:top-[84px] lg:self-start lg:border-r lg:border-border lg:pr-4">
+              <nav
+                className="flex max-w-full gap-1 overflow-x-auto overscroll-x-contain pb-2 lg:flex-col lg:gap-5 lg:overflow-visible lg:pb-0"
+                aria-label="设置分类"
               >
-                <form onSubmit={handleProfileSubmit} className="w-full max-w-3xl space-y-6">
-                  <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-start">
-                    <div className="relative w-24 shrink-0">
-                      <img
-                        src={profileForm.photoURL || DEFAULT_AVATAR}
-                        alt=""
-                        className="h-24 w-24 rounded-full border-2 border-border object-cover"
-                        referrerPolicy="no-referrer"
-                        onError={handleAvatarError}
-                      />
-                      <IconButton
-                        type="button"
-                        variant="ghost"
-                        onClick={() => setAvatarModalOpen(true)}
-                        className="absolute inset-0 h-full w-full rounded-full bg-black/35 text-white opacity-0 transition-opacity hover:bg-black/35 hover:text-white hover:opacity-100 focus-visible:opacity-100"
-                        aria-label="修改头像"
-                      >
-                        <Camera size={20} />
-                      </IconButton>
-                    </div>
+                <div className="flex shrink-0 gap-1 lg:flex-col">
+                  {DESKTOP_SETTINGS_SECTIONS.map((id) => (
+                    <SettingsNavLink key={id} section={id} isActive={activeSection === id} />
+                  ))}
+                </div>
+                <div className="flex shrink-0 gap-1 lg:flex-col lg:border-t lg:border-border lg:pt-4">
+                  <SettingsNavLink section="content" isActive={activeSection === 'content'} />
+                </div>
+              </nav>
+            </aside>
+          )}
 
-                    <div className="grid min-w-0 w-full flex-1 gap-4">
-                      <div className="block">
-                        <div className="mb-1 flex items-center justify-between gap-3">
-                          <label
-                            htmlFor="settings-display-name"
-                            className="text-sm font-medium text-text-secondary"
-                          >
-                            昵称
-                          </label>
-                          <CharacterCount
-                            current={profileForm.displayName.length}
-                            max={PROFILE_DISPLAY_NAME_MAX_LENGTH}
-                          />
-                        </div>
-                        <Input
-                          id="settings-display-name"
-                          type="text"
-                          value={profileForm.displayName}
-                          onChange={(event) =>
-                            setProfileForm((current) => ({
-                              ...current,
-                              displayName: event.target.value,
-                            }))
-                          }
-                          maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
-                          className="theme-input w-full rounded"
-                        />
-                      </div>
-
-                      <div className="block">
-                        <div className="mb-1 flex items-center justify-between gap-3">
-                          <label
-                            htmlFor="settings-signature"
-                            className="text-sm font-medium text-text-secondary"
-                          >
-                            签名
-                          </label>
-                          <CharacterCount
-                            current={profileForm.signature.length}
-                            max={PROFILE_SIGNATURE_MAX_LENGTH}
-                          />
-                        </div>
-                        <Textarea
-                          id="settings-signature"
-                          value={profileForm.signature}
-                          onChange={(event) =>
-                            setProfileForm((current) => ({
-                              ...current,
-                              signature: event.target.value,
-                            }))
-                          }
-                          rows={2}
-                          maxLength={PROFILE_SIGNATURE_MAX_LENGTH}
-                          className="theme-input w-full resize-none rounded"
-                        />
-                      </div>
-
-                      <div className="block">
-                        <div className="mb-1 flex items-center justify-between gap-3">
-                          <span className="text-sm font-medium text-text-secondary">
-                            个人简介（支持 Markdown）
-                          </span>
-                          <CharacterCount
-                            current={profileForm.bio.length}
-                            max={WIKI_MAX_CONTENT_SIZE}
-                          />
-                        </div>
-                        <div className="min-w-0 max-w-full overflow-hidden">
-                          <MarkdownEditor
-                            value={profileForm.bio}
-                            onChange={(bio) =>
-                              setProfileForm((current) => ({
-                                ...current,
-                                bio,
-                              }))
-                            }
-                            height="260px"
-                            placeholder="写下更完整的个人介绍..."
-                            ariaLabel="个人简介（支持 Markdown）"
-                            maxLength={WIKI_MAX_CONTENT_SIZE}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end">
-                    <Button
-                      type="submit"
-                      loading={savingProfile}
-                      loadingText="保存中..."
-                      leftIcon={<Save size={14} />}
+          <SettingsSection
+            title={sectionTitle}
+            icon={<SectionIcon size={18} />}
+            headingId={mobile ? pageHeadingId : undefined}
+            hideHeader={mobile}
+          >
+            {activeSection === 'profile' && (
+              <form
+                noValidate
+                ref={profileFeedback.formRef}
+                onChange={profileFeedback.change}
+                onSubmit={handleProfileSubmit}
+                className="mobile-inset w-full max-w-3xl space-y-6"
+              >
+                <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-start">
+                  <div className="relative w-24 shrink-0">
+                    <img
+                      src={profileForm.photoURL || DEFAULT_AVATAR}
+                      alt=""
+                      className="h-24 w-24 rounded-full border-2 border-border object-cover"
+                      referrerPolicy="no-referrer"
+                      onError={handleAvatarError}
+                    />
+                    <IconButton
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setAvatarModalOpen(true)}
+                      className="absolute bottom-0 right-0 rounded-full border border-border bg-surface text-text-primary sm:inset-0 sm:h-full sm:w-full sm:border-0 sm:bg-black/35 sm:text-white sm:opacity-0 sm:transition-opacity sm:hover:bg-black/35 sm:hover:text-white sm:hover:opacity-100 sm:focus-visible:opacity-100"
+                      aria-label="修改头像"
                     >
-                      保存公开资料
-                    </Button>
+                      <Camera size={20} />
+                    </IconButton>
                   </div>
-                </form>
-              </SettingsSection>
+
+                  <div className="grid min-w-0 w-full flex-1 gap-4">
+                    <Field
+                      label="昵称"
+                      controlId="settings-display-name"
+                      error={profileFeedback.fieldError('displayName')}
+                      labelAddon={
+                        <CharacterCount
+                          current={profileForm.displayName.length}
+                          max={PROFILE_DISPLAY_NAME_MAX_LENGTH}
+                        />
+                      }
+                    >
+                      <Input
+                        id="settings-display-name"
+                        type="text"
+                        name="displayName"
+                        value={profileForm.displayName}
+                        onChange={(event) =>
+                          setProfileForm((current) => ({
+                            ...current,
+                            displayName: event.target.value,
+                          }))
+                        }
+                        maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
+                        className="theme-input w-full rounded"
+                      />
+                    </Field>
+
+                    <Field
+                      label="签名"
+                      controlId="settings-signature"
+                      error={profileFeedback.fieldError('signature')}
+                      labelAddon={
+                        <CharacterCount
+                          current={profileForm.signature.length}
+                          max={PROFILE_SIGNATURE_MAX_LENGTH}
+                        />
+                      }
+                    >
+                      <Textarea
+                        id="settings-signature"
+                        name="signature"
+                        value={profileForm.signature}
+                        onChange={(event) =>
+                          setProfileForm((current) => ({
+                            ...current,
+                            signature: event.target.value,
+                          }))
+                        }
+                        rows={2}
+                        maxLength={PROFILE_SIGNATURE_MAX_LENGTH}
+                        className="theme-input w-full resize-none rounded"
+                      />
+                    </Field>
+
+                    <Field
+                      label="个人简介（支持 Markdown）"
+                      error={profileFeedback.fieldError('bio')}
+                      labelAddon={
+                        <CharacterCount
+                          current={profileForm.bio.length}
+                          max={WIKI_MAX_CONTENT_SIZE}
+                        />
+                      }
+                    >
+                      <MarkdownEditor
+                        name="bio"
+                        value={profileForm.bio}
+                        onChange={(bio) =>
+                          setProfileForm((current) => ({
+                            ...current,
+                            bio,
+                          }))
+                        }
+                        height="260px"
+                        placeholder="写下更完整的个人介绍..."
+                        ariaLabel="个人简介（支持 Markdown）"
+                        maxLength={WIKI_MAX_CONTENT_SIZE}
+                      />
+                    </Field>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    loading={savingProfile}
+                    loadingText="保存中..."
+                    leftIcon={<Save size={14} />}
+                    className="max-sm:w-full"
+                  >
+                    保存公开资料
+                  </Button>
+                </div>
+                {profileFeedback.message && (
+                  <p role="alert" className="theme-text-error">
+                    {profileFeedback.message}
+                  </p>
+                )}
+              </form>
             )}
 
             {activeSection === 'content' && (
-              <SettingsSection
-                title="内容管理"
-                headingId="settings-content"
-                icon={<FileText size={18} />}
-              >
-                <div className="min-w-0 w-full max-w-3xl">
-                  <div className="flex flex-wrap gap-2">
-                    {[
-                      { id: 'posts', label: '帖子', icon: FileText },
-                      { id: 'wiki', label: '编辑过的百科', icon: BookOpen },
-                      { id: 'galleries', label: '图集', icon: ImageIcon },
-                      { id: 'tickets', label: '盘票', icon: Ticket },
-                      { id: 'comments', label: '评论', icon: MessageSquare },
-                    ].map((item) => {
-                      const Icon = item.icon
-                      const isActive = activeContentTab === item.id
-                      return (
-                        <Link
-                          key={item.id}
-                          to={`/settings/content?tab=${item.id}`}
-                          data-pressable
-                          className={clsx(
-                            'inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-sm transition-colors',
-                            isActive
-                              ? 'theme-button-primary border-brand-gold'
-                              : 'theme-button-secondary'
-                          )}
-                        >
-                          <Icon size={14} />
-                          {item.label}
-                        </Link>
-                      )
-                    })}
-                  </div>
-
-                  <div className="mt-4" aria-busy={contentLoading}>
-                    {contentError && (
-                      <LoadErrorState
-                        error={contentError}
-                        onRetry={() => setContentRetry((current) => current + 1)}
-                      />
-                    )}
-                    {contentLoading && activeContentHasItems && (
-                      <div className="mb-3 flex justify-end">
-                        <Spinner size="sm" label="内容刷新中" />
-                      </div>
-                    )}
-                    {renderContentPanel()}
-                  </div>
-                  {activeContentHasItems && pagination.hasMultiplePages ? (
-                    <Pagination
-                      page={pagination.page}
-                      totalPages={pagination.totalPages}
-                      onPageChange={pagination.handlePageChange}
-                      pageSize={pagination.pageSize}
-                      onPageSizeChange={pagination.handlePageSizeChange}
-                      pageSizeOptions={[20, 50, 100]}
-                      showPageSizeSelector
-                    />
-                  ) : null}
+              <div className="min-w-0 w-full max-w-3xl">
+                <div
+                  className="mobile-inset flex flex-wrap gap-2"
+                  role="group"
+                  aria-label="内容类别"
+                >
+                  {[
+                    { id: 'posts', label: '帖子', icon: FileText },
+                    { id: 'wiki', label: '编辑过的百科', icon: BookOpen },
+                    { id: 'galleries', label: '图集', icon: ImageIcon },
+                    { id: 'tickets', label: '盘票', icon: Ticket },
+                    { id: 'comments', label: '评论', icon: MessageSquare },
+                  ].map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeContentTab === item.id
+                    return (
+                      <Link
+                        key={item.id}
+                        to={`/settings/content?tab=${item.id}`}
+                        aria-current={isActive ? 'page' : undefined}
+                        data-pressable
+                        className={clsx(
+                          'inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-sm transition-colors max-md:min-h-11',
+                          isActive
+                            ? 'theme-button-primary border-brand-gold'
+                            : 'theme-button-secondary'
+                        )}
+                      >
+                        <Icon size={14} />
+                        {item.label}
+                      </Link>
+                    )
+                  })}
                 </div>
-              </SettingsSection>
+
+                <div className="mt-4" aria-busy={contentLoading}>
+                  {contentError && (
+                    <LoadErrorState
+                      error={contentError}
+                      onRetry={() => setContentRetry((current) => current + 1)}
+                      className="mobile-inset"
+                    />
+                  )}
+                  {contentLoading && activeContentHasItems && (
+                    <div className="mobile-inset mb-3 flex justify-end">
+                      <Spinner size="sm" label="内容刷新中" />
+                    </div>
+                  )}
+                  {renderContentPanel()}
+                </div>
+                {activeContentHasItems && pagination.hasMultiplePages ? (
+                  <Pagination
+                    page={pagination.page}
+                    totalPages={pagination.totalPages}
+                    onPageChange={pagination.handlePageChange}
+                    pageSize={pagination.pageSize}
+                    onPageSizeChange={pagination.handlePageSizeChange}
+                    pageSizeOptions={[20, 50, 100]}
+                    showPageSizeSelector
+                  />
+                ) : null}
+              </div>
             )}
 
             {activeSection === 'privacy' && (
-              <SettingsSection
-                title="隐私设置"
-                headingId="settings-privacy"
-                icon={<Eye size={18} />}
-              >
-                <div className="max-w-3xl space-y-5">
-                  <PrivacySwitch
-                    id="settings-public-favorites-toggle"
-                    label="公开我的收藏"
-                    checked={preferences.publicFavorites}
-                    onCheckedChange={(checked) =>
-                      void updatePreferences({
-                        publicFavorites: checked,
-                      })
-                    }
-                  />
-                  <PrivacySwitch
-                    id="settings-public-history-toggle"
-                    label="公开我的浏览历史"
-                    checked={preferences.publicHistory}
-                    onCheckedChange={(checked) =>
-                      void updatePreferences({
-                        publicHistory: checked,
-                      })
-                    }
-                  />
-                </div>
-              </SettingsSection>
+              <div className="mobile-group max-w-3xl space-y-5 max-md:space-y-0">
+                <PrivacySwitch
+                  id="settings-public-favorites-toggle"
+                  label="公开我的收藏"
+                  checked={preferences.publicFavorites}
+                  onCheckedChange={(checked) =>
+                    void updatePreferences({
+                      publicFavorites: checked,
+                    })
+                  }
+                />
+                <PrivacySwitch
+                  id="settings-public-history-toggle"
+                  label="公开我的浏览历史"
+                  checked={preferences.publicHistory}
+                  onCheckedChange={(checked) =>
+                    void updatePreferences({
+                      publicHistory: checked,
+                    })
+                  }
+                />
+              </div>
             )}
 
             {activeSection === 'account' && (
-              <SettingsSection
-                title="账户"
-                headingId="settings-account"
-                icon={<Shield size={18} />}
-              >
-                <div className="min-w-0 w-full max-w-3xl">
-                  <div className="pb-5">
-                    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Mail size={16} className="text-brand-gold" />
-                          <h3 className="text-sm font-semibold text-text-primary">邮箱</h3>
-                        </div>
-                        <p className="break-all text-sm text-text-secondary">
-                          {user.email || '未设置'}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span
-                            className={clsx(
-                              'inline-flex items-center gap-1 rounded border px-2 py-1',
-                              user.emailVerified
-                                ? 'theme-status-success theme-text-success'
-                                : 'theme-status-warning theme-text-warning'
-                            )}
-                          >
-                            <MailCheck size={13} />
-                            {user.emailVerified ? '已验证' : '未验证'}
-                          </span>
-                          {!emailVerificationConfig.enabled && (
-                            <span className="text-text-muted">账号邮件功能未开启</span>
-                          )}
-                          {emailVerificationConfig.enabled &&
-                            !user.emailVerified &&
-                            !hasDeliverableEmail && (
-                              <span className="text-text-muted">请先修改为真实邮箱后再验证</span>
-                            )}
-                        </div>
+              <div className="mobile-group min-w-0 w-full max-w-3xl">
+                <div className="mobile-inset pb-5 max-md:pt-5">
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <Mail size={16} className="text-brand-gold" />
+                        <h3 className="text-sm font-semibold text-text-primary">邮箱</h3>
                       </div>
-                      <div className="flex max-w-full flex-wrap gap-2">
-                        {canSendEmailVerification && turnstile.enabled && (
-                          <TurnstileWidget
-                            siteKey={turnstile.siteKey}
-                            onToken={turnstile.setToken}
-                            onLoadError={turnstile.markLoadFailed}
-                            resetSignal={turnstile.resetSignal}
-                          />
+                      <p className="break-all text-sm text-text-secondary">
+                        {user.email || '未设置'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span
+                          className={clsx(
+                            'inline-flex items-center gap-1 rounded border px-2 py-1',
+                            user.emailVerified
+                              ? 'theme-status-success theme-text-success'
+                              : 'theme-status-warning theme-text-warning'
+                          )}
+                        >
+                          <MailCheck size={13} />
+                          {user.emailVerified ? '已验证' : '未验证'}
+                        </span>
+                        {!emailVerificationConfig.enabled && (
+                          <span className="text-text-muted">账号邮件功能未开启</span>
                         )}
-                        {canSendEmailVerification && (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={handleSendEmailVerification}
-                            loading={sendingEmailVerification}
-                            loadingText="发送中..."
-                            leftIcon={<MailCheck size={14} />}
-                          >
-                            发送验证邮件
-                          </Button>
-                        )}
+                        {emailVerificationConfig.enabled &&
+                          !user.emailVerified &&
+                          !hasDeliverableEmail && (
+                            <span className="text-text-muted">请先修改为真实邮箱后再验证</span>
+                          )}
+                      </div>
+                    </div>
+                    <div className="flex max-w-full flex-wrap gap-2">
+                      {canSendEmailVerification && turnstile.enabled && (
+                        <TurnstileWidget
+                          siteKey={turnstile.siteKey}
+                          onToken={turnstile.setToken}
+                          onLoadError={turnstile.markLoadFailed}
+                          resetSignal={turnstile.resetSignal}
+                        />
+                      )}
+                      {canSendEmailVerification && (
                         <Button
                           type="button"
                           variant="secondary"
-                          onClick={isEmailEditorOpen ? closeEmailEditor : openEmailEditor}
-                          leftIcon={
-                            isEmailEditorOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />
-                          }
-                          aria-expanded={isEmailEditorOpen}
-                          aria-controls="email-editor"
+                          onClick={handleSendEmailVerification}
+                          loading={sendingEmailVerification}
+                          loadingText="发送中..."
+                          leftIcon={<MailCheck size={14} />}
                         >
-                          {isEmailEditorOpen ? '收起' : '修改邮箱'}
+                          发送验证邮件
                         </Button>
-                      </div>
-                    </div>
-                    {isEmailEditorOpen && (
-                      <form
-                        id="email-editor"
-                        onSubmit={handleEmailSubmit}
-                        className="mt-5 grid min-w-0 w-full max-w-xl gap-4"
-                      >
-                        <label className="block">
-                          <span className="mb-1 block text-xs font-medium text-text-muted">
-                            当前密码 <span className="theme-text-error">*</span>
-                          </span>
-                          <Input
-                            type="password"
-                            value={emailForm.currentPassword}
-                            onChange={(event) =>
-                              setEmailForm((current) => ({
-                                ...current,
-                                currentPassword: event.target.value,
-                              }))
-                            }
-                            autoComplete="current-password"
-                            className="theme-input w-full rounded"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="mb-1 block text-xs font-medium text-text-muted">
-                            新邮箱 <span className="theme-text-error">*</span>
-                          </span>
-                          <Input
-                            type="email"
-                            value={emailForm.newEmail}
-                            onChange={(event) =>
-                              setEmailForm((current) => ({
-                                ...current,
-                                newEmail: event.target.value,
-                              }))
-                            }
-                            autoComplete="email"
-                            className="theme-input w-full rounded"
-                          />
-                        </label>
-                        <div className="flex justify-end gap-2">
-                          <Button type="button" variant="secondary" onClick={closeEmailEditor}>
-                            取消
-                          </Button>
-                          <Button
-                            type="submit"
-                            loading={savingEmail}
-                            loadingText="更新中..."
-                            leftIcon={<Save size={14} />}
-                          >
-                            保存邮箱
-                          </Button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-
-                  <div className="pt-5">
-                    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <KeyRound size={16} className="text-brand-gold" />
-                          <h3 className="text-sm font-semibold text-text-primary">密码</h3>
-                        </div>
-                      </div>
+                      )}
                       <Button
                         type="button"
                         variant="secondary"
-                        onClick={isPasswordEditorOpen ? closePasswordEditor : openPasswordEditor}
+                        onClick={isEmailEditorOpen ? closeEmailEditor : openEmailEditor}
                         leftIcon={
-                          isPasswordEditorOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />
+                          isEmailEditorOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />
                         }
-                        aria-expanded={isPasswordEditorOpen}
-                        aria-controls="password-editor"
+                        aria-expanded={isEmailEditorOpen}
+                        aria-controls="email-editor"
                       >
-                        {isPasswordEditorOpen ? '收起' : '修改密码'}
+                        {isEmailEditorOpen ? '收起' : '修改邮箱'}
                       </Button>
                     </div>
-                    {isPasswordEditorOpen && (
-                      <form
-                        id="password-editor"
-                        onSubmit={handlePasswordSubmit}
-                        className="mt-5 grid min-w-0 w-full max-w-xl gap-4"
-                      >
-                        <label className="block">
-                          <span className="mb-1 block text-xs font-medium text-text-muted">
-                            当前密码 <span className="theme-text-error">*</span>
-                          </span>
-                          <Input
-                            type="password"
-                            value={passwordForm.currentPassword}
-                            onChange={(event) =>
-                              setPasswordForm((current) => ({
-                                ...current,
-                                currentPassword: event.target.value,
-                              }))
-                            }
-                            autoComplete="current-password"
-                            className="theme-input w-full rounded"
-                          />
-                        </label>
-                        <div className="block">
-                          <div className="mb-1 flex items-center justify-between gap-3">
-                            <label
-                              htmlFor="settings-new-password"
-                              className="text-xs font-medium text-text-muted"
-                            >
-                              新密码 <span className="theme-text-error">*</span>
-                            </label>
-                            <CharacterCount
-                              current={passwordForm.newPassword.length}
-                              max={PASSWORD_MAX_LENGTH}
-                            />
-                          </div>
-                          <Input
-                            id="settings-new-password"
-                            type="password"
-                            value={passwordForm.newPassword}
-                            onChange={(event) =>
-                              setPasswordForm((current) => ({
-                                ...current,
-                                newPassword: event.target.value,
-                              }))
-                            }
-                            autoComplete="new-password"
-                            minLength={PASSWORD_MIN_LENGTH}
-                            maxLength={PASSWORD_MAX_LENGTH}
-                            className="theme-input w-full rounded"
-                          />
-                        </div>
-                        <div className="block">
-                          <div className="mb-1 flex items-center justify-between gap-3">
-                            <label
-                              htmlFor="settings-confirm-password"
-                              className="text-xs font-medium text-text-muted"
-                            >
-                              确认新密码 <span className="theme-text-error">*</span>
-                            </label>
-                            <CharacterCount
-                              current={passwordForm.confirmPassword.length}
-                              max={PASSWORD_MAX_LENGTH}
-                            />
-                          </div>
-                          <Input
-                            id="settings-confirm-password"
-                            type="password"
-                            value={passwordForm.confirmPassword}
-                            onChange={(event) =>
-                              setPasswordForm((current) => ({
-                                ...current,
-                                confirmPassword: event.target.value,
-                              }))
-                            }
-                            autoComplete="new-password"
-                            minLength={PASSWORD_MIN_LENGTH}
-                            maxLength={PASSWORD_MAX_LENGTH}
-                            className="theme-input w-full rounded"
-                          />
-                        </div>
-                        <div className="flex justify-end gap-2">
-                          <Button type="button" variant="secondary" onClick={closePasswordEditor}>
-                            取消
-                          </Button>
-                          <Button
-                            type="submit"
-                            loading={savingPassword}
-                            loadingText="更新中..."
-                            leftIcon={<Save size={14} />}
-                          >
-                            保存密码
-                          </Button>
-                        </div>
-                      </form>
-                    )}
                   </div>
+                  {isEmailEditorOpen && (
+                    <form
+                      id="email-editor"
+                      noValidate
+                      ref={emailFeedback.formRef}
+                      onChange={emailFeedback.change}
+                      onSubmit={handleEmailSubmit}
+                      className="mt-5 grid min-w-0 w-full max-w-xl gap-4"
+                    >
+                      <Field
+                        label="当前密码"
+                        required
+                        error={emailFeedback.fieldError('currentPassword')}
+                      >
+                        <Input
+                          type="password"
+                          name="currentPassword"
+                          value={emailForm.currentPassword}
+                          onChange={(event) =>
+                            setEmailForm((current) => ({
+                              ...current,
+                              currentPassword: event.target.value,
+                            }))
+                          }
+                          autoComplete="current-password"
+                          className="theme-input w-full rounded"
+                        />
+                      </Field>
+                      <Field label="新邮箱" required error={emailFeedback.fieldError('newEmail')}>
+                        <Input
+                          type="email"
+                          name="newEmail"
+                          value={emailForm.newEmail}
+                          onChange={(event) =>
+                            setEmailForm((current) => ({
+                              ...current,
+                              newEmail: event.target.value,
+                            }))
+                          }
+                          autoComplete="email"
+                          className="theme-input w-full rounded"
+                        />
+                      </Field>
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" onClick={closeEmailEditor}>
+                          取消
+                        </Button>
+                        <Button
+                          type="submit"
+                          loading={savingEmail}
+                          loadingText="更新中..."
+                          leftIcon={<Save size={14} />}
+                        >
+                          保存邮箱
+                        </Button>
+                      </div>
+                      {emailFeedback.message && (
+                        <p role="alert" className="theme-text-error">
+                          {emailFeedback.message}
+                        </p>
+                      )}
+                    </form>
+                  )}
                 </div>
-              </SettingsSection>
+
+                <div className="mobile-inset pt-5 max-md:border-t max-md:border-border max-md:pb-5">
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <KeyRound size={16} className="text-brand-gold" />
+                        <h3 className="text-sm font-semibold text-text-primary">密码</h3>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={isPasswordEditorOpen ? closePasswordEditor : openPasswordEditor}
+                      leftIcon={
+                        isPasswordEditorOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />
+                      }
+                      className="self-start md:self-auto"
+                      aria-expanded={isPasswordEditorOpen}
+                      aria-controls="password-editor"
+                    >
+                      {isPasswordEditorOpen ? '收起' : '修改密码'}
+                    </Button>
+                  </div>
+                  {isPasswordEditorOpen && (
+                    <form
+                      id="password-editor"
+                      noValidate
+                      ref={passwordFeedback.formRef}
+                      onChange={passwordFeedback.change}
+                      onSubmit={handlePasswordSubmit}
+                      className="mt-5 grid min-w-0 w-full max-w-xl gap-4"
+                    >
+                      <Field
+                        label="当前密码"
+                        required
+                        error={passwordFeedback.fieldError('currentPassword')}
+                      >
+                        <Input
+                          type="password"
+                          name="currentPassword"
+                          value={passwordForm.currentPassword}
+                          onChange={(event) =>
+                            setPasswordForm((current) => ({
+                              ...current,
+                              currentPassword: event.target.value,
+                            }))
+                          }
+                          autoComplete="current-password"
+                          className="theme-input w-full rounded"
+                        />
+                      </Field>
+                      <Field
+                        label="新密码"
+                        required
+                        controlId="settings-new-password"
+                        error={passwordFeedback.fieldError('newPassword')}
+                        labelAddon={
+                          <CharacterCount
+                            current={passwordForm.newPassword.length}
+                            max={PASSWORD_MAX_LENGTH}
+                          />
+                        }
+                      >
+                        <Input
+                          id="settings-new-password"
+                          type="password"
+                          name="newPassword"
+                          value={passwordForm.newPassword}
+                          onChange={(event) =>
+                            setPasswordForm((current) => ({
+                              ...current,
+                              newPassword: event.target.value,
+                            }))
+                          }
+                          autoComplete="new-password"
+                          minLength={PASSWORD_MIN_LENGTH}
+                          maxLength={PASSWORD_MAX_LENGTH}
+                          className="theme-input w-full rounded"
+                        />
+                      </Field>
+                      <Field
+                        label="确认新密码"
+                        required
+                        controlId="settings-confirm-password"
+                        error={passwordFeedback.fieldError('confirmPassword')}
+                        labelAddon={
+                          <CharacterCount
+                            current={passwordForm.confirmPassword.length}
+                            max={PASSWORD_MAX_LENGTH}
+                          />
+                        }
+                      >
+                        <Input
+                          id="settings-confirm-password"
+                          type="password"
+                          name="confirmPassword"
+                          value={passwordForm.confirmPassword}
+                          onChange={(event) =>
+                            setPasswordForm((current) => ({
+                              ...current,
+                              confirmPassword: event.target.value,
+                            }))
+                          }
+                          autoComplete="new-password"
+                          minLength={PASSWORD_MIN_LENGTH}
+                          maxLength={PASSWORD_MAX_LENGTH}
+                          className="theme-input w-full rounded"
+                        />
+                      </Field>
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" onClick={closePasswordEditor}>
+                          取消
+                        </Button>
+                        <Button
+                          type="submit"
+                          loading={savingPassword}
+                          loadingText="更新中..."
+                          leftIcon={<Save size={14} />}
+                        >
+                          保存密码
+                        </Button>
+                      </div>
+                      {passwordFeedback.message && (
+                        <p role="alert" className="theme-text-error">
+                          {passwordFeedback.message}
+                        </p>
+                      )}
+                    </form>
+                  )}
+                </div>
+              </div>
             )}
 
             {activeSection === 'api-keys' && (
-              <SettingsSection
-                title="API 密钥"
-                headingId="settings-api-keys"
-                icon={<KeyRound size={18} />}
-              >
-                <div className="min-w-0 w-full max-w-3xl space-y-6">
+              <div className="min-w-0 w-full max-w-3xl space-y-6">
+                <div className="mobile-inset">
                   <div className="flex items-start gap-2 rounded-lg p-3 text-sm leading-6 theme-status-warning theme-text-warning">
                     <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
                     <p>如果你不知道这是什么，请忽略此页面的内容。</p>
                   </div>
+                </div>
 
-                  {isBanned && (
-                    <p className="mt-4 text-sm theme-text-warning">
-                      账号封禁期间不能创建密钥，仍可查看或撤销已有密钥。
+                {isBanned && (
+                  <p className="mobile-inset mt-4 text-sm theme-text-warning">
+                    账号封禁期间不能创建密钥，仍可查看或撤销已有密钥。
+                  </p>
+                )}
+                <form
+                  noValidate
+                  ref={keyFeedback.formRef}
+                  onChange={keyFeedback.change}
+                  onSubmit={handlePersonalApiKeyCreate}
+                  className="mobile-inset grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_auto] sm:items-end"
+                >
+                  <Field label="密钥名称" required error={keyFeedback.fieldError('name')}>
+                    <Input
+                      name="name"
+                      value={personalApiKeyName}
+                      onChange={(event) => setPersonalApiKeyName(event.target.value)}
+                      maxLength={100}
+                      required
+                      placeholder="例如：定时备份、数据同步"
+                    />
+                  </Field>
+                  <Field label="有效期">
+                    <Select
+                      value={personalApiKeyExpiry}
+                      className="w-full"
+                      onChange={(event) =>
+                        setPersonalApiKeyExpiry(event.target.value as PersonalApiKeyExpiry)
+                      }
+                    >
+                      {PERSONAL_API_KEY_EXPIRY_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Button
+                    type="submit"
+                    loading={creatingPersonalApiKey}
+                    className="w-full sm:w-auto"
+                    loadingText="创建中..."
+                    disabled={isBanned || Boolean(visibleRevealedPersonalApiKey)}
+                  >
+                    创建密钥
+                  </Button>
+                  {keyFeedback.message && (
+                    <p role="alert" className="theme-text-error sm:col-span-full">
+                      {keyFeedback.message}
                     </p>
                   )}
-                  <form
-                    onSubmit={handlePersonalApiKeyCreate}
-                    className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_auto] sm:items-end"
+                </form>
+                {visibleRevealedPersonalApiKey && (
+                  <div
+                    className="mobile-inset space-y-4 rounded-lg border border-[var(--color-warning)]/50 bg-surface-alt p-5 max-md:rounded-none max-md:border-x-0 sm:p-6"
+                    role="status"
                   >
-                    <Field label="密钥名称">
+                    <p className="text-sm font-medium text-text-primary">
+                      密钥仅显示一次，请复制并安全保存。
+                    </p>
+                    <Field label="新 API 密钥">
                       <Input
-                        value={personalApiKeyName}
-                        onChange={(event) => setPersonalApiKeyName(event.target.value)}
-                        maxLength={100}
-                        required
-                        placeholder="例如：定时备份、数据同步"
+                        value={visibleRevealedPersonalApiKey.token}
+                        readOnly
+                        onFocus={(event) => event.currentTarget.select()}
+                        className="font-mono text-xs"
                       />
                     </Field>
-                    <Field label="有效期">
-                      <Select
-                        value={personalApiKeyExpiry}
-                        className="w-full"
-                        onChange={(event) =>
-                          setPersonalApiKeyExpiry(event.target.value as PersonalApiKeyExpiry)
-                        }
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={async () => {
+                          const copied = await copyToClipboard(visibleRevealedPersonalApiKey.token)
+                          show(copied ? 'API 密钥已复制' : '复制失败，请手动选择并复制密钥', {
+                            variant: copied ? 'success' : 'error',
+                          })
+                        }}
                       >
-                        {PERSONAL_API_KEY_EXPIRY_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                    <Button
-                      type="submit"
-                      loading={creatingPersonalApiKey}
-                      className="w-full sm:w-auto"
-                      loadingText="创建中..."
-                      disabled={isBanned || Boolean(visibleRevealedPersonalApiKey)}
-                    >
-                      创建密钥
-                    </Button>
-                  </form>
-                  {visibleRevealedPersonalApiKey && (
+                        复制密钥
+                      </Button>
+                      <Button type="button" onClick={() => setRevealedPersonalApiKey(null)}>
+                        我已保存
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  <h3 className="mobile-inset text-sm font-semibold text-text-primary">
+                    已创建的密钥
+                  </h3>
+                  {personalApiKeysError && (
+                    <LoadErrorState
+                      error={personalApiKeysError}
+                      description="API 密钥列表加载失败，请重试。"
+                      onRetry={() => setPersonalApiKeysRetry((current) => current + 1)}
+                      className="mobile-inset mt-4"
+                    />
+                  )}
+                  {!personalApiKeys && !personalApiKeysError && (
                     <div
-                      className="space-y-4 rounded-lg border border-[var(--color-warning)]/50 bg-surface-alt p-5 sm:p-6"
+                      className="mobile-inset mt-4 space-y-3"
                       role="status"
+                      aria-label="正在加载 API 密钥"
                     >
-                      <p className="text-sm font-medium text-text-primary">
-                        密钥仅显示一次，请复制并安全保存。
-                      </p>
-                      <Field label="新 API 密钥">
-                        <Input
-                          value={visibleRevealedPersonalApiKey.token}
-                          readOnly
-                          onFocus={(event) => event.currentTarget.select()}
-                          className="font-mono text-xs"
-                        />
-                      </Field>
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={async () => {
-                            const copied = await copyToClipboard(
-                              visibleRevealedPersonalApiKey.token
-                            )
-                            show(copied ? 'API 密钥已复制' : '复制失败，请手动选择并复制密钥', {
-                              variant: copied ? 'success' : 'error',
-                            })
-                          }}
-                        >
-                          复制密钥
-                        </Button>
-                        <Button type="button" onClick={() => setRevealedPersonalApiKey(null)}>
-                          我已保存
-                        </Button>
-                      </div>
+                      {[1, 2].map((item) => (
+                        <Skeleton key={item} className="h-16 w-full" />
+                      ))}
                     </div>
                   )}
-
-                  <div className="space-y-4">
-                    <h3 className="text-sm font-semibold text-text-primary">已创建的密钥</h3>
-                    {personalApiKeysError && (
-                      <LoadErrorState
-                        error={personalApiKeysError}
-                        description="API 密钥列表加载失败，请重试。"
-                        onRetry={() => setPersonalApiKeysRetry((current) => current + 1)}
-                        className="mt-4"
-                      />
+                  {personalApiKeys?.ownerUid === user.uid &&
+                    personalApiKeys.keys.length === 0 &&
+                    !personalApiKeysLoading && (
+                      <p className="mobile-inset mt-4 text-sm text-text-muted">
+                        尚未创建 API 密钥。
+                      </p>
                     )}
-                    {!personalApiKeys && !personalApiKeysError && (
-                      <div className="mt-4 space-y-3" role="status" aria-label="正在加载 API 密钥">
-                        {[1, 2].map((item) => (
-                          <Skeleton key={item} className="h-16 w-full" />
-                        ))}
-                      </div>
-                    )}
-                    {personalApiKeys?.ownerUid === user.uid &&
-                      personalApiKeys.keys.length === 0 &&
-                      !personalApiKeysLoading && (
-                        <p className="mt-4 text-sm text-text-muted">尚未创建 API 密钥。</p>
-                      )}
-                    {visiblePersonalApiKeys.length > 0 && (
-                      <ul className="divide-y divide-border">
-                        {visiblePersonalApiKeys.map((key) => {
-                          const revoked = Boolean(key.revokedAt)
-                          const expired =
-                            key.expiresAt !== null && Date.parse(key.expiresAt) <= Date.now()
-                          const status = revoked ? '已撤销' : expired ? '已过期' : '有效'
-                          const statusClass = revoked
-                            ? 'theme-status-error theme-text-error'
-                            : expired
-                              ? 'theme-status-warning theme-text-warning'
-                              : 'theme-status-success theme-text-success'
+                  {visiblePersonalApiKeys.length > 0 && (
+                    <ul className="mobile-group divide-y divide-border">
+                      {visiblePersonalApiKeys.map((key) => {
+                        const revoked = Boolean(key.revokedAt)
+                        const expired =
+                          key.expiresAt !== null && Date.parse(key.expiresAt) <= Date.now()
+                        const status = revoked ? '已撤销' : expired ? '已过期' : '有效'
+                        const statusClass = revoked
+                          ? 'theme-status-error theme-text-error'
+                          : expired
+                            ? 'theme-status-warning theme-text-warning'
+                            : 'theme-status-success theme-text-success'
 
-                          return (
-                            <li
-                              key={key.id}
-                              className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between"
-                            >
-                              <div className="min-w-0 flex-1 space-y-2">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="break-all text-sm font-medium text-text-primary">
-                                    {key.name}
-                                  </span>
-                                  <span
-                                    className={clsx(
-                                      'rounded border px-2 py-0.5 text-xs',
-                                      statusClass
-                                    )}
-                                  >
-                                    {status}
-                                  </span>
-                                </div>
-                                <code className="block break-all text-xs text-text-muted">
-                                  {key.prefix}…
-                                </code>
-                                <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
-                                  <div className="flex gap-2">
-                                    <dt className="text-text-muted">创建</dt>
-                                    <dd className="text-text-secondary">
-                                      {format(new Date(key.createdAt), 'yyyy-MM-dd HH:mm')}
-                                    </dd>
-                                  </div>
-                                  <div className="flex gap-2">
-                                    <dt className="text-text-muted">到期</dt>
-                                    <dd className="text-text-secondary">
-                                      {key.expiresAt
-                                        ? format(new Date(key.expiresAt), 'yyyy-MM-dd HH:mm')
-                                        : '永久'}
-                                    </dd>
-                                  </div>
-                                  <div className="flex gap-2">
-                                    <dt className="text-text-muted">最近使用</dt>
-                                    <dd className="text-text-secondary">
-                                      {key.lastUsedAt
-                                        ? format(new Date(key.lastUsedAt), 'yyyy-MM-dd HH:mm')
-                                        : '未使用'}
-                                    </dd>
-                                  </div>
-                                </dl>
+                        return (
+                          <li
+                            key={key.id}
+                            className="mobile-inset flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between"
+                          >
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="break-all text-sm font-medium text-text-primary">
+                                  {key.name}
+                                </span>
+                                <span
+                                  className={clsx(
+                                    'rounded border px-2 py-0.5 text-xs',
+                                    statusClass
+                                  )}
+                                >
+                                  {status}
+                                </span>
                               </div>
-                              <Button
-                                type="button"
-                                variant="danger"
-                                size="sm"
-                                className="self-start"
-                                disabled={revoked || revokingPersonalApiKeyId !== null}
-                                loading={revokingPersonalApiKeyId === key.id}
-                                onClick={() => void handlePersonalApiKeyRevoke(key)}
-                              >
-                                撤销
-                              </Button>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                  <div className="space-y-3 border-t border-border pt-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <details className="min-w-0 w-full">
-                        <summary className="cursor-pointer text-sm text-text-secondary">
-                          调用示例与说明
-                        </summary>
-                        <div className="mt-3 space-y-3">
-                          <p className="text-sm leading-6 text-text-secondary">
-                            通过 Authorization Bearer 请求头发送密钥，不要放入 URL。 对外调用请使用
-                            HTTPS。
-                          </p>
-                          <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-surface-alt px-4 py-4 text-xs leading-6 text-text-primary sm:text-sm">
-                            <code>
-                              curl -H 'Authorization: Bearer &lt;API_KEY&gt;'
-                              {' \\\n  https://<本站域名>/api/users/me'}
-                            </code>
-                          </pre>
-                          <p className="text-xs leading-6 text-text-muted">
-                            写请求无需浏览器 Cookie 或 XSRF 令牌。JSON 请求使用 Content-Type:
-                            application/json；上传沿用上传会话和 multipart 文件接口。
-                          </p>
-                          <p className="text-xs leading-6 text-text-muted">
-                            修改密码或退出登录不会撤销密钥；泄露后请手动撤销。
-                          </p>
-                        </div>
-                      </details>
-                      <a
-                        href="/api-docs.md"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-brand-gold underline underline-offset-4 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
+                              <code className="block break-all text-xs text-text-muted">
+                                {key.prefix}…
+                              </code>
+                              <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+                                <div className="flex gap-2">
+                                  <dt className="text-text-muted">创建</dt>
+                                  <dd className="text-text-secondary">
+                                    {format(new Date(key.createdAt), 'yyyy-MM-dd HH:mm')}
+                                  </dd>
+                                </div>
+                                <div className="flex gap-2">
+                                  <dt className="text-text-muted">到期</dt>
+                                  <dd className="text-text-secondary">
+                                    {key.expiresAt
+                                      ? format(new Date(key.expiresAt), 'yyyy-MM-dd HH:mm')
+                                      : '永久'}
+                                  </dd>
+                                </div>
+                                <div className="flex gap-2">
+                                  <dt className="text-text-muted">最近使用</dt>
+                                  <dd className="text-text-secondary">
+                                    {key.lastUsedAt
+                                      ? format(new Date(key.lastUsedAt), 'yyyy-MM-dd HH:mm')
+                                      : '未使用'}
+                                  </dd>
+                                </div>
+                              </dl>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              className="self-start"
+                              disabled={revoked || revokingPersonalApiKeyId !== null}
+                              loading={revokingPersonalApiKeyId === key.id}
+                              onClick={() => void handlePersonalApiKeyRevoke(key)}
+                            >
+                              撤销
+                            </Button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
+                <div className="mobile-inset space-y-3 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <details className="min-w-0 w-full">
+                      <summary
+                        data-pressable
+                        data-press-feedback="state"
+                        className="cursor-pointer text-sm text-text-secondary max-md:py-3"
                       >
-                        查看 API 文档
-                      </a>
-                      <a
-                        href="/openapi.json"
-                        download="openapi.json"
-                        className="text-sm text-brand-gold underline underline-offset-4 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
-                      >
-                        下载 OpenAPI 规范
-                      </a>
-                    </div>
+                        调用示例与说明
+                      </summary>
+                      <div className="mt-3 space-y-3">
+                        <p className="text-sm leading-6 text-text-secondary">
+                          通过 Authorization Bearer 请求头发送密钥，不要放入 URL。 对外调用请使用
+                          HTTPS。
+                        </p>
+                        <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-surface-alt px-4 py-4 text-xs leading-6 text-text-primary sm:text-sm">
+                          <code>
+                            curl -H 'Authorization: Bearer &lt;API_KEY&gt;'
+                            {' \\\n  https://<本站域名>/api/users/me'}
+                          </code>
+                        </pre>
+                        <p className="text-xs leading-6 text-text-muted">
+                          写请求无需浏览器 Cookie 或 XSRF 令牌。JSON 请求使用 Content-Type:
+                          application/json；上传沿用上传会话和 multipart 文件接口。
+                        </p>
+                        <p className="text-xs leading-6 text-text-muted">
+                          修改密码或退出登录不会撤销密钥；泄露后请手动撤销。
+                        </p>
+                      </div>
+                    </details>
+                    <a
+                      href="/api-docs.md"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm text-brand-gold underline underline-offset-4 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
+                    >
+                      查看 API 文档
+                    </a>
+                    <a
+                      href="/openapi.json"
+                      download="openapi.json"
+                      className="text-sm text-brand-gold underline underline-offset-4 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4"
+                    >
+                      下载 OpenAPI 规范
+                    </a>
                   </div>
                 </div>
-              </SettingsSection>
+              </div>
             )}
 
             {activeSection === 'appearance' && (
-              <SettingsSection
-                title="外观"
-                headingId="settings-appearance"
-                icon={<SlidersHorizontal size={18} />}
-              >
-                <div className="w-full max-w-3xl">
+              <div className="mobile-group w-full max-w-3xl space-y-6 max-md:space-y-0">
+                <div className="mobile-inset w-full max-w-3xl max-md:py-3">
                   <ThemeToggle compact fullWidth />
                 </div>
 
                 <SettingRow
+                  className="mobile-inset max-md:py-3"
                   label="使用特殊字体"
                   description="关闭后使用系统字体，Logo 保持原样。"
                   labelFor="settings-special-fonts-toggle"
@@ -2011,6 +2101,7 @@ const Settings = () => {
                 />
 
                 <SettingRow
+                  className="mobile-inset max-md:py-3"
                   label="列表加载方式"
                   stackOnMobile
                   control={
@@ -2026,6 +2117,7 @@ const Settings = () => {
                 />
 
                 <SettingRow
+                  className="mobile-inset max-md:py-3"
                   label="展示字数限制"
                   labelFor="settings-character-count-toggle"
                   control={
@@ -2042,6 +2134,7 @@ const Settings = () => {
                 />
 
                 <SettingRow
+                  className="mobile-inset max-md:py-3"
                   label="手机端显示歌曲序号"
                   labelFor="settings-mobile-song-sequence-toggle"
                   control={
@@ -2056,9 +2149,9 @@ const Settings = () => {
                     />
                   }
                 />
-              </SettingsSection>
+              </div>
             )}
-          </main>
+          </SettingsSection>
         </div>
       </div>
 

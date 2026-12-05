@@ -1,3 +1,5 @@
+import { BrowseSummary } from '@/src/components/ui'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import type { WikiItem } from '../../types/entities'
@@ -16,25 +18,35 @@ const getWikiExcerpt = (content: string | undefined, length: number) =>
   (content || '').replace(/[#*`]/g, '').substring(0, length)
 
 const WikiCard = React.memo(({ page, viewMode, categoryLabel }: WikiCardProps) => {
+  const updatedAt = formatDate(page.updatedAt, 'yyyy-MM-dd')
+
+  if (useNavigationMode() === 'mobile')
+    return (
+      <Link className="mobile-row" to={`/wiki/${page.slug}`} data-press-feedback="state">
+        <BrowseSummary
+          density="list"
+          title={page.title}
+          meta={[categoryLabel, page.lastEditorName, updatedAt].filter(Boolean).join(' · ')}
+        />
+      </Link>
+    )
   const isListMode = viewMode === 'list'
   const isLargeGrid = viewMode === 'large'
   const excerpt = getWikiExcerpt(page.content, isListMode ? 80 : isLargeGrid ? 120 : 72)
-  const updatedAt = formatDate(page.updatedAt, 'yyyy-MM-dd')
   const likesCount = page.likesCount || 0
-
   return (
     <article
-      className="relative min-w-0 max-w-full"
+      className="relative flex min-w-0 max-w-full"
       aria-label={`${page.title} - ${categoryLabel}`}
     >
       <Link
         to={`/wiki/${page.slug}`}
         data-press-feedback="state"
         className={clsx(
-          'group min-w-0 max-w-full transition-all duration-300',
+          'group min-w-0 w-full max-w-full duration-300',
           isListMode
-            ? 'flex w-full gap-4 rounded px-3 py-3 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
-            : 'flex flex-col overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] p-4 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
+            ? 'flex gap-4 rounded px-3 py-3 transition-[background-color] hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
+            : 'flex h-full flex-col overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] p-4 transition-shadow hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
           page.isPinned && 'border-l-[3px] border-l-brand-gold'
         )}
       >
@@ -82,18 +94,18 @@ const WikiCard = React.memo(({ page, viewMode, categoryLabel }: WikiCardProps) =
                 {categoryLabel}
               </span>
             </div>
-            <h3 className="mb-2 line-clamp-2 min-h-[2.65rem] min-w-0 max-w-full text-wrap-anywhere text-[1.0625rem] font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold">
+            <h3 className="mb-1.5 line-clamp-2 min-w-0 max-w-full text-wrap-anywhere text-[1.0625rem] font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold">
               {page.title}
             </h3>
             <p
               className={clsx(
-                'mb-4 text-[0.875rem] leading-relaxed text-text-muted',
-                isLargeGrid ? 'line-clamp-3 min-h-[4.25rem]' : 'line-clamp-2 min-h-[2.875rem]'
+                'mb-3 text-[0.875rem] leading-relaxed text-text-muted',
+                isLargeGrid ? 'line-clamp-3' : 'line-clamp-2'
               )}
             >
               {excerpt ? `${excerpt}...` : '暂无摘要'}
             </p>
-            <div className="flex items-center justify-between text-[0.75rem] text-text-muted">
+            <div className="mt-auto flex items-center justify-between text-[0.75rem] text-text-muted">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
                   <Clock size={10} /> {updatedAt}

@@ -5264,6 +5264,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "canRollback": {
+                      "type": "boolean"
+                    },
                     "revisions": {
                       "type": "array",
                       "items": {
@@ -5352,7 +5355,15 @@
                       "type": "boolean"
                     }
                   },
-                  "required": ["revisions", "total", "page", "limit", "totalPages", "hasMore"]
+                  "required": [
+                    "canRollback",
+                    "revisions",
+                    "total",
+                    "page",
+                    "limit",
+                    "totalPages",
+                    "hasMore"
+                  ]
                 }
               }
             }
@@ -5436,6 +5447,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "canRollback": {
+                      "type": "boolean"
+                    },
                     "revision": {
                       "type": "object",
                       "properties": {
@@ -5536,7 +5550,7 @@
                       ]
                     }
                   },
-                  "required": ["revision"]
+                  "required": ["canRollback", "revision"]
                 }
               }
             }

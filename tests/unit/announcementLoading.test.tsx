@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AnnouncementBar } from '../../src/components/AnnouncementBar'
 import { apiGet, clearApiCache } from '../../src/lib/apiClient'
 import { createLocalApi, type LocalApi } from '../setup/localApi'
+import { initPressFeedback } from '../../src/utils/pressFeedback'
+import { viewport } from '../setup/viewport'
 
 let api: LocalApi
 const announcement = {
@@ -34,6 +36,23 @@ describe('公告按需渲染', () => {
     await userEvent.click(screen.getByRole('button', { name: '关闭公告' }))
     await waitFor(() => expect(screen.queryByText(announcement.content)).not.toBeInTheDocument())
     expect(document.documentElement.style.getPropertyValue('--announcement-bar-offset')).toBe('')
+  })
+
+  it('手机按下公告摘要即有整行反馈，松开后展开原链接', async () => {
+    const device = viewport(360)
+    const stopFeedback = initPressFeedback()
+    try {
+      const user = userEvent.setup()
+      render(<AnnouncementBar />)
+      const summary = await screen.findByText(announcement.content, { selector: 'summary span' })
+      await user.pointer({ keys: '[MouseLeft>]', target: summary })
+      expect(document.querySelector('[data-press-variant="state"]')).toBeInTheDocument()
+      await user.pointer('[/MouseLeft]')
+      expect(screen.getByRole('link', { name: '立即查看' })).toBeVisible()
+    } finally {
+      stopFeedback()
+      device.restore()
+    }
   })
 
   it('记住不再显示，并在重新挂载时保持关闭', async () => {

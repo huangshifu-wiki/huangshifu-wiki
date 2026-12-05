@@ -7,7 +7,7 @@
 
 export const CARD = {
   /** 卡片基础容器：使用主题语义色，随浅色/深色模式切换 */
-  base: 'border-y border-[var(--book-ink-line)] bg-transparent transition-all group hover:border-[var(--book-ink-line)]',
+  base: 'border-y border-[var(--book-ink-line)] bg-transparent transition-colors group hover:border-[var(--book-ink-line)]',
 
   // ── 布局变体 ──────────────────────────────────────────────
 

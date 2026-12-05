@@ -57,7 +57,7 @@ export const ListPageContentState = ({
     <>
       {visibleError ? (
         <LoadErrorState
-          className="py-5"
+          className="list-page-state-feedback py-5"
           error={visibleError}
           description={staleDescription ?? '当前内容可能不是最新内容。'}
           onRetry={onRetry}
@@ -68,9 +68,9 @@ export const ListPageContentState = ({
   ) : isPending ? (
     <div className="min-h-40" />
   ) : visibleError ? (
-    <LoadErrorState error={visibleError} onRetry={onRetry} />
+    <LoadErrorState className="list-page-state-feedback" error={visibleError} onRetry={onRetry} />
   ) : (
-    empty
+    <div className="list-page-state-feedback">{empty}</div>
   )
 
   return <div aria-busy={isPending || undefined}>{content}</div>

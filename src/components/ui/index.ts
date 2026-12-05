@@ -7,3 +7,5 @@ export * from './overlays'
 export * from './utils'
 export * from './TagInput'
 export * from './ExpandableContent'
+
+export { BrowseSummary } from './BrowseSummary'

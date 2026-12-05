@@ -10,10 +10,11 @@ import { useRouteActive } from '../../lib/routeActivity'
 import { getNotificationLink, getNotificationText } from '../../lib/notifications'
 import type { NotificationsResponse } from '../../types/api'
 import type { NotificationItem } from '../../types/entities'
-import { Button, IconButton, LoadErrorState, Spinner } from '@/src/components/ui'
+import { Button, DirectoryLink, IconButton, LoadErrorState, Spinner } from '@/src/components/ui'
 
 interface NotificationPanelProps {
-  onNavigate: (link: string) => void
+  linkOnly?: boolean
+  onNavigate?: (link: string) => void
 }
 
 const NotificationItem = React.memo(
@@ -56,7 +57,7 @@ const NotificationItem = React.memo(
 
 NotificationItem.displayName = 'NotificationItem'
 
-export const NotificationPanel = React.memo(({ onNavigate }: NotificationPanelProps) => {
+export const NotificationPanel = React.memo(({ onNavigate, linkOnly }: NotificationPanelProps) => {
   const { user } = useAuth()
   const active = useRouteActive()
   const [notifPanelOpen, setNotifPanelOpen] = useState(false)
@@ -85,11 +86,8 @@ export const NotificationPanel = React.memo(({ onNavigate }: NotificationPanelPr
   }, [user?.uid])
 
   React.useEffect(() => {
-    void fetchNotifications()
-  }, [fetchNotifications])
-
-  React.useEffect(() => {
     if (!active || !user) return
+    void fetchNotifications()
     const interval = setInterval(fetchNotifications, 60000)
     return () => clearInterval(interval)
   }, [active, user?.uid, fetchNotifications])
@@ -124,7 +122,7 @@ export const NotificationPanel = React.memo(({ onNavigate }: NotificationPanelPr
       setNotifPanelOpen(false)
 
       if (link) {
-        onNavigate(link)
+        onNavigate?.(link)
       }
     },
     [markNotificationRead, onNavigate]
@@ -133,6 +131,12 @@ export const NotificationPanel = React.memo(({ onNavigate }: NotificationPanelPr
   useDismissableLayer(panelRef, () => setNotifPanelOpen(false), notifPanelOpen)
 
   if (!user) return null
+  if (linkOnly)
+    return (
+      <DirectoryLink to="/notifications" icon={<Bell size={20} />}>
+        通知{unreadCount > 0 && ` · ${unreadCount} 条未读`}
+      </DirectoryLink>
+    )
 
   return (
     <div ref={panelRef} className="relative">

@@ -2,14 +2,13 @@ import React, { useCallback, useState } from 'react'
 import {
   Bell,
   CheckCheck,
-  ChevronLeft,
   MessageCircle,
   AtSign,
   ThumbsUp,
   ShieldCheck,
 } from '@/src/components/icons'
 import { clsx } from 'clsx'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiGet, apiPost } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
 import { useUserPreferences } from '../context/UserPreferencesContext'
@@ -18,6 +17,7 @@ import Pagination from '../components/Pagination'
 import { IncrementalLoadFooter } from '../components/IncrementalLoadFooter'
 import { useIncrementalListLoader } from '../hooks/useIncrementalListLoader'
 import { useRoutedPagination } from '../hooks/useRoutedPagination'
+import { MoreBackLink } from '../components/SmartBackLink'
 import type { NotificationItem } from '../types/entities'
 import type { NotificationsResponse } from '../types/api'
 import { Button, LoadErrorState, Spinner } from '@/src/components/ui'
@@ -290,17 +290,11 @@ const Notifications = () => {
 
   return (
     <div className="mobile-page-shell">
-      <div className="mobile-page-container max-w-[900px]">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 text-sm text-text-muted hover:text-brand-gold transition-colors mb-6"
-        >
-          <ChevronLeft size={16} />
-          返回首页
-        </Link>
+      <div className="mobile-page-container mobile-page-container--grouped max-w-[900px]">
+        <MoreBackLink />
 
         {/* Header */}
-        <div className="mobile-page-titlebar mb-6">
+        <header className="mobile-inset mobile-page-titlebar mb-6">
           <div>
             <h1 className="mobile-page-title flex items-center gap-2">
               <Bell size={22} className="text-brand-gold" />
@@ -321,10 +315,10 @@ const Notifications = () => {
           >
             全部标记已读
           </Button>
-        </div>
+        </header>
 
         {/* Filter Tabs */}
-        <div className="mb-6 flex items-center gap-1 overflow-x-auto border-b border-border">
+        <div className="mobile-inset mb-6 flex items-center gap-1 overflow-x-auto border-b border-border">
           {FILTER_OPTIONS.map((option) => (
             <Button
               type="button"
@@ -348,7 +342,7 @@ const Notifications = () => {
 
         {/* List */}
         <div
-          className="bg-surface border border-border rounded overflow-hidden min-h-[360px]"
+          className="mobile-group bg-surface border border-border rounded overflow-hidden min-h-[360px]"
           aria-busy={
             (loading || incrementalList.isInitialLoading) && visibleNotifications.length > 0
           }
@@ -373,14 +367,14 @@ const Notifications = () => {
               <p>当前筛选下暂无通知</p>
             </div>
           ) : (
-            <ul>
+            <ul className="mobile-records">
               {visibleNotifications.map((notif) => {
                 const link = getNotificationLink(notif)
                 return (
                   <li
                     key={notif.id}
                     className={clsx(
-                      'border-b border-border px-4 py-4 transition-colors last:border-b-0 sm:px-6',
+                      'border-border px-4 py-4 transition-colors sm:px-6 md:border-b md:last:border-b-0',
                       !notif.isRead && 'bg-brand-gold/10'
                     )}
                   >

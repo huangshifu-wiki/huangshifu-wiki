@@ -2,7 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, X } from '@/src/components/icons'
 import { clsx } from 'clsx'
-import { IconButton, controlVariants } from '@/src/components/ui'
+import { Field, IconButton, controlVariants } from '@/src/components/ui'
 
 /** @deprecated 请改用 Input 或 controlVariants。 */
 export const bookInputClass = controlVariants()
@@ -140,6 +140,7 @@ type BookFormFieldProps = {
   htmlFor?: string
   required?: boolean
   counter?: React.ReactNode
+  error?: string
   children: React.ReactNode
   className?: string
 }
@@ -149,21 +150,20 @@ export const BookFormField = ({
   htmlFor,
   required,
   counter,
+  error,
   children,
   className,
 }: BookFormFieldProps) => (
-  <div className={clsx('space-y-2', className)}>
-    <div className="flex min-h-5 items-center justify-between gap-3">
-      <label
-        htmlFor={htmlFor}
-        className="text-xs font-bold uppercase tracking-widest text-text-muted"
-      >
-        {label} {required ? <span className="theme-text-error">*</span> : null}
-      </label>
-      {counter}
-    </div>
+  <Field
+    controlId={htmlFor}
+    label={label}
+    labelAddon={counter}
+    required={required}
+    error={error}
+    className={className}
+  >
     {children}
-  </div>
+  </Field>
 )
 
 type BookEditorActionsProps = {

@@ -1,7 +1,7 @@
 import React, { Suspense, useContext, useMemo, useRef } from 'react'
 import { Routes, UNSAFE_LocationContext } from 'react-router-dom'
 import { RetentionContext, RetentionRootsContext } from '../context/RouteRetentionContext'
-import { RouteActivityContext } from '../lib/routeActivity'
+import { RouteActivityContext, useRouteActive } from '../lib/routeActivity'
 import type { RetainedPage, RouteScope } from '../lib/routeRetention'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PageSkeleton } from './PageSkeleton'
@@ -63,7 +63,11 @@ function PageSlot({
         <UNSAFE_LocationContext.Provider value={snapshot}>
           <ErrorBoundary key={page.revision}>
             <Suspense
-              fallback={<PageSkeleton variant={getRouteSkeletonVariant(page.location.pathname)} />}
+              fallback={
+                <PageSkeleton
+                  variant={getRouteSkeletonVariant(page.location.pathname, page.location.search)}
+                />
+              }
             >
               <CommittedContent>{children}</CommittedContent>
             </Suspense>
@@ -81,12 +85,13 @@ export function RetainedRoutes({
   scope: RouteScope
   children: React.ReactNode
 }) {
+  const shellActive = useRouteActive()
   const state = useContext(RetentionContext)
   if (!state) throw new Error('RetainedRoutes 需要 RouteRetentionProvider')
   return state.pages
     .filter((page) => page.scope === scope)
     .map((page) => (
-      <PageSlot key={page.id} page={page} active={page.id === state.activeId}>
+      <PageSlot key={page.id} page={page} active={shellActive && page.id === state.activeId}>
         {children}
       </PageSlot>
     ))

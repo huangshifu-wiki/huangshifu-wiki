@@ -74,7 +74,7 @@ it.each([
   const user = userEvent.setup()
   const title = screen.getByRole('heading', { name: heading })
   const button = screen.getByRole('button', { name: action })
-  if (query === 'q') await user.type(screen.getByRole('textbox', { name: '关键词' }), '现场')
+  if (query === 'q') await user.type(screen.getByRole('searchbox', { name: '关键词' }), '现场')
   await user.click(button)
 
   const send = await request.promise
@@ -164,8 +164,8 @@ it('创建成功后取消早先的备份列表刷新', async () => {
   await user.click(screen.getByRole('button', { name: '刷新' }))
   await started.promise
   await user.click(screen.getByRole('button', { name: '创建备份' }))
-  const [, confirm] = screen.getAllByRole('button', { name: '创建备份' })
-  await user.click(confirm)
+  const panel = screen.getByRole('dialog', { name: '创建备份' })
+  await user.click(within(panel).getByRole('button', { name: '创建备份' }))
 
   await screen.findByText('created.zip')
   await cancelled.promise

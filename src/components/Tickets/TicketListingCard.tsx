@@ -2,6 +2,7 @@ import { Clock, MapPin, Ticket as TicketIcon, User as UserIcon } from '@/src/com
 import { Link } from 'react-router-dom'
 import { clsx } from 'clsx'
 import { formatDateTime } from '../../lib/dateUtils'
+import { useNavigationMode } from '../../hooks/useNavigationMode'
 import type { TicketListingSummary } from '../../types/entities'
 
 export interface TicketListingCardProps {
@@ -11,35 +12,71 @@ export interface TicketListingCardProps {
 
 export const TicketListingCard = ({ listing, className }: TicketListingCardProps) => {
   const isOffer = listing.type === 'offer'
+  const mobile = useNavigationMode() === 'mobile'
+  const title = listing.eventName || listing.customEventName || '未命名活动'
+  const updatedAt = formatDateTime(listing.updatedAt, 'yyyy-MM-dd HH:mm')
+  const status = (
+    <span
+      className={clsx(
+        'inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 font-semibold',
+        mobile ? 'text-xs' : 'text-[0.625rem] tracking-[0.08em]',
+        isOffer ? 'theme-status-success' : 'theme-status-warning'
+      )}
+    >
+      <TicketIcon size={11} aria-hidden="true" /> {isOffer ? '出票' : '收票'}
+    </span>
+  )
+
+  if (mobile) {
+    return (
+      <Link
+        to={`/tickets/${listing.slug}`}
+        data-press-feedback="state"
+        className={clsx('mobile-inset block min-w-0 space-y-1 py-2.5', className)}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {status}
+          <h2 className="truncate text-base font-semibold leading-snug text-text-primary">
+            {title}
+          </h2>
+        </div>
+        <p className="truncate text-sm text-text-secondary">
+          {listing.quantity} 张 · {listing.ticketTier}
+          {listing.seat && ` · ${listing.seat}`}
+        </p>
+        <p className="flex min-w-0 items-center gap-2 text-xs text-text-muted">
+          <span className="truncate">{listing.authorName || '匿名'}</span>
+          <span className="shrink-0 tabular-nums">{updatedAt}</span>
+        </p>
+      </Link>
+    )
+  }
 
   return (
     <article
       className={clsx(
-        'group min-w-0 rounded border border-[var(--book-ink-line)]/60 bg-[var(--book-panel-bg)] p-4 transition-all duration-300',
+        'group flex min-w-0 flex-col rounded border border-[var(--book-ink-line)]/60 bg-[var(--book-panel-bg)] transition-shadow duration-300',
         'hover:border-brand-gold/70 hover:shadow-lg',
         className
       )}
     >
-      <Link to={`/tickets/${listing.slug}`} data-press-feedback="state" className="block min-w-0">
+      <Link
+        to={`/tickets/${listing.slug}`}
+        data-press-feedback="state"
+        className="flex h-full min-w-0 flex-col p-4"
+      >
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span
-            className={clsx(
-              'inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em]',
-              isOffer ? 'theme-status-success' : 'theme-status-warning'
-            )}
-          >
-            <TicketIcon size={11} /> {isOffer ? '出票' : '收票'}
-          </span>
+          {status}
           <span className="flex items-center gap-1 text-[0.7rem] text-text-muted">
-            <Clock size={11} /> {formatDateTime(listing.updatedAt, 'yyyy-MM-dd HH:mm')}
+            <Clock size={11} /> {updatedAt}
           </span>
         </div>
 
-        <h2 className="mb-3 line-clamp-2 min-h-[2.75rem] text-[1.05rem] font-semibold leading-snug tracking-[0.03em] text-text-primary transition-colors group-hover:text-brand-gold">
-          {listing.eventName || listing.customEventName || '未命名活动'}
+        <h2 className="mb-2 line-clamp-2 text-[1.05rem] font-semibold leading-snug tracking-[0.03em] text-text-primary transition-colors group-hover:text-brand-gold">
+          {title}
         </h2>
 
-        <div className="space-y-2 text-sm text-text-secondary">
+        <div className="mb-3 space-y-1.5 text-sm text-text-secondary">
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             <span>数量：{listing.quantity}</span>
             <span>票档：{listing.ticketTier}</span>
@@ -50,7 +87,7 @@ export const TicketListingCard = ({ listing, className }: TicketListingCardProps
           </p>
         </div>
 
-        <div className="mt-4 flex min-w-0 items-center gap-2 border-t border-[var(--book-ink-line)]/60 pt-3 text-xs text-text-muted">
+        <div className="mt-auto flex min-w-0 items-center gap-2 border-t border-[var(--book-ink-line)]/60 pt-3 text-xs text-text-muted">
           <UserIcon size={12} className="shrink-0" />
           <span className="truncate">{listing.authorName || '匿名'}</span>
         </div>

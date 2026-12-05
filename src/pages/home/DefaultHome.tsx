@@ -17,6 +17,7 @@ import {
   getGalleryThumbnailPlaceholderLabel,
 } from '../../lib/galleryThumbnails'
 import { formatMusicCredits } from '../../lib/musicCredits'
+import { isPlayableSong } from '../../lib/musicPlayback'
 import type { EventListResponse, GalleryListResponse } from '../../types/api'
 import type {
   AlbumItem,
@@ -82,7 +83,10 @@ function useRevealOnScroll(refreshKey: number) {
     if (!active) return
     const root = rootRef.current ?? document
     let connected = true
-    if (typeof IntersectionObserver === 'undefined') {
+    if (
+      typeof IntersectionObserver === 'undefined' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
       root.querySelectorAll('.home-reveal:not(.is-visible)').forEach((element) => {
         element.classList.add('is-visible')
       })
@@ -156,23 +160,14 @@ function HomeCoverPlaceholder({
   )
 }
 
-function GalleryImage({
-  gallery,
-  image,
-  eager = false,
-}: {
-  gallery: GalleryItem
-  image?: GalleryImageItem
-  eager?: boolean
-}) {
+function GalleryImage({ gallery, image }: { gallery: GalleryItem; image?: GalleryImageItem }) {
   if (image?.thumbnailUrl || image?.url) {
     return (
       <SmartImage
         src={image.thumbnailUrl || image.url}
         alt={gallery.title}
         className="home-gallery-img"
-        loading={eager ? 'eager' : 'lazy'}
-        fetchpriority={eager ? 'high' : 'auto'}
+        loading="lazy"
       />
     )
   }
@@ -195,7 +190,7 @@ function GalleryTile({ gallery, index }: { gallery: GalleryItem; index: number }
       data-press-feedback="state"
       className={clsx('home-gallery-item home-reveal', `home-reveal-d${Math.min(index + 1, 4)}`)}
     >
-      <GalleryImage gallery={gallery} image={image} eager={index === 0} />
+      <GalleryImage gallery={gallery} image={image} />
       <div className="home-gallery-info">
         <h3>{gallery.title}</h3>
         <p>{meta}</p>
@@ -268,19 +263,23 @@ function SongRow({
   playing: boolean
   onPlay: () => void
 }) {
+  const canPlay = isPlayableSong(song)
+  const action = canPlay
+    ? `${playing ? '暂停' : '播放'} ${song.title}`
+    : `${song.title} 暂无可播放音源`
   return (
-    <div className={clsx('home-list-item', active && 'home-list-item-active')}>
-      <Link
-        to={`/music/${song.slug || song.docId}`}
-        className="home-list-cover"
-        data-press-feedback="state"
-      >
+    <div
+      className={clsx('home-list-item', active && 'home-list-item-active')}
+      data-press-surface=""
+    >
+      <div className="home-list-cover" aria-hidden="true">
         <SongCover song={song} active={active} />
-      </Link>
+      </div>
       <Link
         to={`/music/${song.slug || song.docId}`}
-        className="home-list-info"
+        className="home-list-info home-list-link"
         data-press-feedback="state"
+        data-press-use-surface=""
       >
         <div className="home-list-name">{song.title}</div>
         <div className="home-list-meta">
@@ -292,16 +291,13 @@ function SongRow({
         type="button"
         variant="ghost"
         size="sm"
-        className={clsx('home-track-play', active && playing && 'home-track-play-active')}
+        className={clsx('home-track-play', playing && 'home-track-play-active')}
+        disabled={!canPlay}
         onClick={onPlay}
-        aria-label={`播放 ${song.title}`}
-        title={`播放 ${song.title}`}
+        aria-label={action}
+        title={action}
       >
-        {active && playing ? (
-          <Pause size={13} fill="currentColor" />
-        ) : (
-          <Play size={13} fill="currentColor" />
-        )}
+        {playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
       </IconButton>
     </div>
   )
@@ -360,7 +356,7 @@ function GallerySkeleton() {
   )
 }
 
-export const DefaultHome = () => {
+export const DefaultHome = ({ explore = false }: { explore?: boolean }) => {
   const [events, setEvents] = useState<EventItem[]>([])
   const [galleries, setGalleries] = useState<GalleryItem[]>([])
   const [songs, setSongs] = useState<SongItem[]>([])
@@ -369,7 +365,7 @@ export const DefaultHome = () => {
   const [retryNonce, setRetryNonce] = useState<HomeRetryState>(initialRetryState)
   const previousRetryNonceRef = useRef<HomeRetryState | null>(null)
   const requestVersionsRef = useRef<HomeRetryState>({ ...initialRetryState })
-  const { currentSong, isPlaying, playAlbumTracks } = useMusic()
+  const { currentSong, isPlaying, setIsPlaying, playAlbumTracks } = useMusic()
 
   useEffect(
     () => () => {
@@ -467,46 +463,61 @@ export const DefaultHome = () => {
 
   useRevealOnScroll(displayedGalleries.length)
 
-  const handlePlaySong = useCallback(
-    (song: SongItem) => {
-      const songIndex = songs.findIndex((item) => item.docId === song.docId)
-      playAlbumTracks('home-latest', '首页新近曲目', songs, songIndex >= 0 ? songIndex : 0)
-    },
-    [playAlbumTracks, songs]
-  )
-
   return (
     <div className="home-shell">
-      <section className="home-hero" aria-labelledby="home-title">
-        <div className="home-hero-bg" />
-        <div className="home-hero-pattern" />
-        <div className="home-hero-content">
-          <h1 id="home-title" className="home-hero-title">
-            黄诗扶
-          </h1>
-          <p className="home-hero-subtitle">人生难得一知音</p>
-          <div className="home-hero-actions">
-            <LinkButton
-              to="/gallery"
-              appearance="action"
-              className="min-h-0 px-[2.2rem] py-[0.7rem] text-[0.85rem] leading-[1.7] tracking-[0.18em] font-normal"
-            >
-              浏览图集
-            </LinkButton>
-            <LinkButton
-              to="/music"
-              variant="secondary"
-              appearance="action"
-              className="min-h-0 px-[2.2rem] py-[0.7rem] text-[0.85rem] leading-[1.7] tracking-[0.18em] font-normal"
-            >
+      {explore ? (
+        <section className="mobile-music-hero" aria-labelledby="discover-title">
+          <div className="mobile-inset">
+            <h1 id="discover-title">黄诗扶</h1>
+            <p>人生难得一知音</p>
+          </div>
+          <SmartImage
+            className="mobile-hero-cover"
+            src={featuredAlbum?.cover || featuredAlbum?.coverThumbnail}
+            placeholderColor="var(--home-bg-surface)"
+            alt={featuredAlbum?.title || '最新专辑封面'}
+            loading="eager"
+            fetchpriority="high"
+            fallback={<HomeCoverPlaceholder icon={<Disc3 size={36} />} label="专辑封面" />}
+          />
+          <div className="mobile-inset">
+            <LinkButton to="/music" fullWidth>
               探索音乐
             </LinkButton>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : (
+        <section className="home-hero" aria-labelledby="home-title">
+          <div className="home-hero-bg" />
+          <div className="home-hero-pattern" />
+          <div className="home-hero-content">
+            <h1 id="home-title" className="home-hero-title">
+              黄诗扶
+            </h1>
+            <p className="home-hero-subtitle">人生难得一知音</p>
+            <div className="home-hero-actions">
+              <LinkButton
+                to="/gallery"
+                appearance="action"
+                className="min-h-0 px-[2.2rem] py-[0.7rem] text-[0.85rem] leading-[1.7] tracking-[0.18em] font-normal"
+              >
+                浏览图集
+              </LinkButton>
+              <LinkButton
+                to="/music"
+                variant="secondary"
+                appearance="action"
+                className="min-h-0 px-[2.2rem] py-[0.7rem] text-[0.85rem] leading-[1.7] tracking-[0.18em] font-normal"
+              >
+                探索音乐
+              </LinkButton>
+            </div>
+          </div>
+        </section>
+      )}
 
-      <main>
-        <section className="home-section" id="music">
+      <div>
+        <section className="home-section" id={explore ? undefined : 'music'}>
           <div className="home-container">
             <div className="home-music-grid">
               <div className="home-reveal">
@@ -542,7 +553,7 @@ export const DefaultHome = () => {
                   />
                 ) : songs.length > 0 ? (
                   <div className="home-list">
-                    {songs.map((song) => {
+                    {songs.map((song, index) => {
                       const active = currentSong?.docId === song.docId
                       return (
                         <SongRow
@@ -550,7 +561,10 @@ export const DefaultHome = () => {
                           song={song}
                           active={active}
                           playing={active && isPlaying}
-                          onPlay={() => handlePlaySong(song)}
+                          onPlay={() => {
+                            if (active) setIsPlaying(!isPlaying)
+                            else playAlbumTracks('home-latest', '首页新近曲目', songs, index)
+                          }}
                         />
                       )
                     })}
@@ -582,7 +596,7 @@ export const DefaultHome = () => {
 
         <div className="home-divider home-reveal" />
 
-        <section className="home-section" id="gallery">
+        <section className="home-section" id={explore ? undefined : 'gallery'}>
           <div className="home-container">
             <div className="home-reveal">
               <SectionHeader title="最近图集" to="/gallery" actionLabel="进入图集" />
@@ -606,7 +620,7 @@ export const DefaultHome = () => {
             )}
           </div>
         </section>
-      </main>
+      </div>
 
       <footer className="home-footer" role="contentinfo" aria-label="首页底部">
         <p>

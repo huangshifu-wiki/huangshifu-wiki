@@ -1,11 +1,12 @@
+import { BrowseSummary, Button } from '@/src/components/ui'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Calendar, Video } from '@/src/components/icons'
 import { clsx } from 'clsx'
-import { formatVideoDateTime, formatVideoPlatforms } from '../../lib/videoFormat'
+import { formatVideoDate, formatVideoPlatforms } from '../../lib/videoFormat'
 import { getCoverImageSrc } from '../../utils/imageFormat'
 import type { VideoItem } from '../../types/entities'
 import type { ViewMode } from '../../types/userPreferences'
-import { Button } from '@/src/components/ui'
 import { CoverPlaceholder } from '../CoverPlaceholder'
 import { SmartImage } from '../SmartImage'
 
@@ -50,10 +51,33 @@ export const VideoCard = React.memo(function VideoCard({
   viewMode,
   onSelect,
 }: VideoCardProps) {
-  const formattedTime = formatVideoDateTime(video.videoTime)
+  const formattedTime = formatVideoDate(video.videoTime)
   const platforms = formatVideoPlatforms(video.platforms)
-  const previewText = (video.description || video.note || '').trim()
 
+  if (useNavigationMode() === 'mobile')
+    return (
+      <Button
+        variant="ghost"
+        appearance="plain"
+        className={clsx(
+          'h-auto whitespace-normal transition-none',
+          viewMode === 'list'
+            ? 'mobile-row mobile-browse-row video-browse-row'
+            : 'mobile-browse-card'
+        )}
+        data-press-feedback="state"
+        onClick={() => onSelect(video)}
+      >
+        <BrowseSummary
+          density={viewMode === 'list' ? 'medium' : 'large'}
+          mediaRatio="16 / 9"
+          media={<VideoCover video={video} />}
+          title={video.title}
+          meta={[formattedTime, platforms].filter(Boolean).join(' · ')}
+        />
+      </Button>
+    )
+  const previewText = (video.description || video.note || '').trim()
   if (viewMode === 'list') {
     return (
       <Button
@@ -63,7 +87,7 @@ export const VideoCard = React.memo(function VideoCard({
         onClick={() => onSelect(video)}
         className={clsx(
           'group flex h-auto w-full min-w-0 items-center justify-start gap-3 rounded px-2.5 py-2.5 text-left font-normal',
-          'transition-all duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
+          'transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
         )}
       >
         <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] sm:w-36">
@@ -104,7 +128,7 @@ export const VideoCard = React.memo(function VideoCard({
       className={clsx(
         'group flex h-auto w-full min-w-0 flex-col items-stretch justify-start overflow-hidden rounded-lg p-0 text-left font-normal',
         'border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)]',
-        'transition-all duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]'
+        'transition-shadow duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]'
       )}
     >
       <div className="relative aspect-video w-full overflow-hidden bg-surface-alt">
@@ -117,7 +141,7 @@ export const VideoCard = React.memo(function VideoCard({
         </span>
       </div>
 
-      <div className="flex w-full min-w-0 flex-1 flex-col gap-2.5 p-3">
+      <div className="flex w-full min-w-0 flex-1 flex-col gap-2 p-3">
         <h2 className="line-clamp-2 text-[0.9375rem] font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold">
           {video.title}
         </h2>

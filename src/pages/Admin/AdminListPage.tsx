@@ -37,6 +37,7 @@ import { useToast } from '../../components/Toast'
 import { useScrollRestore } from '../../hooks/useScrollRestore'
 import Pagination from '../../components/Pagination'
 import { useRoutedPagination } from '../../hooks/useRoutedPagination'
+import { useEditorOrigin } from '../../hooks/useEditorOrigin'
 import { SmartImage } from '../../components/SmartImage'
 import type { ContentStatus } from '../../types/common'
 import type { AdminDataItem } from '../../types/entities'
@@ -668,6 +669,7 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
       if (requestId === requestIdRef.current) setLoading(false)
     }
   }
+  useEditorOrigin(() => void fetchData({ silent: true }))
 
   const setRowPendingAction = (
     id: string,

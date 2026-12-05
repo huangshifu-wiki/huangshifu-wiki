@@ -159,20 +159,29 @@ const resolveFeedbackRect = (
   return lineRects[0] || initialRect
 }
 
+const resolveSurfaceHost = (element: Element): Element =>
+  element.hasAttribute('data-press-use-surface')
+    ? (element.closest('[data-press-surface]') ?? element)
+    : element
+
 const createPressFeedback = (
   element: Element,
+  surfaceHost: Element,
   onRemove: (surface: HTMLSpanElement) => void,
   point?: PressPoint,
   computedStyle?: CSSStyleDeclaration
 ): FeedbackHandle => {
   const ownerDocument = element.ownerDocument
   const ownerWindow = ownerDocument.defaultView
-  computedStyle ??= ownerWindow?.getComputedStyle(element)
-  const initialRect = element.getBoundingClientRect()
-  const variant = resolveVariant(element, initialRect, computedStyle)
-  const rect = resolveFeedbackRect(element, variant, initialRect, point)
-  const width = rect.width || element.clientWidth || RIPPLE_FALLBACK_SIZE
-  const height = rect.height || element.clientHeight || RIPPLE_FALLBACK_SIZE
+  const hostStyle =
+    surfaceHost === element
+      ? (computedStyle ?? ownerWindow?.getComputedStyle(element))
+      : ownerWindow?.getComputedStyle(surfaceHost)
+  const initialRect = surfaceHost.getBoundingClientRect()
+  const variant = resolveVariant(element, initialRect, hostStyle)
+  const rect = resolveFeedbackRect(surfaceHost, variant, initialRect, point)
+  const width = rect.width || surfaceHost.clientWidth || RIPPLE_FALLBACK_SIZE
+  const height = rect.height || surfaceHost.clientHeight || RIPPLE_FALLBACK_SIZE
   const x = point ? Math.min(Math.max(point.clientX - rect.left, 0), width) : width / 2
   const y = point ? Math.min(Math.max(point.clientY - rect.top, 0), height) : height / 2
   const radius = Math.hypot(Math.max(x, width - x), Math.max(y, height - y))
@@ -187,9 +196,8 @@ const createPressFeedback = (
   surface.style.left = `${rect.left}px`
   surface.style.width = `${width}px`
   surface.style.height = `${height}px`
-  surface.style.borderRadius =
-    variant === 'inline' ? '0.2rem' : computedStyle?.borderRadius || '0px'
-  surface.style.color = computedStyle?.color || 'currentColor'
+  surface.style.borderRadius = variant === 'inline' ? '0.2rem' : hostStyle?.borderRadius || '0px'
+  surface.style.color = hostStyle?.color || 'currentColor'
 
   if (variant === 'ripple') {
     feedbackLayer.className = RIPPLE_CLASS
@@ -286,9 +294,10 @@ export const initPressFeedback = (root: Document | HTMLElement = document): (() 
   }
 
   const showFeedback = ({ element, computedStyle }: PressableTarget, point?: PressPoint) => {
-    const feedback = createPressFeedback(element, removeSurface, point, computedStyle)
+    const surfaceHost = resolveSurfaceHost(element)
+    const feedback = createPressFeedback(element, surfaceHost, removeSurface, point, computedStyle)
     activeSurfaces.set(feedback.surface, {
-      element,
+      element: surfaceHost,
       elementRect: feedback.elementRect,
       remove: feedback.remove,
     })

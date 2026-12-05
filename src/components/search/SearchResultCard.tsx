@@ -95,10 +95,10 @@ export const SearchResultCard: React.FC<SearchResultCardProps> = React.memo(
         to={config.link}
         data-press-feedback="state"
         className={clsx(
-          'group min-w-0 max-w-full transition-all duration-300',
+          'group min-w-0 max-w-full duration-300',
           isList
-            ? 'flex w-full gap-4 rounded px-3 py-3 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
-            : 'block overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]'
+            ? 'flex w-full gap-4 rounded px-3 py-3 transition-[background-color] hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
+            : 'block overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-shadow hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]'
         )}
       >
         {isList ? (

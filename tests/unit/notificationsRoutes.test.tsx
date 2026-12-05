@@ -7,6 +7,8 @@ import { DialogProvider } from '../../src/components/Dialog'
 import { clearApiCache } from '../../src/lib/apiClient'
 import { resetAuthStateForTests } from '../../src/lib/auth'
 import { createLocalApi, type LocalApi } from '../setup/localApi'
+import { viewport } from '../setup/viewport'
+import { resetBackLinkOriginForTests } from '../../src/components/SmartBackLink'
 
 let api: LocalApi
 beforeEach(async () => {
@@ -31,6 +33,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   clearApiCache()
   resetAuthStateForTests()
+  resetBackLinkOriginForTests()
   localStorage.clear()
   window.history.replaceState(null, '', '/')
 })
@@ -72,29 +75,32 @@ function notifications() {
   })
   return records
 }
-it('手机通知入口按账户顺序排列并进入独立页面，已读操作更新状态', async () => {
-  window.history.replaceState(null, '', '/more')
-  const records = notifications()
-  mount()
-  await userEvent.click(await screen.findByRole('button', { name: '打开菜单' }))
-  const menu = within(document.querySelector('#site-mobile-menu') as HTMLElement)
-  const link = await menu.findByRole('link', { name: '通知' })
-  const profile = menu.getByRole('link', { name: '测试用户的个人资料' })
-  const logout = menu.getByRole('button', { name: '退出登录' })
-  expect(profile.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(link.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  await userEvent.click(link)
-  const main = within(screen.getByRole('main'))
-  expect(await main.findByRole('heading', { name: '通知中心' })).toBeVisible()
-  expect(window.location.pathname).toBe('/notifications')
-  expect(await main.findByText('测试歌迷 回复了你的帖子：一起听歌')).toBeVisible()
-  await userEvent.click(main.getByRole('button', { name: /^标记已读$/ }))
-  await waitFor(() => expect(main.getByText(/未读 0 条/)).toBeVisible())
-  expect(records[0].isRead).toBe(true)
-  expect(document.querySelector('meta[name="robots"]')).toHaveAttribute(
-    'content',
-    'noindex,nofollow'
-  )
+it('手机从更多打开通知，标记已读和切换筛选后仍返回更多', async () => {
+  const device = viewport(360)
+  try {
+    window.history.replaceState(null, '', '/more')
+    const records = notifications()
+    mount()
+    const main = within(screen.getByRole('main'))
+    await userEvent.click(await main.findByRole('link', { name: /^通知/ }))
+    expect(await main.findByRole('heading', { name: '通知中心' })).toBeVisible()
+    expect(window.location.pathname).toBe('/notifications')
+    expect(await main.findByText('测试歌迷 回复了你的帖子：一起听歌')).toBeVisible()
+    await userEvent.click(main.getByRole('button', { name: /^标记已读$/ }))
+    await waitFor(() => expect(main.getByText(/未读 0 条/)).toBeVisible())
+    expect(records[0].isRead).toBe(true)
+    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute(
+      'content',
+      'noindex,nofollow'
+    )
+    await userEvent.click(main.getByRole('button', { name: '未读' }))
+    expect(window.location.search).toBe('?filter=unread')
+    await userEvent.click(main.getByRole('link', { name: '返回更多' }))
+    expect(await main.findByRole('heading', { name: '更多' })).toBeVisible()
+    expect(window.location.pathname).toBe('/more')
+  } finally {
+    device.restore()
+  }
 })
 it('游客直接访问通知页跳转登录并保留回跳地址', async () => {
   api.json('/api/auth/me', { user: null })

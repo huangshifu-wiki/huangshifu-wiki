@@ -1,3 +1,4 @@
+import { useLoginRequired } from '../hooks/useLoginRequired'
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Music as MusicIcon } from '@/src/components/icons'
@@ -5,7 +6,6 @@ import { useAuth } from '../context/AuthContext'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import { useRouteActive } from '../lib/routeActivity'
 import { useMusic } from '../context/MusicContext'
-import { clsx } from 'clsx'
 import { useToast } from '../components/Toast'
 import { apiDelete, apiGet, apiPost } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
@@ -24,7 +24,8 @@ import { SongCard } from '../components/Music/SongCard'
 import { MusicFilters } from '../components/Music/MusicFilters'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
 import { getListLoadState } from '../lib/listLoadState'
-import { VIEW_MODE_CONFIG } from '../lib/viewModes'
+import { getBrowseListClassName, normalizeViewMode } from '../lib/viewModes'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 import { isPlayableSong } from '../lib/musicPlayback'
 import type { SongItem, AlbumItem } from '../types/entities'
 import type { AlbumListResponse, MusicListResponse } from '../types/api'
@@ -60,11 +61,14 @@ const Music = () => {
   const { filter: songFilter } = songTagFilter
   const { filter: albumFilter } = albumTagFilter
   const { user } = useAuth()
-  const { currentSong, setCurrentSong, setIsPlaying, setPlaylist, playSongAtIndex } = useMusic()
+  const { currentSong, isPlaying, setCurrentSong, setIsPlaying, setPlaylist, playSongAtIndex } =
+    useMusic()
+  const mobile = useNavigationMode() === 'mobile'
   const { preferences, getScopedViewMode, setScopedViewMode } = useUserPreferences()
-  const viewMode = getScopedViewMode('music')
+  const viewMode = normalizeViewMode(getScopedViewMode('music'), mobile)
   const isIncrementalMode = preferences.listLoadMode === 'incremental'
   const { show } = useToast()
+  const loginRequired = useLoginRequired()
   const { t } = useI18n()
 
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
@@ -155,6 +159,7 @@ const Music = () => {
     getItemKey: (song) => song.docId,
     preserveItemsOnReset: true,
   })
+  const setIncrementalSongs = incrementalSongs.setItems
   const incrementalAlbums = useIncrementalListLoader({
     enabled: isIncrementalMode,
     pageSize: albumPagination.pageSize,
@@ -296,64 +301,83 @@ const Music = () => {
   })
   const activeListState = activeTab === 'music' ? songState : albumState
 
-  const playSong = (song: SongItem) => {
-    if (!isPlayableSong(song)) {
-      show('暂无可播放音源', { variant: 'error' })
-      return
-    }
-    const index = playableSongs.findIndex((item) => item.docId === song.docId)
-    if (index >= 0) {
-      playSongAtIndex(index)
-      return
-    }
-    setCurrentSong(song)
-    setIsPlaying(true)
-  }
+  const playSong = useCallback(
+    (song: SongItem) => {
+      if (!isPlayableSong(song)) {
+        show('暂无可播放音源', { variant: 'error' })
+        return
+      }
+      if (currentSong?.docId === song.docId) {
+        setIsPlaying(!isPlaying)
+        return
+      }
+      const index = playableSongs.findIndex((item) => item.docId === song.docId)
+      if (index >= 0) {
+        playSongAtIndex(index)
+        return
+      }
+      setCurrentSong(song)
+      setIsPlaying(true)
+    },
+    [
+      currentSong?.docId,
+      isPlaying,
+      playableSongs,
+      playSongAtIndex,
+      setCurrentSong,
+      setIsPlaying,
+      show,
+    ]
+  )
 
-  const handleToggleFavorite = async (song: SongItem) => {
-    if (!user || !song.docId) {
-      show('请先登录后收藏', { variant: 'error' })
-      return
-    }
+  const handleToggleFavorite = useCallback(
+    async (song: SongItem) => {
+      if (!song.docId) return
+      if (!user) {
+        loginRequired('请先登录后收藏')
+        return
+      }
 
-    if (favoriting === song.docId) return
-    setFavoriting(song.docId)
-    try {
-      const updateFavorite = (favoritedByMe: boolean) => (prev: SongItem[]) =>
-        prev.map((item) => (item.docId === song.docId ? { ...item, favoritedByMe } : item))
-      const setFavoriteInCurrentList = (favoritedByMe: boolean) => {
-        const updater = updateFavorite(favoritedByMe)
-        if (isIncrementalMode) {
-          incrementalSongs.setItems(updater)
-          return
+      if (favoriting === song.docId) return
+      setFavoriting(song.docId)
+      try {
+        const updateFavorite = (favoritedByMe: boolean) => (prev: SongItem[]) =>
+          prev.map((item) => (item.docId === song.docId ? { ...item, favoritedByMe } : item))
+        const setFavoriteInCurrentList = (favoritedByMe: boolean) => {
+          const updater = updateFavorite(favoritedByMe)
+          if (isIncrementalMode) {
+            setIncrementalSongs(updater)
+            return
+          }
+          setSongs(updater)
         }
-        setSongs(updater)
-      }
 
-      if (song.favoritedByMe) {
-        await apiDelete(`/api/favorites/music/${song.docId}`)
-        setFavoriteInCurrentList(false)
-      } else {
-        await apiPost('/api/favorites', {
-          targetType: 'music',
-          targetId: song.docId,
-        })
-        setFavoriteInCurrentList(true)
+        if (song.favoritedByMe) {
+          await apiDelete(`/api/favorites/music/${song.docId}`)
+          setFavoriteInCurrentList(false)
+        } else {
+          await apiPost('/api/favorites', {
+            targetType: 'music',
+            targetId: song.docId,
+          })
+          setFavoriteInCurrentList(true)
+        }
+      } catch (error) {
+        console.error('Toggle music favorite error:', error)
+        show(getErrorMessage(error, '收藏操作失败，请稍后重试'), { variant: 'error' })
+      } finally {
+        setFavoriting(null)
       }
-    } catch (error) {
-      console.error('Toggle music favorite error:', error)
-      show(getErrorMessage(error, '收藏操作失败，请稍后重试'), { variant: 'error' })
-    } finally {
-      setFavoriting(null)
-    }
-  }
+    },
+    [user, loginRequired, favoriting, isIncrementalMode, setIncrementalSongs, show]
+  )
 
   return (
     <ListPageLoadingBoundary variant="music" isInitialLoading={activeListState.isInitialLoading}>
       <div className="gufeng-music-page mobile-page-shell">
-        <div className="mobile-page-container">
+        <div className="mobile-page-container mobile-page-container--grouped">
           {/* Header */}
-          <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
+          <header className="mobile-inset mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <MusicIcon aria-hidden="true" />
@@ -405,18 +429,7 @@ const Music = () => {
                     }
                   >
                     <>
-                      <div
-                        className={clsx(
-                          viewMode === 'list'
-                            ? 'flex flex-col gap-0.5'
-                            : clsx(
-                                'mobile-grid grid',
-                                viewMode === 'large' && 'music-large-grid',
-                                VIEW_MODE_CONFIG[viewMode].gridCols,
-                                VIEW_MODE_CONFIG[viewMode].gap
-                              )
-                        )}
-                      >
+                      <div className={getBrowseListClassName(viewMode, 'music-large-grid')}>
                         {visibleSongs.map((song, index) => (
                           <SongCard
                             key={song.docId}
@@ -428,6 +441,7 @@ const Music = () => {
                             }
                             showSequenceOnMobile={preferences.showMobileSongSequence}
                             viewMode={viewMode}
+                            playing={currentSong?.docId === song.docId && isPlaying}
                             isCurrentSong={currentSong?.docId === song.docId}
                             isFavoriting={favoriting === song.docId}
                             onPlay={playSong}
@@ -484,24 +498,9 @@ const Music = () => {
                     }
                   >
                     <>
-                      <div
-                        className={clsx(
-                          viewMode === 'list'
-                            ? 'flex flex-col gap-0.5'
-                            : clsx(
-                                'mobile-grid grid',
-                                viewMode === 'large' && 'music-large-grid',
-                                VIEW_MODE_CONFIG[viewMode].gridCols,
-                                VIEW_MODE_CONFIG[viewMode].gap
-                              )
-                        )}
-                      >
+                      <div className={getBrowseListClassName(viewMode, 'music-large-grid')}>
                         {visibleAlbums.map((album) => (
-                          <AlbumCard
-                            key={album.docId}
-                            album={album}
-                            viewMode={viewMode === 'list' ? 'list' : 'grid'}
-                          />
+                          <AlbumCard key={album.docId} album={album} viewMode={viewMode} />
                         ))}
                       </div>
                       {isIncrementalMode ? (

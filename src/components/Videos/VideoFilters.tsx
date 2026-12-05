@@ -31,7 +31,6 @@ export const VideoFilters = ({
           aria-label="筛选平台"
           value={platform}
           onChange={(e) => onPlatformChange(e.target.value)}
-          className="h-8 min-h-8 py-1 text-xs"
         >
           <option value="">全部平台</option>
           {platformOptions.map((item) => (

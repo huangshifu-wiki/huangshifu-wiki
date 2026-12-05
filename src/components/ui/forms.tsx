@@ -20,6 +20,7 @@ export interface FieldProps extends React.HTMLAttributes<HTMLDivElement> {
   description?: React.ReactNode
   error?: React.ReactNode
   required?: boolean
+  labelAddon?: React.ReactNode
   controlId?: string
 }
 
@@ -30,6 +31,7 @@ export const Field = React.forwardRef<HTMLDivElement, FieldProps>(
       description,
       error,
       required = false,
+      labelAddon,
       controlId: controlIdProp,
       className,
       children,
@@ -46,14 +48,17 @@ export const Field = React.forwardRef<HTMLDivElement, FieldProps>(
     return (
       <FieldContext.Provider value={{ controlId, describedBy, invalid: Boolean(error), required }}>
         <div ref={ref} className={cn('space-y-1.5', className)} {...props}>
-          <label htmlFor={controlId} className="block text-sm font-medium text-text-primary">
-            {label}
-            {required && (
-              <span className="ml-1 text-[var(--color-error)]" aria-hidden="true">
-                *
-              </span>
-            )}
-          </label>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={controlId} className="block text-sm font-medium text-text-primary">
+              {label}
+              {required && (
+                <span className="ml-1 text-[var(--color-error)]" aria-hidden="true">
+                  *
+                </span>
+              )}
+            </label>
+            {labelAddon}
+          </div>
           {children}
           {description && (
             <p id={descriptionId} className="text-xs leading-relaxed text-text-muted">
@@ -72,13 +77,40 @@ export const Field = React.forwardRef<HTMLDivElement, FieldProps>(
 )
 Field.displayName = 'Field'
 
+/** 多个控件共同组成一个字段时，错误和焦点仍归属于这一组。 */
+export const FieldGroup = React.forwardRef<
+  HTMLFieldSetElement,
+  React.FieldsetHTMLAttributes<HTMLFieldSetElement> & { name: string; error?: string }
+>(function FieldGroup({ name, error, children, className, ...props }, ref) {
+  const errorId = useId()
+  return (
+    <fieldset
+      {...props}
+      ref={ref}
+      data-field={name}
+      tabIndex={-1}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
+      className={cn('min-w-0', className)}
+    >
+      {children}
+      {error && (
+        <p role="alert" className="theme-text-error text-sm" id={errorId}>
+          {error}
+        </p>
+      )}
+    </fieldset>
+  )
+})
+FieldGroup.displayName = 'FieldGroup'
+
 export const controlVariants = (className?: string) =>
   cn(
-    'ui-control min-h-9 w-full rounded border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-3 py-1.5 text-base leading-5 sm:text-sm text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-brand-gold focus:shadow-[var(--book-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 read-only:bg-surface-alt',
+    'ui-control min-h-9 w-full rounded border border-[var(--book-control-line)] bg-[var(--book-panel-bg)] px-3 py-1.5 text-base leading-5 md:text-sm text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-brand-gold focus:shadow-[var(--book-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 read-only:bg-surface-alt',
     className
   )
 
-const useFieldProps = (
+export const useFieldProps = (
   id?: string,
   describedBy?: string,
   invalid?: React.AriaAttributes['aria-invalid'],
@@ -171,7 +203,7 @@ export const Checkbox = React.forwardRef<
       ref={ref}
       id={id}
       className={cn(
-        'flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)]',
+        'flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border border-[var(--book-control-line)] bg-[var(--book-panel-bg)]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-brand-gold data-[state=checked]:bg-[var(--color-theme-accent)] data-[state=checked]:text-[var(--color-theme-accent-contrast)]',
         className
       )}
@@ -188,7 +220,7 @@ export const Checkbox = React.forwardRef<
   ) : (
     <label
       htmlFor={id}
-      className="inline-flex cursor-pointer items-center gap-2 text-sm text-text-primary"
+      className="ui-choice-label inline-flex cursor-pointer items-center gap-2 text-sm text-text-primary"
     >
       {control}
       {label}
@@ -255,13 +287,13 @@ export const RadioGroupItem = React.forwardRef<
   return (
     <label
       htmlFor={id}
-      className="inline-flex cursor-pointer items-center gap-2 text-sm text-text-primary"
+      className="ui-choice-label inline-flex cursor-pointer items-center gap-2 text-sm text-text-primary"
     >
       <RadioGroupPrimitive.Item
         ref={ref}
         id={id}
         className={cn(
-          'flex h-5 w-5 items-center justify-center rounded-full border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] disabled:opacity-50',
+          'flex h-5 w-5 items-center justify-center rounded-full border border-[var(--book-control-line)] bg-[var(--book-panel-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] disabled:opacity-50',
           className
         )}
         {...props}
@@ -290,7 +322,7 @@ export const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitive.R
         ref={ref}
         id={id}
         className={cn(
-          'relative h-6 w-11 shrink-0 rounded-full border border-[var(--book-ink-line)] bg-[var(--color-theme-surface-alt)] transition-colors data-[state=checked]:border-brand-gold data-[state=checked]:bg-brand-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] disabled:cursor-not-allowed disabled:opacity-50',
+          'relative h-6 w-11 shrink-0 rounded-full border border-[var(--book-control-line)] bg-[var(--color-theme-surface-alt)] transition-colors data-[state=checked]:border-brand-gold data-[state=checked]:bg-brand-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] disabled:cursor-not-allowed disabled:opacity-50',
           className
         )}
         {...props}
@@ -304,7 +336,7 @@ export const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitive.R
     ) : (
       <label
         htmlFor={id}
-        className="inline-flex cursor-pointer items-center gap-3 text-sm text-text-primary"
+        className="ui-choice-label inline-flex cursor-pointer items-center gap-3 text-sm text-text-primary"
       >
         {control}
         {label}

@@ -3,6 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { viewport } from '../../setup/viewport'
+import { FormModal } from '../../../src/components/Modal'
+import { ViewModeSelector } from '../../../src/components/ViewModeSelector'
+import type { ViewMode } from '../../../src/types/userPreferences'
 import { Save } from '@/src/components/icons'
 import {
   AlertDialog,
@@ -11,6 +15,8 @@ import {
   AlertDialogCancel,
   Button,
   LinkButton,
+  BrowseSummary,
+  DirectoryLink,
   LoadErrorState,
   Checkbox,
   Spinner,
@@ -22,6 +28,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Field,
+  FieldGroup,
   FullscreenSurface,
   Input,
   IconButton,
@@ -106,42 +113,95 @@ describe('UI 设计系统', () => {
     if (status === 'loading') expect(button).toHaveAttribute('aria-busy', 'true')
   })
 
-  it.each(['link', 'asChild'] as const)('%s 导航保留编辑弹窗背景路由', async (kind) => {
-    const user = userEvent.setup()
-    function UploadLink() {
-      const location = useLocation()
-      const state = { editorBackground: location }
-      return kind === 'link' ? (
-        <LinkButton to="/gallery/new" state={state}>
-          上传图集
-        </LinkButton>
-      ) : (
-        <Button asChild>
-          <Link to="/gallery/new" state={state}>
+  it.each(['link', 'directory', 'asChild'] as const)(
+    '%s 导航保留编辑弹窗背景路由',
+    async (kind) => {
+      const user = userEvent.setup()
+      function UploadLink() {
+        const location = useLocation()
+        const state = { editorBackground: location }
+        if (kind === 'directory')
+          return (
+            <DirectoryLink to="/gallery/new" state={state} icon={<Save />}>
+              上传图集
+            </DirectoryLink>
+          )
+        return kind === 'link' ? (
+          <LinkButton to="/gallery/new" state={state}>
             上传图集
-          </Link>
-        </Button>
+          </LinkButton>
+        ) : (
+          <Button asChild>
+            <Link to="/gallery/new" state={state}>
+              上传图集
+            </Link>
+          </Button>
+        )
+      }
+      function Destination() {
+        const location = useLocation()
+        return (
+          <output aria-label="背景路由">
+            {location.state.editorBackground.pathname}
+            {location.state.editorBackground.search}
+          </output>
+        )
+      }
+      render(
+        <MemoryRouter initialEntries={['/gallery?tag=live']}>
+          <Routes>
+            <Route path="/gallery" element={<UploadLink />} />
+            <Route path="/gallery/new" element={<Destination />} />
+          </Routes>
+        </MemoryRouter>
       )
+      await user.click(screen.getByRole('link', { name: '上传图集' }))
+      expect(screen.getByLabelText('背景路由')).toHaveTextContent('/gallery?tag=live')
     }
-    function Destination() {
-      const location = useLocation()
+  )
+
+  it('手机展示方式只有列表和卡片，旧密度归入卡片模式', async () => {
+    const device = viewport(360)
+    const user = userEvent.setup()
+    function Shelf() {
+      const [mode, setMode] = useState<ViewMode>('medium')
       return (
-        <output aria-label="背景路由">
-          {location.state.editorBackground.pathname}
-          {location.state.editorBackground.search}
-        </output>
+        <>
+          <ViewModeSelector value={mode} onChange={setMode} />
+          <BrowseSummary
+            title="春日现场"
+            density={mode === 'list' ? 'medium' : 'large'}
+            mediaRatio="16 / 9"
+            media={<img src="/concert.jpg" alt="现场全景" />}
+          >
+            春季音乐会
+          </BrowseSummary>
+        </>
       )
     }
-    render(
-      <MemoryRouter initialEntries={['/gallery?tag=live']}>
-        <Routes>
-          <Route path="/gallery" element={<UploadLink />} />
-          <Route path="/gallery/new" element={<Destination />} />
-        </Routes>
-      </MemoryRouter>
-    )
-    await user.click(screen.getByRole('link', { name: '上传图集' }))
-    expect(screen.getByLabelText('背景路由')).toHaveTextContent('/gallery?tag=live')
+    try {
+      render(<Shelf />)
+      const trigger = screen.getByRole('button', { name: '展示方式' })
+      await user.click(trigger)
+      const choices = within(screen.getByRole('menu', { name: '展示方式' }))
+      expect(choices.getByRole('menuitemradio', { name: '卡片模式', checked: true })).toBeVisible()
+      expect(choices.getAllByRole('menuitemradio', { checked: false })).toEqual([
+        choices.getByRole('menuitemradio', { name: '列表模式' }),
+      ])
+      await user.click(choices.getByRole('menuitemradio', { name: '列表模式' }))
+      expect(screen.queryByText('春季音乐会')).not.toBeInTheDocument()
+      expect(screen.getByRole('img', { name: '现场全景' })).toBeVisible()
+      await user.click(trigger)
+      expect(screen.getByRole('menuitemradio', { name: '列表模式', checked: true })).toBeVisible()
+      await user.click(screen.getByRole('menuitemradio', { name: '卡片模式' }))
+      expect(await screen.findByText('春季音乐会')).toBeVisible()
+      await user.click(trigger)
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('menu', { name: '展示方式' })).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    } finally {
+      device.restore()
+    }
   })
   it('Spinner 暴露可访问文案并支持尺寸', () => {
     render(
@@ -186,9 +246,15 @@ describe('UI 设计系统', () => {
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
-  it('Field 自动关联 label、说明和错误', () => {
+  it('Field 自动关联 label、labelAddon、说明和错误', () => {
     render(
-      <Field label="标题" description="公开显示" error="标题不能为空" required>
+      <Field
+        label="标题"
+        labelAddon={<span>0 / 40</span>}
+        description="公开显示"
+        error="标题不能为空"
+        required
+      >
         <Input />
       </Field>
     )
@@ -197,7 +263,20 @@ describe('UI 设计系统', () => {
     expect(input).toBeRequired()
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(describedBy.split(' ')).toHaveLength(2)
+    expect(screen.getByText('0 / 40')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('标题不能为空')
+  })
+
+  it('FieldGroup 为多控件字段组关联错误提示', () => {
+    render(
+      <FieldGroup name="sources" aria-label="平台来源" error="请至少填写一个平台来源">
+        <Input aria-label="网易云ID" />
+      </FieldGroup>
+    )
+    const group = screen.getByRole('group', { name: '平台来源' })
+    expect(group).toHaveAttribute('data-field', 'sources')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    expect(group).toHaveAccessibleDescription('请至少填写一个平台来源')
   })
 
   it('Select 保留可访问名称与原生选择行为', async () => {
@@ -554,4 +633,51 @@ describe('弹窗内的辅助浮层', () => {
     expect(screen.getByLabelText('草稿正文')).toHaveValue('仍未保存')
     expect(screen.getByRole('dialog', { name: '编辑草稿' })).toBeInTheDocument()
   })
+})
+
+it('跨手机断点保持同一任务表单、文件和草稿', async () => {
+  const device = viewport(767)
+  try {
+    const user = userEvent.setup()
+    let saved: FormData | undefined
+    render(
+      <FormModal
+        open
+        presentation="task"
+        title="提交图集"
+        onClose={() => {}}
+        onSubmit={(event) => {
+          event.preventDefault()
+          saved = new FormData(event.currentTarget as HTMLFormElement)
+        }}
+        submitText="保存"
+      >
+        <Field label="图集标题">
+          <Input name="title" />
+        </Field>
+        <Field label="图片文件">
+          <Input type="file" name="image" />
+        </Field>
+      </FormModal>
+    )
+    const main = screen.getByRole('main', { name: '提交图集' })
+    const title = within(main).getByRole('textbox', { name: '图集标题' })
+    const file = new File(['image'], '山海.jpg', { type: 'image/jpeg' })
+    await user.type(title, '山海')
+    const picker = within(main).getByLabelText('图片文件') as HTMLInputElement
+    await user.upload(picker, file)
+    device.resize(768)
+    expect(screen.queryByRole('main', { name: '提交图集' })).toBeNull()
+    expect(title).toHaveValue('山海')
+    expect(screen.getByLabelText('图片文件')).toBe(picker)
+    expect(picker.files?.[0]).toBe(file)
+    device.resize(360)
+    await user.click(
+      within(screen.getByRole('main', { name: '提交图集' })).getByRole('button', { name: '保存' })
+    )
+    expect(saved?.get('title')).toBe('山海')
+    expect(picker.files?.[0]).toBe(file)
+  } finally {
+    device.restore()
+  }
 })

@@ -61,6 +61,7 @@ export type WikiListPaginationMeta = {
 
 export type WikiRevisionListResponse = WikiListPaginationMeta & {
   revisions: WikiRevisionItem[]
+  canRollback: boolean
 }
 
 export type WikiPullRequestListResponse = WikiListPaginationMeta & {

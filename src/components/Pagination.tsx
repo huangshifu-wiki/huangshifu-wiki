@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '@/src/components/icons'
 import { Button, IconButton, Select, cn } from '@/src/components/ui'
 import { useRouteActive } from '../lib/routeActivity'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 
 interface PaginationProps {
   page: number
@@ -318,6 +319,7 @@ export const Pagination: React.FC<PaginationProps> = ({
   dockLabel,
   dockSectionRef,
 }) => {
+  const mobile = useNavigationMode() === 'mobile'
   const { anchorRef, navigationRef, portalHostRef, dockedLayout } = useDockedPagination(
     totalPages > 1,
     dockGroup,
@@ -342,13 +344,34 @@ export const Pagination: React.FC<PaginationProps> = ({
     if (page < totalPages) onPageChange(totalPages)
   }
 
-  const pageNumbers = generatePageNumbers(page, totalPages)
+  const currentPage = Math.min(page, totalPages)
+  const pageNumbers = generatePageNumbers(currentPage, totalPages)
   const navigationAriaLabel = dockLabel ? `${dockLabel}分页导航` : '分页导航'
+  const pageSizeSelector = showPageSizeSelector && pageSize && onPageSizeChange && (
+    <div className={mobile ? 'w-20 shrink-0' : 'flex items-center gap-1.5'}>
+      {!mobile && <span className="text-xs text-text-muted">每页</span>}
+      <Select
+        value={pageSize}
+        onChange={(e) => onPageSizeChange(Number(e.target.value))}
+        aria-label="每页显示条数"
+        className={
+          mobile ? 'min-h-11 truncate pl-1.5 pr-7' : 'w-auto cursor-pointer px-1.5 py-0.5 text-xs'
+        }
+      >
+        {pageSizeOptions.map((size) => (
+          <option key={size} value={size}>
+            {size} 条
+          </option>
+        ))}
+      </Select>
+    </div>
+  )
   const navigation = (
     <footer
       ref={navigationRef}
       className={cn(
-        'pagination-panel z-30 flex flex-col gap-3 rounded border border-[var(--book-ink-line)] bg-[var(--book-panel-bg-strong)] px-2 py-2 shadow-[var(--book-panel-shadow)] backdrop-blur-[16px] sm:flex-row sm:items-center sm:justify-between sm:px-3 sm:py-3',
+        'pagination-panel z-30 flex min-w-0 max-w-full items-center justify-between gap-2 rounded border border-[var(--book-ink-line)] bg-[var(--book-panel-bg-strong)] px-2 py-2 shadow-[var(--book-panel-shadow)] backdrop-blur-[16px] sm:px-3 sm:py-3',
+        !mobile && 'flex-wrap gap-3',
         dockedLayout
           ? 'fixed border-b-transparent rounded-b-none gap-2 py-1 sm:gap-3 sm:py-1.5'
           : 'static w-full'
@@ -359,44 +382,31 @@ export const Pagination: React.FC<PaginationProps> = ({
       role="navigation"
       aria-label={navigationAriaLabel}
     >
-      <div className="flex items-center gap-3">
+      <div className={mobile ? 'sr-only' : 'flex min-w-0 flex-wrap items-center gap-3'}>
         {dockLabel && <span className="text-xs font-medium text-text-secondary">{dockLabel}</span>}
         <p className="text-xs text-text-muted" aria-live="polite" aria-atomic="true">
-          第 {Math.min(page, totalPages)} / {totalPages} 页
+          第 {currentPage} / {totalPages} 页
         </p>
-        {showPageSizeSelector && pageSize && onPageSizeChange && (
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-text-muted">每页</span>
-            <Select
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              aria-label="每页显示条数"
-              className="w-auto cursor-pointer px-1.5 py-0.5 text-xs"
-            >
-              {pageSizeOptions.map((size) => (
-                <option key={size} value={size}>
-                  {size} 条
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
+        {!mobile && pageSizeSelector}
       </div>
-      <div className="-mx-0.5 flex items-center gap-1 overflow-x-auto px-0.5">
+      <div className={cn('flex min-w-0 items-center gap-1', mobile ? 'flex-1' : 'flex-wrap')}>
+        {!mobile && (
+          <IconButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleFirst}
+            disabled={page <= 1}
+            aria-label="首页"
+          >
+            <ChevronsLeft size={14} />
+          </IconButton>
+        )}
         <IconButton
           type="button"
           variant="secondary"
-          size="sm"
-          onClick={handleFirst}
-          disabled={page <= 1}
-          aria-label="首页"
-        >
-          <ChevronsLeft size={14} />
-        </IconButton>
-        <IconButton
-          type="button"
-          variant="secondary"
-          size="sm"
+          size={mobile ? 'lg' : 'sm'}
+          className="shrink-0"
           onClick={handlePrev}
           disabled={page <= 1}
           aria-label="上一页"
@@ -404,53 +414,79 @@ export const Pagination: React.FC<PaginationProps> = ({
           <ChevronLeft size={14} />
         </IconButton>
 
-        {pageNumbers.map((item, index) =>
-          item === 'ellipsis' ? (
-            <span
-              key={`ellipsis-${index}`}
-              className="shrink-0 px-1 text-xs text-text-muted/60"
-              aria-hidden="true"
+        {mobile ? (
+          <div className="min-w-0 flex-1">
+            <Select
+              value={currentPage}
+              onChange={(event) => onPageChange(Number(event.target.value))}
+              aria-label="跳转页码"
+              className="min-h-11 truncate pl-1.5 pr-7 tabular-nums"
             >
-              ...
-            </span>
-          ) : (
-            <Button
-              appearance="plain"
-              type="button"
-              size="sm"
-              variant={item === page ? 'primary' : 'secondary'}
-              key={item}
-              onClick={() => onPageChange(item)}
-              aria-label={`第 ${item} 页`}
-              aria-current={item === page ? 'page' : undefined}
-              className={cn('h-8 min-w-8 shrink-0 px-2', item === page && 'font-medium')}
-            >
-              {item}
-            </Button>
+              {(totalPages <= 500
+                ? Array.from({ length: totalPages }, (_, index) => index + 1)
+                : pageNumbers.filter((item): item is number => item !== 'ellipsis')
+              ).map((item) => (
+                <option key={item} value={item}>
+                  {item === currentPage
+                    ? `${dockLabel ? `${dockLabel} ` : ''}${item} / ${totalPages}`
+                    : `第 ${item} 页`}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : (
+          pageNumbers.map((item, index) =>
+            item === 'ellipsis' ? (
+              <span
+                key={`ellipsis-${index}`}
+                className="shrink-0 px-1 text-xs text-text-muted/60"
+                aria-hidden="true"
+              >
+                ...
+              </span>
+            ) : (
+              <Button
+                appearance="plain"
+                type="button"
+                size="sm"
+                variant={item === currentPage ? 'primary' : 'secondary'}
+                key={item}
+                onClick={() => onPageChange(item)}
+                aria-label={`第 ${item} 页`}
+                aria-current={item === currentPage ? 'page' : undefined}
+                className={cn('h-8 min-w-8 shrink-0 px-2', item === currentPage && 'font-medium')}
+              >
+                {item}
+              </Button>
+            )
           )
         )}
 
         <IconButton
           type="button"
           variant="secondary"
-          size="sm"
+          size={mobile ? 'lg' : 'sm'}
+          className="shrink-0"
           onClick={handleNext}
           disabled={page >= totalPages}
           aria-label="下一页"
         >
           <ChevronRight size={14} />
         </IconButton>
-        <IconButton
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={handleLast}
-          disabled={page >= totalPages}
-          aria-label="末页"
-        >
-          <ChevronsRight size={14} />
-        </IconButton>
+        {!mobile && (
+          <IconButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleLast}
+            disabled={page >= totalPages}
+            aria-label="末页"
+          >
+            <ChevronsRight size={14} />
+          </IconButton>
+        )}
       </div>
+      {mobile && pageSizeSelector}
     </footer>
   )
 

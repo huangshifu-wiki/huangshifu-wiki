@@ -12,7 +12,7 @@
 - 需要焦点管理、键盘导航或 Portal 的交互优先组合 Dialog、AlertDialog、DropdownMenu、Popover、Tooltip、Tabs 等组件，不自行实现行为内核。
 - `TagInput` 是受控多标签表单控件：`value` 为 `readonly string[]`、`onChange` 返回新数组，支持输入框聚焦显示候选、输入框失焦关闭候选、Enter 添加、令牌删除、候选 listbox 点选、Arrow/Escape 和 IME 保护；候选数组由业务层传入，组件不得请求 API。令牌删除操作必须使用带可读 `aria-label` 的 `IconButton`，输入控件保留 `id` 与外部 label 关联。
 - 自带站内候选的标签、地点与地址搜索输入关闭浏览器自动补全（`autoComplete="off"`），避免输入历史遮挡站内候选；普通 Input 不全局禁用自动填充。`TagInput` 默认关闭自动补全，调用方仍可通过原生 `autoComplete` 属性显式覆盖。浏览器或扩展可能忽略该提示，不能用增加 `z-index` 覆盖浏览器原生浮层。
-- 列表标签筛选组合使用 `src/components/TagFilterPanel.tsx`：标签采用管理操作同款 `Button`（`appearance="plain"`、`soft`、`size="sm"`），未选中使用 secondary 中性色，选中使用 info 语义色与勾选标记，并通过 `aria-pressed` 暴露多选状态；按钮可换行并容纳长标签。并集/交集使用标题旁的紧凑文字切换，默认并集。候选与已选标签均由调用方传入。`MobileTagFilters` 在 768px 以下通过 `display: contents` 参与页头两列 Grid：标题位于首行左侧，secondary 描边筛选按钮位于右侧，使用标准 sm 尺寸；展开面板横跨两列并向下推动内容，标签按钮与留白和桌面保持一致。选择即时生效且保持展开，Escape、外部点击或再次点击入口关闭。桌面将同一受控面板放入侧栏。两者透传 ref、原生属性和 className，不读取业务 Context 或请求接口；示例见 `/__ui` 的“标签筛选”区。
+- 列表标签筛选组合使用 `TagFilterPanel`：标签采用 `appearance="plain"`、`soft`、`size="sm"` 的 `Button`，选中项用 info 语义色、勾选和 `aria-pressed`。并集/交集在标题旁切换，默认并集。桌面将受控面板放在侧栏；手机的 `MobileTagFilters` 从页头打开短底板，候选超过 8 个时打开全屏任务。选项即时生效，“完成”返回列表。
 - 新写的整屏工作区（编辑器全屏这类需要铺满视口的表面）使用 `FullscreenSurface`，不自行实现 `createPortal` + 焦点 + Escape + 滚动锁。祖先的 `transform`、`filter`、`backdrop-filter`、`will-change`、`contain` 会把 `position: fixed` 后代的包含块从视口改成该祖先，所以整屏表面必须挂到 `body`；共享样式里不得给页面容器或弹窗留下常驻 `transform`——居中改用 `inset-0` + `margin: auto`，关键帧含 `transform` 的入场动画 `animation-fill-mode` 只用 `backwards`（`both`/`forwards` 会在动画结束后继续保留最后一帧的 `transform`）。层叠上下文不改变包含块，但会决定谁盖住谁，见下表的 `z-index` 约定。
 - 长正文预览使用 `ExpandableContent`：必填 `previewHeight`（CSS px）、`expandLabel`、`collapseLabel`，`contentClassName` 作用于正文，ref、`className` 与原生 div 属性作用于外层。只在自然高度超过预览高度 1px 以上时显示底部入口，原位展开全文，不创建内部滚动区域。正文尺寸变化会重新判断溢出；折叠后部控件获得键盘焦点时立即展开并保留焦点，按钮通过 `aria-expanded`、`aria-controls` 关联正文。长文末尾收起时将阅读区域定位到导航下方，减少动态效果偏好下停用高度与箭头动画。调用方以内容身份设置 React key，让新内容从折叠状态开始；示例见 `/__ui` 的“正文展开”区。
 
@@ -55,17 +55,27 @@ Button 变体固定为 `primary`、`secondary`、`ghost`、`danger`、`warning`�
 
 独立操作默认使用 `appearance="action"`：直角、1px 边框、常规字重和 `0.12em` 字距。primary 使用首页同款金底，secondary 使用透明金边；危险等操作保留语义色。金色悬停效果仅用于支持 hover 的精细指针。`soft` 操作仍保留浅底、语义文字色与浅边框。
 
-| 共享尺寸 | 最小高度 | 左右 / 上下间距 | 字号 / 行高 |
+| 桌面尺寸 | 最小高度 | 左右 / 上下间距 | 字号 / 行高 |
 | -------- | -------- | --------------- | ----------- |
 | sm       | 32px     | 10px / 5px      | 12px / 20px |
 | md       | 36px     | 14px / 7px      | 14px / 20px |
 | lg       | 44px     | 18px / 10px     | 14px / 20px |
 
-`Button`、`LinkButton` 的 action、plain 和 soft 外观共用上述尺寸；变体、选中、禁用和加载状态不得改变尺寸档位。IconButton 对应为 32px、36px、44px 正方形。页头、详情主操作和普通表单操作使用默认 md；列表行内、筛选组和区块标题中的紧凑操作使用 sm。同一位置、同一操作组使用相同 size，加载失败后的重试也保持原操作尺寸。
+桌面 `Button`、`LinkButton` 的 action、plain 和 soft 外观共用上述尺寸；变体、选中、禁用和加载状态不得改变尺寸档位。桌面 IconButton 对应为 32px、36px、44px 正方形。页头、详情主操作和普通表单操作使用默认 md；列表行内、筛选组和区块标题中的紧凑操作使用 sm。同一位置、同一操作组使用相同 size，加载失败后的重试也保持原操作尺寸。
 
 `appearance="plain"` 用于分段选择、页码、筛选组等专用交互，保留圆角与选中形态，不另设尺寸体系。管理面板列表行内的彩色操作按钮显式使用 `appearance="plain"` 配合 `soft`，保留圆角浅底样式，与直角 action 外观共存。ghost 默认 plain，其余变体默认 action；显式 appearance 优先。IconButton 固定 plain，导航、播放器、整卡点击面和编辑器工具栏保留专用形态。首页 hero 使用相同 LinkButton，保留展示用的宽间距，同组成员保持一致。
 
-普通 Input、Select 最小高度 36px，左右 12px、上下 6px，行高 20px；小屏字号 16px，sm 起 14px。Textarea 保留最小 112px 的可编辑高度、业务 rows、上下 8px 与 24px 行高。Field 内部间距 6px，TagInput 最小高度 36px，内嵌输入不重复叠加最小高度。共享按钮在移动端与桌面端使用相同尺寸；粗指针下标签输入和普通单行输入/选择保留至少 44px 触控面积，多行输入和隐藏文件上传不受该单行规则影响。标签令牌删除、拖动手柄等内嵌控件通过 `data-control-inset` 保留专用尺寸。
+桌面 Input、Select 最小高度 36px，Textarea 至少 112px。小于 48rem 或粗指针设备上，编辑控件字号至少 16px，独立按钮和选项点击面至少 44px；手机主操作和目录行至少 48px。复选框、开关由关联的标签扩大点击面。独立小操作间留 8px，正文链接不改变段落行距。
+
+手机表单使用 `--book-control-line` 标识输入、选择和开关的可交互边界；分组和内容分隔线仍用 `--book-ink-line`。
+
+手机分组容器使用 `.mobile-page-container--grouped`。`.mobile-group` 放在实际画外框的节点上，分组底色通边，标题、筛选区和行内容用 `.mobile-inset` 或 `.mobile-row` 留出安全边距。`DirectoryLink` 用于“更多”这类整行跳转：手机行高至少 52px，图标、文字和箭头共享一个点击面。
+
+手机设置首页按用途分组，目录行沿用 `DirectoryLink`；子页用单栏表单、单一标题和“返回设置”。搜索页与汉堡菜单共用浅金底搜索输入，放大镜是提交按钮，图片搜索独立放在输入框外侧。
+
+`BrowseSummary` 呈现标题、元信息与可选媒体。`mediaRatio` 决定图片框比例：音乐用方形，画廊用 `4 / 3`，游记海报用 `3 / 4`，视频用 `16 / 9`。手机“展示方式”在按钮旁展开菜单，不占浏览历史，只提供“列表模式”和“卡片模式”。列表通边，卡片采用纸面底色、细边和两列网格。旧的非列表密度在手机上映射为卡片模式。百科、论坛、盘票的手机栏目仅用列表。曲目行的详情链接覆盖整行，行间分隔与播放、收藏等独立操作不属于详情链接。
+
+少量选择、确认等短操作用 `DialogContent` 的默认短底板；多字段表单、版本正文等长任务通过具名路由加载，`FormModal presentation="task"` 在手机铺满可视区。地图、平台匹配、Markdown 全屏和头像裁剪保留父草稿；关闭先返回原触发项。输入候选锚定在字段旁，不占浏览历史。手机任务打开时焦点落在标题，危险操作确认优先聚焦取消。`Field` 用 `labelAddon` 放计数，以 `error` 自动绑定错误；多个控件共同校验时用 `FieldGroup`。桌面保留居中弹窗或菜单。
 
 调用方可通过 `className` 扩展布局，但不应复制组件的基础视觉样式。合并 class 使用 `cn()`，以便 Tailwind 冲突由 `tailwind-merge` 处理。
 
@@ -78,7 +88,7 @@ Button 变体固定为 `primary`、`secondary`、`ghost`、`danger`、`warning`�
 
 ## 加载状态
 
-- 页面代码分片或首屏数据请求使用布局匹配的 `PageSkeleton`；`default` 旋转圈只用于没有确定布局的全局 fallback。
+- 页面代码分片或首屏数据请求使用布局匹配的 `PageSkeleton`；骨架在手机和桌面上以 2 秒淡入，内容就绪即替换，不等待动画结束。开启减少动态效果时直接显示。`default` 旋转圈只用于没有确定布局的全局 fallback。
 - 已有内容刷新时保留旧内容，使用 `Spinner` 或 `aria-busy` 标记刷新，不用整页骨架覆盖已可读内容。`Spinner` 提供 `icon`（默认）与 `tail`（conic-gradient 拖尾圆环）两种变体，`tail` 颜色跟随 `currentColor`，适合深色遮罩等特殊背景。
 - 状态顺序固定为加载中、错误、成功空态/成功内容；请求未完成或失败时不得显示业务空态。
 - 接口失败使用 `LoadErrorState`，错误信息使用 `role="alert"`，可重试请求必须提供“重新加载”操作。
@@ -91,6 +101,7 @@ Button 变体固定为 `primary`、`secondary`、`ghost`、`danger`、`warning`�
 - 用户可控或长度不确定的文本必须明确选择 `break-words`、`break-all`、`truncate` 或行数限制，不能依赖默认断行。
 - 文本与固定控件同行时，文本容器使用 `min-w-0`，固定控件使用 `shrink-0`；操作组空间不足时必须换行或纵向排列。
 - 横向滚动只能出现在小屏的标签栏、表格等明确的局部容器中，页面根节点不得产生横向滚动；桌面端表格应通过 `lg:min-w-0`、`text-wrap-anywhere` 等让内容换行适配容器宽度，不出现横向滚动。
+- `Pagination` 在手机上单行显示上一页、页码选择、下一页及可选的每页条数；首末页在页码选择中，不使用横向滚动。分页栏可在底部导航和播放器上方停靠。
 - 设置类页面使用 `SettingsSection`、`SettingRow` 和 `SegmentedControl` 组合。`SettingRow` 的 `stackOnMobile` 用于窄屏下需要独占一行的复杂控件。
 - 新增或修改响应式页面时，至少人工检查 320px、360px、390px、768px 和桌面宽度。
 
@@ -108,7 +119,7 @@ Button 变体固定为 `primary`、`secondary`、`ghost`、`danger`、`warning`�
 
 真实的 `a[href]`、`button` 或带交互 role 的节点复用全局 `initPressFeedback`，通过 `data-press-feedback` 选择语义：
 
-- `state`：整卡或大面积导航，反馈层覆盖真实导航节点的矩形。
+- `state`：整卡、目录导航或展开行；原生 `summary` 同时标记 `data-pressable`，保留原生展开和键盘操作。
 - `ripple`：直接打开大图的封面按钮和小型动作按钮，涟漪从触点展开。
 - `inline`：筛选 tab、标签和正文文字导航，只反馈当前文字行。
 

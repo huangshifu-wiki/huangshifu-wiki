@@ -671,9 +671,8 @@ export const AdminMusicPage = () => {
                 }
               : previous
           )
-          void refreshCurrent()
         }}
-        onSyncToSongs={() => void refreshCurrent()}
+        onChanged={() => void refreshCurrent()}
       />
     </div>
   )

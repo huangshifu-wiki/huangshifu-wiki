@@ -1376,7 +1376,7 @@ Wiki 常规读取以公开数字 slug 定位；编辑、删除及评论类资源
 - GET /api/wiki/:slug：返回 page、backlinks、relations、relationGraph；会增长 viewCount，并为登录用户记录 history。404 也覆盖无权页面。
 - POST/DELETE /api/wiki/:slug/like、/dislike：已认证且未封禁；赞/踩互斥，返回布尔状态与计数。
 - POST/DELETE/PUT /api/wiki/:slug/pin：管理员；POST 置顶、DELETE 取消，PUT body isPinned 可切换，返回更新结果。
-- GET /api/wiki/:slug/history：page/limit 分页，返回 revisions 元数据；GET /:slug/revisions/:revisionId 返回单个修订正文，修订必须属于该 slug。
+- GET /api/wiki/:slug/history：page/limit 分页，返回 revisions 元数据；GET /:slug/revisions/:revisionId 返回单个修订正文，修订必须属于该 slug。两者均返回 `canRollback`，表示当前请求者能否回滚页面。
 - POST /api/wiki/:slug/submit：作者（lastEditor）或管理员；body note 可选；普通用户提交审核，管理员操作会发布。
 - DELETE /api/wiki/:slug：管理员软删除；body reason 必填。
 - POST /api/wiki/:slug/branches：认证且未封禁；本人已有分支则返回现有分支，否则创建草稿分支与初始修订。

@@ -1,203 +1,9 @@
 // @vitest-environment jsdom
-import React from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { Link } from 'react-router-dom'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-
-import App from '../../src/App'
-import { DialogProvider } from '../../src/components/Dialog'
-import { ToastProvider } from '../../src/components/Toast'
-import { resetBackLinkOriginForTests } from '../../src/components/SmartBackLink'
-import { apiGet, apiRequest } from '../../src/lib/apiClient'
-
-// Mock factories load lazy route modules dynamically to preserve App's real React.lazy route boundary.
-const appState = vi.hoisted(() => ({ isAdmin: false }))
-
-globalThis.ResizeObserver = class implements ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
-vi.mock('../../src/lib/apiClient', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/apiClient')>()),
-  apiGet: vi.fn(),
-  apiRequest: vi.fn(),
-}))
-vi.mock('../../src/hooks/useWikiCategories', () => ({
-  useWikiCategories: () => ({
-    categories: [{ id: 'general', name: '通用' }],
-    canEditCategory: () => true,
-  }),
-}))
-vi.mock('../../src/hooks/useTagSuggestions', () => ({ useTagSuggestions: () => [] }))
-vi.mock('../../src/lib/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('../../src/components/LocationTagInput', () => ({ LocationTagInput: () => null }))
-vi.mock('../../src/components/SmartImage', () => ({ SmartImage: () => null }))
-vi.mock('../../src/components/MarkdownEditor', () => ({
-  default: () => <textarea aria-label="正文" />,
-}))
-
-vi.mock('../../src/context/AuthContext', async () => {
-  const React = await import('react')
-  return {
-    AuthProvider: ({ children }: { children: React.ReactNode }) =>
-      React.createElement(React.Fragment, null, children),
-    useAuth: () => ({
-      user: { uid: 'editor-1', role: appState.isAdmin ? 'admin' : 'user' },
-      isAdmin: appState.isAdmin,
-      isBanned: false,
-      loading: false,
-      ensureInitialized: () => Promise.resolve(),
-    }),
-  }
-})
-
-vi.mock('../../src/context/MusicContext', async () => {
-  const React = await import('react')
-  return {
-    MusicProvider: ({ children }: { children: React.ReactNode }) =>
-      React.createElement(React.Fragment, null, children),
-    useMusic: () => ({ currentSong: null }),
-  }
-})
-
-vi.mock('../../src/lib/setup', () => ({
-  getSetupStatus: () => Promise.resolve({ initialized: true, requiresSetup: false }),
-}))
-vi.mock('../../src/lib/miniProgram', () => ({
-  clearMiniProgramLoginParams: vi.fn(),
-  getMiniProgramLoginPayload: vi.fn(),
-  isMiniProgramWebView: () => false,
-}))
-vi.mock('../../src/components/Navbar', () => ({ Navbar: () => null }))
-vi.mock('../../src/components/AnnouncementBar', () => ({ AnnouncementBar: () => null }))
-vi.mock('../../src/components/GlobalMusicPlayer', () => ({ GlobalMusicPlayer: () => null }))
-vi.mock('../../src/components/SiteFooter', () => ({ SiteFooterContent: () => null }))
-vi.mock('../../src/components/ErrorBoundary', async () => {
-  const React = await import('react')
-  return {
-    ErrorBoundary: ({ children }: { children: React.ReactNode }) =>
-      React.createElement(React.Fragment, null, children),
-  }
-})
-
-vi.mock('../../src/pages/Gallery', async () => {
-  const React = await import('react')
-  const { Link: RouterLink, useLocation } = await import('react-router-dom')
-
-  return {
-    default: function GalleryListMock() {
-      const location = useLocation()
-      return React.createElement(
-        'div',
-        null,
-        React.createElement('h1', null, '图集列表'),
-        React.createElement(
-          'output',
-          { 'data-testid': 'background-location' },
-          `${location.pathname}${location.search}`
-        ),
-        React.createElement(
-          RouterLink,
-          { to: '/gallery/new', state: { editorBackground: location } },
-          '上传图集'
-        )
-      )
-    },
-  }
-})
-
-vi.mock('../../src/pages/GalleryDetail', async () => {
-  const React = await import('react')
-  const { Link: RouterLink, useLocation } = await import('react-router-dom')
-
-  return {
-    default: function GalleryDetailMock() {
-      const location = useLocation()
-      return React.createElement(
-        'div',
-        null,
-        React.createElement('h1', null, '图集详情'),
-        React.createElement(
-          RouterLink,
-          { to: '/gallery/test-1/edit', state: { editorBackground: location } },
-          '编辑图集'
-        )
-      )
-    },
-  }
-})
-
-vi.mock('../../src/pages/GalleryEdit', async () => {
-  const React = await import('react')
-  const { useLocation } = await import('react-router-dom')
-  const { FormModal } = await import('../../src/components/Modal/FormModal')
-  const { useContentEditorNavigation } = await import('../../src/hooks/useContentEditorNavigation')
-
-  return {
-    default: function GalleryEditorMock() {
-      const location = useLocation()
-      const { closeEditor, navigateAfterSave } = useContentEditorNavigation()
-      const editorContent = React.createElement(
-        React.Fragment,
-        null,
-        React.createElement('output', { 'data-testid': 'editor-path' }, location.pathname),
-        React.createElement(
-          'button',
-          { type: 'button', onClick: () => navigateAfterSave('/gallery/test-1') },
-          '模拟保存'
-        )
-      )
-      return React.createElement(FormModal, {
-        open: true,
-        onClose: closeEditor,
-        title: '图集编辑弹窗',
-        children: editorContent,
-      })
-    },
-  }
-})
-vi.mock('../../src/components/admin/AdminLayout', () => ({
-  AdminLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}))
-vi.mock('../../src/pages/Admin/AdminDashboard', () => ({
-  default: () => <h1>管理面板首页</h1>,
-}))
-
-vi.mock('../../src/pages/Admin/AdminEventEdit', async () => {
-  const React = await import('react')
-  const { FormModal } = await import('../../src/components/Modal/FormModal')
-  const { useContentEditorNavigation } = await import('../../src/hooks/useContentEditorNavigation')
-
-  return {
-    default: function AdminEventEditorMock() {
-      const { closeEditor, navigateAfterSave } = useContentEditorNavigation()
-      const eventContent = React.createElement(
-        'button',
-        { type: 'button', onClick: () => navigateAfterSave('/admin/events') },
-        '模拟保存'
-      )
-      return React.createElement(FormModal, {
-        open: true,
-        onClose: closeEditor,
-        title: '新增活动',
-        children: eventContent,
-      })
-    },
-  }
-})
-
-const renderApp = () =>
-  render(
-    <ToastProvider>
-      <DialogProvider>
-        <App />
-      </DialogProvider>
-    </ToastProvider>
-  )
-
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { createAppApi, closeAppApi, renderAppAt, readBody } from '../setup/localApp'
+import type { LocalApi } from '../setup/localApi'
+let api: LocalApi
 const contentRow = {
   id: 'internal-content-id',
   slug: '1001',
@@ -221,167 +27,179 @@ const contentRow = {
   deletedAt: null,
 }
 
-beforeAll(async () => {
-  await import('../../src/pages/Admin/AdminRoutes')
+beforeEach(async () => {
+  api = await createAppApi()
+  for (const tab of ['events', 'wiki', 'posts', 'galleries', 'ticket-listings'])
+    api.json(`/api/admin/${tab}`, {
+      data: [
+        contentRow,
+        { ...contentRow, id: 'deleted', slug: '1002', isDeleted: true },
+        { ...contentRow, id: 'missing', slug: undefined },
+      ],
+      total: 41,
+    })
+  api.json('/api/config/gallery-access', { adminOnly: false })
+  api.json('/api/galleries', { galleries: [], total: 41, totalPages: 3 })
+  api.json('/api/galleries/tags', { tags: [] })
+  api.json('/api/wiki/categories', { categories: [{ id: 'general', name: '通用' }] })
+  api.json('/api/wiki/1001', { page: contentRow })
+  api.json('/api/wiki/tags', { tags: [] })
+  api.json('/api/posts/1001', { post: contentRow })
+  api.json('/api/sections', { sections: [{ id: 'general', name: '通用' }] })
+  api.json('/api/ticket-listings/1001', { listing: contentRow })
+  api.json('/api/galleries/1001', { gallery: { ...contentRow, relatedLinks: [], images: [] } })
 })
-
-beforeEach(() => {
-  resetBackLinkOriginForTests()
-  appState.isAdmin = false
-  vi.mocked(apiGet).mockImplementation(async (path: string) => {
-    if (path.startsWith('/api/admin/')) {
-      return {
-        data: [
-          contentRow,
-          { ...contentRow, id: 'deleted-id', slug: '1002', title: '已删除内容', isDeleted: true },
-          { ...contentRow, id: 'missing-slug-id', slug: undefined, title: '缺少标识的内容' },
-        ],
-        total: 41,
-      } as never
-    }
-    if (path.startsWith('/api/wiki/')) return { page: contentRow } as never
-    if (path.startsWith('/api/posts/')) return { post: contentRow } as never
-    if (path === '/api/sections') return { sections: [{ id: 'general', name: '通用' }] } as never
-    return {} as never
-  })
-  vi.mocked(apiRequest).mockResolvedValue({ listing: contentRow } as never)
-})
-
-describe('真实应用的内容编辑路由弹窗', () => {
-  it('从列表打开后保留查询上下文，取消回到来源', async () => {
-    const user = userEvent.setup()
-    window.history.replaceState({}, '', '/gallery?page=2')
-    renderApp()
-
-    await screen.findByRole('heading', { name: '图集列表' })
-    expect(screen.getByTestId('background-location')).toHaveTextContent('/gallery?page=2')
-    const bottomNav = screen.getByRole('navigation', { name: '底部导航' })
-    await user.click(screen.getByRole('link', { name: '上传图集' }))
-
-    expect(await screen.findByRole('dialog', { name: '图集编辑弹窗' })).toBeInTheDocument()
-    expect(bottomNav).not.toBeInTheDocument()
-    expect(document.querySelector('[data-testid="background-location"]')).toHaveTextContent(
-      '/gallery?page=2'
-    )
-    expect(screen.getByTestId('editor-path')).toHaveTextContent('/gallery/new')
-
-    await user.click(screen.getByRole('button', { name: '取消' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(window.location.pathname).toBe('/gallery')
-    expect(window.location.search).toBe('?page=2')
-    expect(await screen.findByRole('heading', { name: '图集列表' })).toBeInTheDocument()
-    const restoredNav = screen.getByRole('navigation', { name: '底部导航' })
-    expect(within(restoredNav).getByRole('link', { name: '画廊', current: 'page' })).toBeVisible()
-  })
-
-  it('直接进入编辑 URL 时显示列表背景，关闭替换到列表', async () => {
-    const user = userEvent.setup()
-    window.history.replaceState({}, '', '/gallery/new')
-    renderApp()
-
-    expect(await screen.findByRole('dialog', { name: '图集编辑弹窗' })).toBeInTheDocument()
-    expect(document.querySelector('[data-testid="background-location"]')).toHaveTextContent(
-      '/gallery'
-    )
-    await user.click(screen.getByRole('button', { name: '取消' }))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(window.location.pathname).toBe('/gallery')
-    expect(await screen.findByRole('heading', { name: '图集列表' })).toBeInTheDocument()
-  })
-
-  it('保存详情编辑后重载同一路由背景', async () => {
-    const user = userEvent.setup()
-    window.history.replaceState({}, '', '/gallery/test-1')
-    renderApp()
-
-    await screen.findByRole('heading', { name: '图集详情' })
-    await user.click(screen.getByRole('link', { name: '编辑图集' }))
-    expect(await screen.findByRole('dialog', { name: '图集编辑弹窗' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '模拟保存' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(window.location.pathname).toBe('/gallery/test-1')
-    expect(await screen.findByRole('heading', { name: '图集详情' })).toBeInTheDocument()
-  })
-
-  it.each([
-    ['/admin', '管理面板首页'],
-    ['/admin/events', '活动管理'],
-    ['/admin/wiki', '百科管理'],
-  ])('管理员直接访问 %s 时渲染对应后台页面', async (path, title) => {
-    appState.isAdmin = true
-    window.history.replaceState({}, '', path)
-    renderApp()
-
-    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it.each([
-    ['wiki', '百科管理', '新增百科', '/wiki', 'wiki.createWiki', 'wiki.editWiki'],
-    ['posts', '帖子管理', '新增帖子', '/forum', 'forum.createPost', 'forum.editPost'],
-    ['galleries', '图集管理', '新增图集', '/gallery', '图集编辑弹窗', '图集编辑弹窗'],
-    ['ticket-listings', '盘票管理', '新增盘票', '/tickets', '发布盘票', '编辑盘票'],
-  ])(
-    '%s 可直接新建和编辑，取消保留后台分页与筛选',
-    async (tab, heading, createLabel, editorPath, createTitle, editTitle) => {
-      const user = userEvent.setup()
-      appState.isAdmin = true
-      const origin = `/admin/${tab}?page=2&pageSize=20#results`
-      window.history.replaceState({}, '', origin)
-      renderApp()
-
-      const background = await screen.findByRole('heading', { name: heading })
-      expect(screen.getAllByRole('link', { name: '编辑' })).toHaveLength(1)
-      await user.click(screen.getByRole('link', { name: createLabel }))
-      let modal = await screen.findByRole('dialog', { name: createTitle })
-      expect(window.location.pathname).toBe(`${editorPath}/new`)
-      expect(background).toBeInTheDocument()
-      await user.click(within(modal).getByRole('button', { name: '取消' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
-        origin
-      )
-
-      await user.click(screen.getByRole('link', { name: '编辑' }))
-      modal = await screen.findByRole('dialog', { name: editTitle })
-      expect(window.location.pathname).toBe(`${editorPath}/1001/edit`)
-      expect(background).toBeInTheDocument()
-      await user.click(within(modal).getByRole('button', { name: '取消' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
-        origin
-      )
-    }
+afterEach(async () => closeAppApi(api))
+it.each([true, false])('手机图集新建，站内来源：%s；取消返回正确页码', async (fromList) => {
+  vi.stubGlobal('innerWidth', 767)
+  renderAppAt(fromList ? '/gallery?page=2' : '/gallery/new')
+  if (fromList)
+    fireEvent.click(await screen.findByRole('link', { name: '上传图集' }, { timeout: 5000 }))
+  const editor = await screen.findByRole('dialog', { name: '上传新图集' }, { timeout: 5000 })
+  expect(screen.queryByRole('navigation', { name: '底部导航' })).toBeNull()
+  expect(window.location.pathname).toBe('/gallery/new')
+  fireEvent.click(within(editor).getByRole('button', { name: '取消' }))
+  await screen.findByRole('heading', { name: '画廊' })
+  expect(window.location.pathname + window.location.search).toBe(
+    fromList ? '/gallery?page=2' : '/gallery'
   )
-
-  it('直接访问活动新建时阻止非管理员编辑后台内容', async () => {
-    const user = userEvent.setup()
-    window.history.replaceState({}, '', '/admin/events/new')
-    renderApp()
-
-    expect(await screen.findByRole('dialog', { name: '访问受限' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '取消' }))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(window.location.pathname).toBe('/admin/events')
-    expect(screen.queryByRole('heading', { name: '活动管理' })).not.toBeInTheDocument()
-    expect(screen.getByText('当前账号没有权限访问此页面。')).toBeInTheDocument()
+  expect(
+    within(screen.getByRole('navigation', { name: '底部导航' })).getByRole('link', {
+      name: '画廊',
+      current: 'page',
+    })
+  ).toBeVisible()
+})
+it.each(['返回按钮', '系统后退'])(
+  'Markdown 全屏经%s返回时保留正文、选区、滚动和触发焦点',
+  async (exit) => {
+    vi.stubGlobal('innerWidth', 360)
+    renderAppAt('/gallery/new')
+    const trigger = await screen.findByRole('button', { name: '全屏编辑' }, { timeout: 5000 })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const task = await screen.findByRole('dialog', { name: '图集描述' })
+    const input = within(task).getByRole<HTMLTextAreaElement>('textbox', { name: '图集描述' })
+    const draft = '第一段\n第二段\n第三段'
+    fireEvent.change(input, { target: { value: draft } })
+    input.setSelectionRange(4, 7)
+    input.scrollTop = 32
+    if (exit === '返回按钮') fireEvent.click(within(task).getByRole('button', { name: '返回' }))
+    else await act(async () => window.history.back())
+    const parent = await screen.findByRole('dialog', { name: '上传新图集' })
+    const restored = within(parent).getByRole<HTMLTextAreaElement>('textbox', { name: '图集描述' })
+    expect(restored).toHaveValue(draft)
+    expect([restored.selectionStart, restored.selectionEnd, restored.scrollTop]).toEqual([4, 7, 32])
+    await waitFor(() => expect(trigger).toHaveFocus())
+  }
+)
+it('从详情编辑图集，保存后读取同一图集的新标题', async () => {
+  const gallery = {
+    ...contentRow,
+    images: [
+      {
+        id: 'i',
+        assetId: 'a',
+        url: '/i.jpg',
+        thumbnailUrl: '/i.webp',
+        thumbnailStatus: 'completed',
+      },
+    ],
+    relatedLinks: [],
+    published: true,
+    status: 'published',
+    authorName: '作者',
+    createdAt: '2026-01-02',
+    updatedAt: '2026-01-02',
+  }
+  api.handlers.set('/api/galleries/1001', (_req, res) => res.end(JSON.stringify({ gallery })))
+  api.handlers.set(`/api/galleries/${contentRow.id}`, async (req, res) => {
+    gallery.title = (await readBody(req)).title
+    res.end(JSON.stringify({ gallery }))
   })
-
-  it('管理员保存活动后关闭编辑弹窗并回到后台', async () => {
-    const user = userEvent.setup()
-    appState.isAdmin = true
-    window.history.replaceState({}, '', '/admin/events/new')
-    renderApp()
-
-    expect(await screen.findByRole('dialog', { name: '新增活动' })).toBeInTheDocument()
-    expect(document.body.textContent).toContain('活动管理')
-    await user.click(screen.getByRole('button', { name: '模拟保存' }))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(window.location.pathname).toBe('/admin/events')
-    expect(screen.getByRole('heading', { name: '活动管理' })).toBeInTheDocument()
+  api.json(`/api/galleries/${contentRow.id}/comments`, { comments: [] })
+  renderAppAt('/gallery/1001')
+  await screen.findByRole('heading', { name: '正常内容' }, { timeout: 5000 })
+  fireEvent.click(screen.getByRole('link', { name: /编辑/ }))
+  const input = await screen.findByDisplayValue('正常内容')
+  fireEvent.change(input, { target: { value: '新图集标题' } })
+  fireEvent.click(screen.getByRole('button', { name: '发布' }))
+  expect(await screen.findByRole('heading', { name: '新图集标题' })).toBeVisible()
+  expect(window.location.pathname).toBe('/gallery/1001')
+})
+it.each([
+  ['/admin', '仪表盘'],
+  ['/admin/events', '活动管理'],
+  ['/admin/wiki', '百科管理'],
+])('直接打开 %s 显示对应页面', async (path, title) => {
+  renderAppAt(path)
+  expect(await screen.findByRole('heading', { name: title }, { timeout: 5000 })).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+it.each([
+  ['wiki', '百科管理', '新增百科', '/wiki', '创建新百科', '编辑百科'],
+  ['posts', '帖子管理', '新增帖子', '/forum', '发布新帖子', '编辑帖子'],
+  ['galleries', '图集管理', '新增图集', '/gallery', '上传新图集', '编辑图集'],
+  ['ticket-listings', '盘票管理', '新增盘票', '/tickets', '发布盘票', '编辑盘票'],
+])(
+  '%s：新建与编辑取消后保留筛选、分页和锚点',
+  async (tab, heading, createLabel, path, createTitle, editTitle) => {
+    const origin = `/admin/${tab}?page=2&pageSize=20#results`
+    renderAppAt(origin)
+    await screen.findByRole('heading', { name: heading }, { timeout: 5000 })
+    const edit = await screen.findByRole('link', { name: '编辑' })
+    expect(screen.getAllByRole('link', { name: '编辑' })).toHaveLength(1)
+    for (const [entry, title, suffix] of [
+      [createLabel, createTitle, '/new'],
+      ['编辑', editTitle, '/1001/edit'],
+    ]) {
+      fireEvent.click(entry === '编辑' ? edit : screen.getByRole('link', { name: entry }))
+      const modal = await screen.findByRole('dialog', { name: title }, { timeout: 5000 })
+      expect(window.location.pathname).toBe(path + suffix)
+      fireEvent.click(within(modal).getByRole('button', { name: '取消' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(window.location.pathname + window.location.search + window.location.hash).toBe(origin)
+    }
+  }
+)
+it('普通账号直达后台新建仍可从拒绝页返回', async () => {
+  api.json('/api/auth/me', { user: { uid: 'user', publicId: '13', role: 'user' } })
+  renderAppAt('/admin/events/new')
+  const panel = await screen.findByRole('dialog', { name: '访问受限' }, { timeout: 5000 })
+  fireEvent.click(within(panel).getByRole('button', { name: '取消' }))
+  expect(await screen.findByText('当前账号没有权限访问此页面。')).toBeVisible()
+  expect(window.location.pathname).toBe('/admin/events')
+})
+it.each(['直达新建', '从保留的列表进入新建'])('%s：保存后管理列表显示创建的活动', async (entry) => {
+  const events: (typeof contentRow)[] = []
+  api.handlers.set('/api/admin/events', (_req, res) =>
+    res.end(JSON.stringify({ data: events, total: events.length }))
+  )
+  api.handlers.set('/api/events', async (req, res) => {
+    const event = { ...contentRow, ...(await readBody(req)) }
+    events.push(event)
+    res.end(JSON.stringify({ event }))
   })
+  api.json('/api/events/tags', { tags: [] })
+  const origin = '/admin/events?includeDeleted=true'
+  if (entry === '直达新建') renderAppAt('/admin/events/new')
+  else {
+    renderAppAt(origin)
+    fireEvent.click(await screen.findByRole('link', { name: '新增活动' }))
+  }
+  const title = await screen.findByPlaceholderText('活动标题', {}, { timeout: 5000 })
+  fireEvent.change(title, { target: { value: '新活动' } })
+  fireEvent.change(screen.getByLabelText('时间状态'), { target: { value: 'pending' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  await waitFor(
+    () => {
+      expect(window.location.pathname).toBe('/admin/events')
+      const link = screen.getByRole('link', { name: '新活动' })
+      expect(link).toBeVisible()
+      expect(link).toHaveAttribute('href', `/events/${contentRow.slug}`)
+    },
+    { timeout: 5000 }
+  )
+  if (entry !== '直达新建') expect(window.location.pathname + window.location.search).toBe(origin)
+  expect(events).toMatchObject([{ title: '新活动', timeStatus: 'pending' }])
 })

@@ -1,3 +1,13 @@
+import {
+  Button,
+  Field,
+  Input,
+  LoadErrorState,
+  Select,
+  TagInput,
+  Textarea,
+} from '@/src/components/ui'
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { ChevronDown, Save, Send, Trash2 } from '@/src/components/icons'
@@ -5,14 +15,12 @@ import { useAuth } from '../../context/AuthContext'
 import MarkdownEditor from '../../components/MarkdownEditor'
 import { CharacterCount } from '../../components/CharacterCount'
 import { apiDelete, apiGet, apiPost, apiPut, invalidateApiCacheByPrefix } from '../../lib/apiClient'
-import { getErrorMessage } from '../../lib/errorHandler'
 import { useDialog } from '../../components/Dialog'
 import { FormModal } from '../../components/Modal/FormModal'
 import { useToast } from '../../components/Toast'
 import { splitTagsInput } from '../../lib/contentUtils'
 import { LocationTagInput } from '../../components/LocationTagInput'
 import { useContentEditorNavigation } from '../../hooks/useContentEditorNavigation'
-import { Button, LoadErrorState, TagInput } from '@/src/components/ui'
 import { useTagSuggestions } from '../../hooks/useTagSuggestions'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { hasFormChanges } from '../../utils/formDirty'
@@ -25,7 +33,6 @@ import {
   BookEditorSection,
   BookEditorShell,
   BookFormField,
-  bookCompactInputClass,
   bookInputClass,
 } from '../../components/BookEditor'
 import type { PostItem, SectionItem } from '../../types/entities'
@@ -47,6 +54,7 @@ const PostEditor = () => {
     locationName: null as string | null,
     locationCode: null as string | null,
   })
+  const feedback = useFormFeedback()
   const [savingMode, setSavingMode] = useState<'draft' | 'pending' | null>(null)
   const [loadingPost, setLoadingPost] = useState(Boolean(postId))
   const [loadError, setLoadError] = useState<unknown | null>(null)
@@ -157,9 +165,10 @@ const PostEditor = () => {
       return
     }
     if (isBanned) {
-      show(t('forum.bannedCannotPost'), { variant: 'error' })
+      feedback.setMessage(t('forum.bannedCannotPost'))
       return
     }
+    feedback.clear()
     const title = formData.title.trim()
     const section = formData.section.trim()
     const content = formData.content.trim()
@@ -184,7 +193,11 @@ const PostEditor = () => {
         CONTENT_LIMITS.post.locationDetail
       )
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(
+        validationError.field === 'locationCode'
+          ? { ...validationError, field: 'locationDetail' }
+          : validationError
+      )
       return
     }
 
@@ -230,26 +243,20 @@ const PostEditor = () => {
       } else if (isEditing || savedPost.status === 'pending' || savedPost.status === 'published') {
         redirectTarget = `/forum/${savedPost.slug}`
       }
+      if (redirectTarget) {
+        guard.markClean()
+        await navigateAfterSave(redirectTarget)
+      }
     } catch (error) {
       console.error('Error saving post:', error)
-      show(
-        getErrorMessage(
-          error,
-          status === 'draft'
-            ? t('forum.saveDraftFailed')
-            : t(isAdmin ? 'forum.publishFailed' : 'forum.submitReviewFailed')
-        ),
-        {
-          variant: 'error',
-        }
+      feedback.failure(
+        error,
+        status === 'draft'
+          ? t('forum.saveDraftFailed')
+          : t(isAdmin ? 'forum.publishFailed' : 'forum.submitReviewFailed')
       )
     } finally {
       setSavingMode(null)
-    }
-
-    if (redirectTarget) {
-      guard.markClean()
-      navigateAfterSave(redirectTarget)
     }
   }
   const handleDelete = async () => {
@@ -257,6 +264,7 @@ const PostEditor = () => {
     if (!user || (editablePostAuthorUid !== user.uid && !isAdmin)) return
 
     const isSelfDelete = editablePostAuthorUid === user.uid
+    feedback.clear()
     const reason = isSelfDelete ? null : deleteReason.trim()
     if (!isSelfDelete) {
       const reasonError = validateMaxLength(
@@ -266,12 +274,12 @@ const PostEditor = () => {
         CONTENT_LIMITS.post.reviewNote
       )
       if (reasonError) {
-        show(reasonError.message, { variant: 'error' })
+        feedback.report(reasonError)
         return
       }
     }
     if (!isSelfDelete && !reason) {
-      show('删除他人帖子必须填写删除理由', { variant: 'error' })
+      feedback.report({ field: 'reason', message: '删除他人帖子必须填写删除理由' })
       return
     }
 
@@ -291,11 +299,9 @@ const PostEditor = () => {
       invalidateApiCacheByPrefix('/api/posts')
       show(t('forum.postDeleted'), { variant: 'success' })
       guard.markClean()
-      navigateAfterSave('/forum')
+      await navigateAfterSave('/forum')
     } catch (error) {
-      show(getErrorMessage(error, t('forum.deletePostFailed')), {
-        variant: 'error',
-      })
+      feedback.failure(error, t('forum.deletePostFailed'))
     } finally {
       setIsDeleting(false)
     }
@@ -311,6 +317,7 @@ const PostEditor = () => {
 
   return (
     <FormModal
+      presentation="task"
       open
       onClose={() => {
         if (savingMode || isDeleting) return
@@ -334,6 +341,9 @@ const PostEditor = () => {
       ) : (
         <BookEditorShell embedded>
           <form
+            ref={feedback.formRef}
+            onChange={feedback.change}
+            noValidate
             onSubmit={(e) => {
               e.preventDefault()
               handleSubmit('pending')
@@ -343,6 +353,8 @@ const PostEditor = () => {
             <BookEditorSection title="帖子信息" className="border-t-0 pt-0">
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                 <BookFormField
+                  htmlFor="post-title"
+                  error={feedback.fieldError('title')}
                   label={t('forum.titleLabel')}
                   required
                   counter={
@@ -352,7 +364,9 @@ const PostEditor = () => {
                     />
                   }
                 >
-                  <input
+                  <Input
+                    id="post-title"
+                    name="title"
                     type="text"
                     required
                     value={formData.title}
@@ -363,8 +377,15 @@ const PostEditor = () => {
                   />
                 </BookFormField>
 
-                <BookFormField label={t('forum.sectionLabel')} required>
-                  <select
+                <BookFormField
+                  htmlFor="post-section"
+                  error={feedback.fieldError('section')}
+                  label={t('forum.sectionLabel')}
+                  required
+                >
+                  <Select
+                    id="post-section"
+                    name="section"
                     value={formData.section}
                     onChange={(e) => setFormData({ ...formData, section: e.target.value })}
                     className={`${bookInputClass} appearance-none`}
@@ -374,7 +395,7 @@ const PostEditor = () => {
                         {sec.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </BookFormField>
               </div>
             </BookEditorSection>
@@ -384,6 +405,7 @@ const PostEditor = () => {
                 <BookFormField
                   label={t('forum.tagsLabel')}
                   htmlFor="forum-tags"
+                  error={feedback.fieldError('tags')}
                   counter={
                     <CharacterCount
                       current={formData.tags.length}
@@ -393,18 +415,29 @@ const PostEditor = () => {
                 >
                   <TagInput
                     id="forum-tags"
+                    name="tags"
                     value={splitTagsInput(formData.tags)}
-                    onChange={(tags) => setFormData({ ...formData, tags: tags.join(', ') })}
+                    onChange={(tags) => {
+                      feedback.correct('tags')
+                      setFormData({ ...formData, tags: tags.join(', ') })
+                    }}
                     suggestions={tagSuggestions}
                     placeholder="输入标签后按回车添加"
                   />
                 </BookFormField>
 
-                <BookFormField label={t('forum.locationLabel')}>
+                <BookFormField
+                  htmlFor="post-location"
+                  error={feedback.fieldError('locationDetail')}
+                  label={t('forum.locationLabel')}
+                >
                   <LocationTagInput
+                    id="post-location"
+                    name="locationDetail"
                     value={formData.locationName}
                     locationCode={formData.locationCode}
                     onChange={(name, code) => {
+                      feedback.correct('locationDetail')
                       setFormData({
                         ...formData,
                         locationName: name,
@@ -426,6 +459,8 @@ const PostEditor = () => {
 
             <BookEditorSection title="正文">
               <BookFormField
+                htmlFor="post-content"
+                error={feedback.fieldError('content')}
                 label={t('forum.contentLabel')}
                 required
                 counter={
@@ -436,6 +471,8 @@ const PostEditor = () => {
                 }
               >
                 <MarkdownEditor
+                  id="post-content"
+                  name="content"
                   value={formData.content}
                   onChange={(content) =>
                     setFormData((prev) => (prev.content === content ? prev : { ...prev, content }))
@@ -448,6 +485,11 @@ const PostEditor = () => {
               </BookFormField>
             </BookEditorSection>
 
+            {feedback.message && (
+              <p role="alert" className="theme-text-error">
+                {feedback.message}
+              </p>
+            )}
             <BookEditorActions
               leading={
                 canManageEditablePost ? (
@@ -481,45 +523,42 @@ const PostEditor = () => {
                 <Send size={16} /> {submitButtonText}
               </Button>
             </BookEditorActions>
-          </form>
 
-          {canManageEditablePost && showAdvancedOptions && (
-            <BookDangerZone
-              id="post-advanced-options"
-              title={t('forum.deleteZoneTitle')}
-              description={t('forum.deleteZoneDescription')}
-            >
-              {editablePostAuthorUid !== user?.uid && (
-                <label
-                  htmlFor="post-delete-reason"
-                  className="mt-4 block text-sm font-medium text-text-secondary"
-                >
-                  {t('forum.deleteReasonLabel')}
-                  <span className="ml-1 theme-text-error" aria-hidden="true">
-                    *
-                  </span>
-                  <textarea
-                    id="post-delete-reason"
-                    value={deleteReason}
-                    onChange={(event) => setDeleteReason(event.target.value)}
-                    maxLength={CONTENT_LIMITS.post.reviewNote}
-                    rows={3}
-                    className={`${bookCompactInputClass} mt-2 focus:border-danger`}
-                  />
-                </label>
-              )}
-              <Button
-                variant="danger"
-                className="mt-4"
-                type="button"
-                onClick={handleDelete}
-                disabled={isDeleting}
+            {canManageEditablePost && showAdvancedOptions && (
+              <BookDangerZone
+                id="post-advanced-options"
+                title={t('forum.deleteZoneTitle')}
+                description={t('forum.deleteZoneDescription')}
               >
-                <Trash2 size={16} />
-                {isDeleting ? t('forum.deletingPost') : t('forum.deletePost')}
-              </Button>
-            </BookDangerZone>
-          )}
+                {editablePostAuthorUid !== user?.uid && (
+                  <Field
+                    label={t('forum.deleteReasonLabel')}
+                    required
+                    className="mt-4"
+                    error={feedback.fieldError('reason')}
+                  >
+                    <Textarea
+                      name="reason"
+                      value={deleteReason}
+                      onChange={(event) => setDeleteReason(event.target.value)}
+                      maxLength={CONTENT_LIMITS.post.reviewNote}
+                      rows={3}
+                    />
+                  </Field>
+                )}
+                <Button
+                  variant="danger"
+                  className="mt-4"
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={isDeleting}
+                >
+                  <Trash2 size={16} />
+                  {isDeleting ? t('forum.deletingPost') : t('forum.deletePost')}
+                </Button>
+              </BookDangerZone>
+            )}
+          </form>
         </BookEditorShell>
       )}
     </FormModal>

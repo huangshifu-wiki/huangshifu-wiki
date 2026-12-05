@@ -90,7 +90,7 @@ export const MixedSearchResultCard = React.memo(
         <Link
           to={link}
           data-press-feedback="state"
-          className="group flex w-full gap-4 rounded px-3 py-3 transition-all duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]"
+          className="group flex w-full gap-4 rounded px-3 py-3 transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]"
         >
           <div className="mobile-list-thumb h-20 w-20 flex-shrink-0 overflow-hidden rounded bg-surface-alt">
             {imageContent}
@@ -128,7 +128,7 @@ export const MixedSearchResultCard = React.memo(
       <Link
         to={link}
         data-press-feedback="state"
-        className="group block min-w-0 overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-all duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]"
+        className="group block min-w-0 overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-shadow duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]"
       >
         <div className="relative aspect-[4/3] flex-shrink-0 overflow-hidden bg-surface-alt">
           {displayImageUrl ? (

@@ -18,7 +18,12 @@ export default function BackToTop() {
   }, [active])
 
   const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({
+      top: 0,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'instant'
+        : 'smooth',
+    })
   }
 
   if (!isVisible) return null
@@ -30,7 +35,7 @@ export default function BackToTop() {
       onClick={scrollToTop}
       aria-label="返回顶部"
       className="
-				fixed right-6 bottom-24 z-[140]
+				mx-auto my-3 md:fixed md:right-6 md:bottom-24 md:z-[140] md:m-0
 				w-12 h-12
 				bg-brand-gold text-white rounded-full
 				shadow-lg hover:bg-brand-gold-light

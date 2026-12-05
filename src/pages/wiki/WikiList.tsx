@@ -39,7 +39,7 @@ const WikiList = () => {
   const [retryNonce, setRetryNonce] = useState(0)
   const { user, isBanned } = useAuth()
   const { preferences, getScopedViewMode, setScopedViewMode } = useUserPreferences()
-  const viewMode = getScopedViewMode('wiki')
+  const viewMode = navigationMode === 'mobile' ? 'list' : getScopedViewMode('wiki')
   const isIncrementalMode = preferences.listLoadMode === 'incremental'
   const { categories, getCategoryLabel } = useWikiCategories()
 
@@ -142,9 +142,9 @@ const WikiList = () => {
   return (
     <ListPageLoadingBoundary variant="wiki" isInitialLoading={wikiState.isInitialLoading}>
       <div className="gufeng-wiki-page mobile-page-shell">
-        <div className="mobile-page-container">
+        <div className="mobile-page-container mobile-page-container--grouped">
           {navigationMode === 'mobile' && <MoreBackLink />}
-          <header className="mobile-page-header">
+          <header className="mobile-inset mobile-page-header">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <BookOpen aria-hidden="true" />
@@ -194,6 +194,7 @@ const WikiList = () => {
             <>
               <div
                 className={clsx(
+                  'mobile-group mobile-records',
                   viewMode === 'list'
                     ? 'flex flex-col gap-0.5'
                     : clsx(

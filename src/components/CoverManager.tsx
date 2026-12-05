@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { Loader2, Trash2, Star, Upload, X } from '@/src/components/icons'
-import { Button, Checkbox, LoadErrorState } from '@/src/components/ui'
+import { Loader2, Trash2, Star, Upload } from '@/src/components/icons'
+import { Button, Checkbox, Dialog, DialogContent, LoadErrorState } from '@/src/components/ui'
 import { clsx } from 'clsx'
 
 import {
@@ -12,7 +12,6 @@ import {
   invalidateMusicApiCaches,
 } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
-import { useFloatingPresence } from '../hooks/useFloatingPresence'
 import { useDialog } from './Dialog'
 import { useToast } from './Toast'
 import { uploadImageWithStrategy, type UploadImageResult } from '../services/imageService'
@@ -22,7 +21,6 @@ import {
   UPLOAD_MAX_FILE_SIZE_BYTES,
   formatUploadLimitWithSize,
 } from '../lib/uploadLimits'
-import { isBackdropClick } from '../utils/modal'
 
 type CoverItem = {
   id: string
@@ -67,7 +65,7 @@ interface CoverManagerProps {
   open?: boolean
   onClose?: () => void
   onCoverUpdated?: (cover: CoverUpdate) => void
-  onSyncToSongs?: () => void
+  onChanged?: () => void
 }
 
 export const CoverManager = ({
@@ -77,19 +75,19 @@ export const CoverManager = ({
   open,
   onClose,
   onCoverUpdated,
-  onSyncToSongs,
+  onChanged,
 }: CoverManagerProps) => {
   const config = RESOURCE_CONFIG[resourceType]
   const [covers, setCovers] = useState<CoverItem[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<unknown | null>(null)
+  const [uploadError, setUploadError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [settingDefault, setSettingDefault] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [batchDeleting, setBatchDeleting] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [selectedCoverIds, setSelectedCoverIds] = useState<Set<string>>(new Set())
-  const presence = useFloatingPresence(Boolean(open))
   const dialog = useDialog()
   const { show } = useToast()
   const fileInputRef = React.useRef<HTMLInputElement>(null)
@@ -137,6 +135,7 @@ export const CoverManager = ({
 
   React.useEffect(() => {
     if (!open) return
+    setUploadError('')
     const controller = new AbortController()
     void fetchCovers(controller.signal)
     return () => controller.abort()
@@ -145,13 +144,15 @@ export const CoverManager = ({
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
+    setUploadError('')
     if (!isAllowedCoverImage(file)) {
-      show('请选择 JPG、PNG、WEBP、GIF 或 BMP 图片', { variant: 'error' })
+      setUploadError('请选择 JPG、PNG、WEBP、GIF 或 BMP 图片')
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
     if (file.size > UPLOAD_MAX_FILE_SIZE_BYTES) {
-      show(`图片大小不能超过 ${formatUploadLimitWithSize()}`, { variant: 'error' })
+      setUploadError(`图片大小不能超过 ${formatUploadLimitWithSize()}`)
+      if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
 
@@ -165,10 +166,11 @@ export const CoverManager = ({
       await apiPost(`${config.apiPrefix}/${resourceId}/covers`, { assetId: result.assetId })
       show('封面上传成功')
       invalidateMusicApiCaches()
+      onChanged?.()
       void fetchCovers()
     } catch (error) {
       console.error('Upload cover failed:', error)
-      show(getErrorMessage(error, '上传封面失败'), { variant: 'error' })
+      setUploadError(getErrorMessage(error, '上传封面失败'))
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -189,6 +191,7 @@ export const CoverManager = ({
       }
       show('默认封面已更新')
       invalidateMusicApiCaches()
+      onChanged?.()
     } catch (error) {
       console.error('Set default cover failed:', error)
       show(getErrorMessage(error, '设置默认封面失败'), { variant: 'error' })
@@ -225,6 +228,7 @@ export const CoverManager = ({
       }
       show('封面已删除')
       invalidateMusicApiCaches()
+      onChanged?.()
     } catch (error) {
       console.error('Delete cover failed:', error)
       show(getErrorMessage(error, '删除封面失败'), { variant: 'error' })
@@ -277,6 +281,7 @@ export const CoverManager = ({
       }
       show('封面已批量删除')
       invalidateMusicApiCaches()
+      onChanged?.()
     } catch (error) {
       console.error('Batch delete covers failed:', error)
       show(getErrorMessage(error, '批量删除封面失败'), { variant: 'error' })
@@ -298,7 +303,7 @@ export const CoverManager = ({
       await apiPost(`${config.apiPrefix}/${resourceId}/sync-covers-to-songs`)
       show('封面已同步到专辑内歌曲')
       invalidateMusicApiCaches()
-      onSyncToSongs?.()
+      onChanged?.()
     } catch (error) {
       console.error('Sync covers to songs failed:', error)
       show(getErrorMessage(error, '同步封面失败'), { variant: 'error' })
@@ -307,36 +312,19 @@ export const CoverManager = ({
     }
   }
 
-  if (!presence.mounted) return null
-
   return (
-    <div
-      className="floating-overlay fixed inset-0 z-[120] bg-[var(--ui-overlay-bg)] p-4 flex items-center justify-center"
-      data-state={presence.state}
-      aria-hidden={!open}
-      onClick={(event) => {
-        if (isBackdropClick(event)) onClose?.()
+    <Dialog
+      open={Boolean(open)}
+      onOpenChange={(next) => {
+        if (!next) onClose?.()
       }}
     >
-      <div className="floating-panel w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-        <header className="px-5 py-4 border-b border-[var(--book-ink-line)] flex items-center justify-between">
-          <div>
-            <h3
-              className="text-base font-semibold text-text-primary tracking-[0.06em]"
-              style={{ fontFamily: 'var(--book-title-font)' }}
-            >
-              {config.title}
-            </h3>
-            <p className="text-xs text-text-muted mt-0.5">{config.subtitle}</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-alt transition-colors"
-          >
-            <X size={18} />
-          </button>
-        </header>
-
+      <DialogContent
+        title={config.title}
+        description={config.subtitle}
+        maxWidthClassName="max-w-2xl"
+        className="flex max-h-[90vh] flex-col overflow-hidden"
+      >
         <div className="px-5 py-4 space-y-4 overflow-y-auto flex-1">
           <div className="rounded border border-[var(--book-ink-line)] bg-surface-alt/60 p-4">
             <div className="flex items-center justify-between mb-4">
@@ -344,6 +332,7 @@ export const CoverManager = ({
               <div className="w-14 h-14 rounded overflow-hidden bg-surface-alt border border-[var(--book-ink-line)] shadow-[0_1px_4px_rgba(42,37,32,0.08)]">
                 <img
                   src={currentCover}
+                  loading="lazy"
                   alt="封面"
                   className="w-full h-full object-cover"
                   style={{ filter: 'brightness(0.96) saturate(0.92)' }}
@@ -354,11 +343,17 @@ export const CoverManager = ({
 
             <input
               ref={fileInputRef}
+              aria-label="封面图片文件"
               type="file"
               accept={COVER_IMAGE_ACCEPT}
               onChange={handleFileSelect}
               className="hidden"
             />
+            {uploadError && (
+              <p role="alert" className="theme-text-error">
+                {uploadError}
+              </p>
+            )}
             {resourceType === 'album' ? (
               <div className="flex gap-2">
                 <Button
@@ -449,6 +444,7 @@ export const CoverManager = ({
                     <div className="aspect-square">
                       <img
                         src={cover.thumbnailUrl || cover.url}
+                        loading="lazy"
                         alt="封面"
                         className="w-full h-full object-cover"
                         style={{ filter: 'brightness(0.96) saturate(0.92)' }}
@@ -462,7 +458,7 @@ export const CoverManager = ({
                     )}
                     <label
                       htmlFor={`cover-selection-${cover.id}`}
-                      className="absolute top-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded bg-black/55 text-white shadow-sm"
+                      className="cover-selection absolute top-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded bg-black/55 text-white shadow-sm"
                     >
                       <Checkbox
                         id={`cover-selection-${cover.id}`}
@@ -472,33 +468,37 @@ export const CoverManager = ({
                         aria-label="选择封面"
                       />
                     </label>
-                    <div className="absolute inset-0 bg-black/0 hover:bg-black/40 transition-colors flex items-center justify-center gap-2 opacity-0 hover:opacity-100">
+                    <div className="cover-record-actions">
                       {!cover.isDefault && (
-                        <button
+                        <Button
+                          variant="secondary"
                           onClick={() => handleSetDefault(cover.id)}
                           disabled={settingDefault === cover.id}
                           className="p-1.5 bg-[var(--book-panel-bg)] rounded text-text-secondary hover:text-brand-gold transition-colors disabled:opacity-50"
                           title="设为默认"
+                          aria-label="设为默认"
                         >
                           {settingDefault === cover.id ? (
                             <Loader2 size={14} className="animate-spin" />
                           ) : (
                             <Star size={14} />
                           )}
-                        </button>
+                        </Button>
                       )}
-                      <button
+                      <Button
+                        variant="secondary"
                         onClick={() => handleDelete(cover.id)}
                         disabled={deleting === cover.id || cover.isDefault}
                         className="p-1.5 bg-[var(--book-panel-bg)] rounded theme-text-error transition-colors disabled:opacity-50"
                         title="删除"
+                        aria-label="删除封面"
                       >
                         {deleting === cover.id ? (
                           <Loader2 size={14} className="animate-spin" />
                         ) : (
                           <Trash2 size={14} />
                         )}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -516,7 +516,7 @@ export const CoverManager = ({
             关闭
           </Button>
         </footer>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Routes, Route, useParams, useSearchParams, useLocation } from 'react-router-dom'
+import { loginPathFor } from '../hooks/useLoginRequired'
 import { useAuth } from '../context/AuthContext'
 import { useUserPreferences } from '../context/UserPreferencesContext'
 import { useRouteEntry } from '../lib/routeActivity'
@@ -122,7 +123,7 @@ const PostList = () => {
   const totalPages = totalPagesState?.scope === scope ? totalPagesState.total : undefined
   const { user, isBanned } = useAuth()
   const { preferences, getScopedViewMode, setScopedViewMode } = useUserPreferences()
-  const viewMode = getScopedViewMode('forum')
+  const viewMode = navigationMode === 'mobile' ? 'list' : getScopedViewMode('forum')
   const isIncrementalMode = preferences.listLoadMode === 'incremental'
   const pagination = useRoutedPagination({
     serverTotalPages: totalPages,
@@ -257,9 +258,9 @@ const PostList = () => {
   return (
     <ListPageLoadingBoundary variant="forum" isInitialLoading={forumState.isInitialLoading}>
       <div className="gufeng-forum-page mobile-page-shell">
-        <div className="mobile-page-container">
+        <div className="mobile-page-container mobile-page-container--grouped">
           {navigationMode === 'mobile' && <MoreBackLink />}
-          <header className="mobile-page-header">
+          <header className="mobile-inset mobile-page-header">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <MessageCircle aria-hidden="true" />
@@ -307,6 +308,7 @@ const PostList = () => {
             <>
               <div
                 className={clsx(
+                  'mobile-group mobile-records',
                   viewMode === 'list'
                     ? 'shared-ink-list'
                     : clsx(
@@ -1017,7 +1019,9 @@ const PostDetail = () => {
                 </form>
               ) : (
                 <p className="mb-8 border-y border-[var(--book-ink-line)] py-6 text-center text-sm italic text-text-muted">
-                  {t('forum.loginToComment')}
+                  <LinkButton variant="ghost" to={loginPathFor(location)}>
+                    {t('forum.loginToComment')}
+                  </LinkButton>
                 </p>
               )}
 

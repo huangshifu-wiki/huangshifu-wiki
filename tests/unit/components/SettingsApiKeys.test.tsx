@@ -173,7 +173,7 @@ describe('Settings API key management', () => {
 
     renderSettings()
     await screen.findByText('尚未创建 API 密钥。')
-    await user.type(screen.getByLabelText('密钥名称'), 'deploy script')
+    await user.type(screen.getByRole('textbox', { name: '密钥名称' }), 'deploy script')
     await user.click(screen.getByRole('button', { name: '创建密钥' }))
 
     await user.click(screen.getByRole('button', { name: '复制密钥' }))
@@ -189,7 +189,7 @@ describe('Settings API key management', () => {
     expect(screen.queryByRole('textbox', { name: '新 API 密钥' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建密钥' })).toBeEnabled()
 
-    await user.type(screen.getByLabelText('密钥名称'), 'deploy script')
+    await user.type(screen.getByRole('textbox', { name: '密钥名称' }), 'deploy script')
     mockApiPost.mockResolvedValueOnce(createResponse as never)
     await user.click(screen.getByRole('button', { name: '创建密钥' }))
     expect(await screen.findByRole('textbox', { name: '新 API 密钥' })).toHaveValue(generatedToken)
@@ -258,7 +258,7 @@ describe('Settings API key management', () => {
 
     renderSettings()
     expect(await screen.findByText('list unavailable')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('密钥名称'), 'deploy script')
+    await user.type(screen.getByRole('textbox', { name: '密钥名称' }), 'deploy script')
     await user.click(screen.getByRole('button', { name: '创建密钥' }))
     expect(await screen.findByRole('textbox', { name: '新 API 密钥' })).toHaveValue(generatedToken)
     expect(screen.getByRole('textbox', { name: '密钥名称' })).toHaveValue('')
@@ -279,7 +279,7 @@ describe('Settings API key management', () => {
 
     const view = renderSettings()
     await screen.findByText('尚未创建 API 密钥。')
-    await user.type(screen.getByLabelText('密钥名称'), 'old account key')
+    await user.type(screen.getByRole('textbox', { name: '密钥名称' }), 'old account key')
     await user.click(screen.getByRole('button', { name: '创建密钥' }))
     await waitFor(() => expect(mockApiPost).toHaveBeenCalledTimes(1))
 

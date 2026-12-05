@@ -118,10 +118,10 @@ const Announcements = () => {
 
   return (
     <div className="mobile-page-shell">
-      <div className="mobile-page-container max-w-[900px]">
+      <div className="mobile-page-container mobile-page-container--grouped max-w-[900px]">
         <MoreBackLink />
 
-        <header className="mobile-page-header mobile-page-titlebar">
+        <header className="mobile-inset mobile-page-header mobile-page-titlebar">
           <h1 className="mobile-page-title mobile-page-icon-title">
             <Megaphone aria-hidden="true" />
             公告
@@ -129,13 +129,13 @@ const Announcements = () => {
         </header>
 
         <div
-          className="bg-surface border border-border rounded overflow-hidden min-h-[360px]"
+          className="mobile-group bg-surface border border-border rounded overflow-hidden min-h-[360px]"
           aria-busy={
             (loading || incrementalList.isInitialLoading) && visibleAnnouncements.length > 0
           }
         >
           {visibleAnnouncements.length > 0 && (
-            <p className="border-b border-border px-4 py-3 text-sm text-text-muted sm:px-6">
+            <p className="mobile-inset border-b border-border px-4 py-3 text-sm text-text-muted sm:px-6">
               共 {isIncrementalMode ? incrementalList.total : data.total} 条
             </p>
           )}
@@ -159,9 +159,12 @@ const Announcements = () => {
               <p>暂无公告</p>
             </div>
           ) : (
-            <ul>
+            <ul className="mobile-records">
               {visibleAnnouncements.map((announcement: AnnouncementItem) => (
-                <li key={announcement.id} className="border-b border-border px-4 py-4 sm:px-6">
+                <li
+                  key={announcement.id}
+                  className="relative border-border px-4 py-4 sm:px-6 md:border-b"
+                >
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-text-primary break-words">
@@ -176,7 +179,8 @@ const Announcements = () => {
                         href={announcement.link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="shrink-0 text-xs font-bold text-brand-gold hover:underline"
+                        aria-label={`查看公告：${announcement.content}`}
+                        className="announcement-target shrink-0 text-xs font-bold text-brand-gold hover:underline"
                       >
                         立即查看
                       </a>

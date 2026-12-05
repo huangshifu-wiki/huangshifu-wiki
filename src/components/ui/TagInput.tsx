@@ -248,7 +248,7 @@ export const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
             onPointerCancel={handleWrapperPointerCancel}
             onClick={handleWrapperClick}
             className={cn(
-              'ui-tag-input relative flex min-h-9 w-full min-w-0 items-center gap-1 rounded border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-2 py-0.5 text-base sm:text-sm text-text-primary transition-colors focus-within:border-brand-gold focus-within:shadow-[var(--book-focus-ring)]',
+              'ui-tag-input relative flex min-h-9 w-full min-w-0 items-center gap-1 rounded border border-[var(--book-control-line)] bg-[var(--book-panel-bg)] px-2 py-0.5 text-base sm:text-sm text-text-primary transition-colors focus-within:border-brand-gold focus-within:shadow-[var(--book-focus-ring)]',
               listboxOpen && 'z-20',
               disabled && 'cursor-not-allowed opacity-50',
               className

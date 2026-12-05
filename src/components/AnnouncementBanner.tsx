@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { clsx } from 'clsx'
-import { Megaphone, X, ChevronRight } from '@/src/components/icons'
+import { ChevronDown, ChevronRight, Megaphone, X } from '@/src/components/icons'
 import { Button, IconButton } from '@/src/components/ui'
 import type { AnnouncementItem } from '../types/entities'
 import { useRouteActive } from '../lib/routeActivity'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 
 type AnnouncementBannerProps = ComponentProps<typeof motion.div> & {
   announcement: AnnouncementItem
@@ -23,12 +24,13 @@ export default function AnnouncementBanner({
   ...props
 }: AnnouncementBannerProps) {
   const active = useRouteActive()
+  const mobile = useNavigationMode() === 'mobile'
   const announcementRef = useRef<HTMLDivElement | null>(null)
 
   useLayoutEffect(() => {
     const root = document.documentElement
     const element = announcementRef.current
-    if (!active || !element || !visible) {
+    if (mobile || !active || !element || !visible) {
       root.style.removeProperty('--announcement-bar-offset')
       return
     }
@@ -51,7 +53,36 @@ export default function AnnouncementBanner({
       window.removeEventListener('resize', updateOffset)
       root.style.removeProperty('--announcement-bar-offset')
     }
-  }, [active, announcement.id, visible])
+  }, [active, announcement.id, visible, mobile])
+
+  if (mobile)
+    return visible ? (
+      <details key={announcement.id} className="group mobile-announcement mobile-inset">
+        <summary data-pressable data-press-feedback="state">
+          <Megaphone size={16} aria-hidden="true" />
+          <span className="min-w-0 flex-1">{announcement.content}</span>
+          <ChevronDown
+            size={16}
+            aria-hidden="true"
+            className="ml-auto shrink-0 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <p>{announcement.content}</p>
+        {announcement.link && (
+          <a href={announcement.link} target="_blank" rel="noopener noreferrer">
+            立即查看
+          </a>
+        )}
+        <div className="flex flex-wrap gap-2 py-2">
+          <Button variant="secondary" onClick={onClose}>
+            关闭公告
+          </Button>
+          <Button variant="ghost" onClick={onDismiss}>
+            不再显示此公告
+          </Button>
+        </div>
+      </details>
+    ) : null
 
   return (
     <AnimatePresence>

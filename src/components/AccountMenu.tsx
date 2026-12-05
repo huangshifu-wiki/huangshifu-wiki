@@ -27,17 +27,44 @@ interface AccountMenuProps {
   allowRegister?: boolean
 }
 
-export const AccountMenu = ({ onLogout, onOpenAuth, allowRegister = true }: AccountMenuProps) => {
+export function useAccountSummary() {
   const { user, profile, isAdmin, isBanned, loading } = useAuth()
-  const location = useLocation()
-  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
-  const accountMenuRef = useRef<HTMLDivElement | null>(null)
   const isAuthenticated = Boolean(user)
   const isAuthResolved = !loading
   const displayName = profile?.displayName || user?.displayName || '游客'
   const accountAvatarSrc = profile?.photoURL || user?.photoURL || DEFAULT_AVATAR
   const pendingReviewCount = usePendingReviewCount(isAdmin && !isBanned)
   const hasPendingReviews = pendingReviewCount > 0
+  return {
+    user,
+    profile,
+    isAdmin,
+    isBanned,
+    loading,
+    isAuthenticated,
+    isAuthResolved,
+    displayName,
+    accountAvatarSrc,
+    hasPendingReviews,
+  }
+}
+
+export const AccountMenu = ({ onLogout, onOpenAuth, allowRegister = true }: AccountMenuProps) => {
+  const {
+    user,
+    profile,
+    isAdmin,
+    isBanned,
+    loading,
+    isAuthenticated,
+    isAuthResolved,
+    displayName,
+    accountAvatarSrc,
+    hasPendingReviews,
+  } = useAccountSummary()
+  const location = useLocation()
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
+  const accountMenuRef = useRef<HTMLDivElement | null>(null)
 
   const closeAccountMenu = () => {
     setIsAccountMenuOpen(false)

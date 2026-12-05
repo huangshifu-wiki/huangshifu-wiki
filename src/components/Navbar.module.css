@@ -187,6 +187,38 @@
   margin-bottom: 1.1rem;
 }
 
+/* 汉堡菜单和搜索页共享同一层浅金底。 */
+input.siteSearchField {
+  min-height: 2.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding-inline: 2.875rem 0.75rem;
+  background: color-mix(in srgb, var(--home-gold) 8%, transparent);
+  color: var(--home-text-1);
+}
+
+input.siteSearchField::placeholder {
+  color: var(--home-text-3);
+}
+
+input.siteSearchField:focus {
+  border-color: var(--home-gold);
+  box-shadow: none;
+}
+
+.siteSearchSubmit {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  transform: translateY(-50%);
+  color: var(--home-text-2);
+}
+
+.siteSearchSubmit:hover {
+  background: transparent;
+  color: var(--color-theme-accent-strong);
+}
+
 .siteMobileLinks {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

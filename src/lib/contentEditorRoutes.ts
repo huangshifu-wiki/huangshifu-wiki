@@ -9,7 +9,21 @@ type EditorLocationState = {
   editorBackground?: Location
 }
 
+export const ADMIN_TASKS = {
+  songEdit: { path: '/admin/music/songs/:slug/edit', fallbackPath: '/admin/music' },
+  albumEdit: {
+    path: '/admin/music/albums/:slug/edit',
+    fallbackPath: '/admin/music?musicTab=albums',
+  },
+  albumTracks: {
+    path: '/admin/music/albums/:slug/tracks',
+    fallbackPath: '/admin/music?musicTab=albums',
+  },
+} as const
+export type AdminTask = keyof typeof ADMIN_TASKS
+
 const EDITOR_ROUTES: ContentEditorRoute[] = [
+  ...Object.values(ADMIN_TASKS),
   { path: '/wiki/new', fallbackPath: '/wiki' },
   { path: '/wiki/:slug/edit', fallbackPath: '/wiki' },
   { path: '/forum/new', fallbackPath: '/forum' },
@@ -18,6 +32,7 @@ const EDITOR_ROUTES: ContentEditorRoute[] = [
   { path: '/gallery/:galleryId/edit', fallbackPath: '/gallery' },
   { path: '/tickets/new', fallbackPath: '/tickets' },
   { path: '/tickets/:slug/edit', fallbackPath: '/tickets' },
+  { path: '/admin/events/:id/edit', fallbackPath: '/admin/events' },
   { path: '/admin/events/new', fallbackPath: '/admin/events' },
 ]
 
@@ -56,9 +71,10 @@ export const getContentBackgroundLocation = (location: Location): Location => {
     return state.editorBackground
   }
 
+  const [pathname, query] = editorRoute.fallbackPath.split('?')
   return {
-    pathname: editorRoute.fallbackPath,
-    search: '',
+    pathname,
+    search: query ? `?${query}` : '',
     hash: '',
     state: null,
     key: 'content-editor-fallback',

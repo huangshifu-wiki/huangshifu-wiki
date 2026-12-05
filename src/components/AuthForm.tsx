@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
+import { useEffect, useRef, useState } from 'react'
 import { login, loginWithWeChat, register, requestPasswordReset } from '../lib/auth'
 import { useTurnstileChallenge } from '../hooks/useTurnstileChallenge'
 import { PROFILE_DISPLAY_NAME_MAX_LENGTH } from '../lib/contentLimits'
@@ -14,7 +15,7 @@ import {
 import { CharacterCount } from './CharacterCount'
 import { TurnstileWidget } from './TurnstileWidget'
 import { useToast } from './Toast'
-import { Button, Input } from '@/src/components/ui'
+import { Button, Field, Input } from '@/src/components/ui'
 import type { AuthMode } from './Navbar/types'
 
 interface AuthFormProps {
@@ -39,6 +40,7 @@ export const AuthForm = ({
   const [wechatCode, setWechatCode] = useState('')
   const [wechatPhotoURL, setWechatPhotoURL] = useState('')
   const [authLoading, setAuthLoading] = useState(false)
+  const feedback = useFormFeedback()
   const { show } = useToast()
   const { t } = useI18n()
   const turnstile = useTurnstileChallenge()
@@ -46,17 +48,30 @@ export const AuthForm = ({
   const isForgotPasswordMode = authMode === 'forgot-password'
   const requiresTurnstile = turnstile.enabled && (isRegisterMode || isForgotPasswordMode)
 
+  const previousInitialModeRef = useRef(initialMode)
+
   useEffect(() => {
-    setAuthMode(initialMode === 'register' && !allowRegister ? 'login' : initialMode)
+    const initialModeChanged = previousInitialModeRef.current !== initialMode
+    previousInitialModeRef.current = initialMode
+    setAuthMode((current) => {
+      if (initialModeChanged) {
+        return initialMode === 'register' && !allowRegister ? 'login' : initialMode
+      }
+      if (current === 'register' && !allowRegister) return 'login'
+      return current
+    })
   }, [allowRegister, initialMode])
 
   // 切换模式后旧 token 已被消费，清空并重置挂件
   useEffect(() => {
+    feedback.clear()
     turnstile.reset()
-  }, [authMode, turnstile.reset])
+  }, [authMode, feedback.clear, turnstile.reset])
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (authLoading) return
+    feedback.clear()
 
     const validationError =
       authMode === 'wechat'
@@ -76,11 +91,11 @@ export const AuthForm = ({
               ? null
               : validateRequiredText(password, 'password', '密码'))
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(validationError, e.currentTarget)
       return
     }
     if (requiresTurnstile && turnstile.blocked) {
-      show('请先完成人机验证', { variant: 'error' })
+      feedback.setMessage('请先完成人机验证')
       return
     }
     const normalizedEmail = email.trim()
@@ -120,9 +135,7 @@ export const AuthForm = ({
     } catch (error) {
       console.error('Auth failed:', error)
       turnstile.reset()
-      show(error instanceof Error ? error.message : t('auth.loginFailed'), {
-        variant: 'error',
-      })
+      feedback.failure(error, t('auth.loginFailed'))
     } finally {
       setAuthLoading(false)
     }
@@ -142,14 +155,21 @@ export const AuthForm = ({
         </h1>
       </div>
 
-      <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+      <form
+        ref={feedback.formRef}
+        noValidate
+        onChange={feedback.change}
+        onSubmit={handleAuthSubmit}
+        className="space-y-3.5"
+      >
         {(isRegisterMode || authMode === 'wechat') && (
-          <div>
-            <label htmlFor="auth-display-name" className="sr-only">
-              {t('auth.labelDisplayName')}
-            </label>
+          <Field
+            controlId="auth-display-name"
+            label={t('auth.labelDisplayName')}
+            error={feedback.fieldError('displayName')}
+          >
             <Input
-              id="auth-display-name"
+              name="displayName"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -170,67 +190,74 @@ export const AuthForm = ({
                 />
               </div>
             )}
-          </div>
+          </Field>
         )}
         {authMode === 'wechat' ? (
           <>
-            <div>
-              <label htmlFor="auth-wechat-code" className="block text-sm text-text-secondary">
-                {t('auth.labelWechatCode')} <span className="theme-text-error">*</span>
-              </label>
+            <Field
+              controlId="auth-wechat-code"
+              label={t('auth.labelWechatCode')}
+              error={feedback.fieldError('wechatCode')}
+              required
+            >
               <Input
-                id="auth-wechat-code"
+                name="wechatCode"
                 type="text"
-                required
+
                 value={wechatCode}
                 onChange={(e) => setWechatCode(e.target.value)}
                 placeholder={t('auth.placeholderWechatCode')}
                 autoFocus={autoFocus}
                 className="theme-input"
               />
-            </div>
-            <div>
-              <label htmlFor="auth-wechat-photo" className="sr-only">
-                {t('auth.labelPhotoURL')}
-              </label>
+            </Field>
+            <Field
+              controlId="auth-wechat-photo"
+              label={t('auth.labelPhotoURL')}
+              error={feedback.fieldError('wechatPhotoURL')}
+            >
               <Input
-                id="auth-wechat-photo"
+                name="wechatPhotoURL"
                 type="url"
                 value={wechatPhotoURL}
                 onChange={(e) => setWechatPhotoURL(e.target.value)}
                 placeholder={t('auth.placeholderPhotoURL')}
                 className="theme-input"
               />
-            </div>
+            </Field>
             <p className="text-xs leading-relaxed text-text-muted">{t('auth.mockCodeHint')}</p>
           </>
         ) : (
           <>
-            <div>
-              <label htmlFor="auth-email" className="block text-sm text-text-secondary">
-                {t('auth.labelEmail')} <span className="theme-text-error">*</span>
-              </label>
+            <Field
+              controlId="auth-email"
+              label={t('auth.labelEmail')}
+              error={feedback.fieldError('email')}
+              required
+            >
               <Input
-                id="auth-email"
+                name="email"
                 type="email"
-                required
-                autoComplete="email"
+
+                autoComplete={authMode === 'login' ? 'username' : 'email'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={t('auth.placeholderEmail')}
                 autoFocus={autoFocus}
                 className="theme-input"
               />
-            </div>
+            </Field>
             {!isForgotPasswordMode && (
-              <div>
-                <label htmlFor="auth-password" className="block text-sm text-text-secondary">
-                  {t('auth.labelPassword')} <span className="theme-text-error">*</span>
-                </label>
+              <Field
+                controlId="auth-password"
+                label={t('auth.labelPassword')}
+                error={feedback.fieldError('password')}
+                required
+              >
                 <Input
-                  id="auth-password"
+                  name="password"
                   type="password"
-                  required
+
                   minLength={isRegisterMode ? PASSWORD_MIN_LENGTH : undefined}
                   maxLength={isRegisterMode ? PASSWORD_MAX_LENGTH : undefined}
                   autoComplete={isRegisterMode ? 'new-password' : 'current-password'}
@@ -248,7 +275,7 @@ export const AuthForm = ({
                     <CharacterCount current={password.length} max={PASSWORD_MAX_LENGTH} />
                   </div>
                 )}
-              </div>
+              </Field>
             )}
           </>
         )}
@@ -279,6 +306,11 @@ export const AuthForm = ({
                   ? t('auth.sendResetEmail')
                   : t('auth.wechatLogin')}
         </Button>
+        {feedback.message && (
+          <p role="alert" className="theme-text-error">
+            {feedback.message}
+          </p>
+        )}
       </form>
 
       {isForgotPasswordMode ? (

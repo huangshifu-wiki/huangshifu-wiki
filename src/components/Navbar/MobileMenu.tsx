@@ -7,7 +7,7 @@ import { DEFAULT_AVATAR, handleAvatarError } from '../../lib/defaultAvatar'
 import { ThemeToggle } from '../ThemeToggle'
 import { TopNavLinks } from './NavLinks'
 import type { AuthMode } from './types'
-import { Button, Input } from '@/src/components/ui'
+import { Button, IconButton, Input } from '@/src/components/ui'
 import styles from '../Navbar.module.css'
 
 interface MobileMenuProps {
@@ -58,14 +58,15 @@ export const MobileMenu = ({
         <div className={styles.siteMobileMenuBody}>
           <form role="search" onSubmit={submitSearch} className={styles.siteMobileSearch}>
             <div className="relative">
-              <Button
+              <IconButton
                 type="submit"
                 variant="ghost"
-                className="mobile-touch-target absolute left-1 top-1/2 -translate-y-1/2 p-1.5 text-[var(--home-text-2)] hover:bg-transparent hover:text-[var(--home-gold)]"
+                size="lg"
+                className={styles.siteSearchSubmit}
                 aria-label="搜索"
               >
-                <SearchIcon size={16} />
-              </Button>
+                <SearchIcon size={17} />
+              </IconButton>
               <Input
                 ref={searchInputRef}
                 type="text"
@@ -74,7 +75,7 @@ export const MobileMenu = ({
                 placeholder="搜索"
                 aria-label="搜索百科、帖子、图集、音乐或专辑"
                 autoComplete="off"
-                className="w-full rounded-lg border border-transparent bg-[color-mix(in_srgb,var(--home-gold)_8%,transparent)] pl-10 pr-3 text-[var(--home-text-1)] placeholder:text-[var(--home-text-3)] focus:border-[var(--home-gold)] focus:shadow-none"
+                className={styles.siteSearchField}
               />
             </div>
           </form>

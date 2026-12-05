@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest'
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: (query: string) => ({
-    matches: false,
+    matches: query === '(min-width: 48rem)' && window.innerWidth >= 768,
     media: query,
     onchange: null,
     addListener: () => {},

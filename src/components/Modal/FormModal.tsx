@@ -7,11 +7,15 @@ interface FormModalProps {
   title: string
   subtitle?: string
   children: React.ReactNode
+  noValidate?: boolean
+  formRef?: React.Ref<HTMLFormElement>
+  onDraftChange?: (event: React.FormEvent<HTMLFormElement>) => void
   onSubmit?: (e: React.FormEvent) => void
   submitText?: string
   cancelText?: string
   loading?: boolean
   submitDisabled?: boolean
+  presentation?: 'short' | 'task'
   maxWidth?: string
 }
 
@@ -21,11 +25,15 @@ export const FormModal = ({
   title,
   subtitle,
   children,
+  noValidate,
+  formRef,
+  onDraftChange,
   onSubmit,
   submitText = '提交',
   cancelText = '取消',
   loading = false,
   submitDisabled = false,
+  presentation = 'short',
   maxWidth = 'max-w-md',
 }: FormModalProps) => {
   const content = (
@@ -53,6 +61,7 @@ export const FormModal = ({
     >
       <DialogContent
         title={title}
+        presentation={presentation}
         description={subtitle}
         maxWidthClassName={maxWidth}
         className="flex max-h-[90vh] flex-col overflow-hidden"
@@ -63,13 +72,21 @@ export const FormModal = ({
           if (loading) event.preventDefault()
         }}
       >
-        {onSubmit ? (
-          <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {content}
-          </form>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{content}</div>
-        )}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {onSubmit ? (
+            <form
+              noValidate={noValidate}
+              ref={formRef}
+              onChange={onDraftChange}
+              onSubmit={onSubmit}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              {content}
+            </form>
+          ) : (
+            content
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )

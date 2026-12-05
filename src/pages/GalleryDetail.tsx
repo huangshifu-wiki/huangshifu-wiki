@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router-dom'
+import { loginPathFor, useLoginRequired } from '../hooks/useLoginRequired'
 import {
   Edit3,
   Heart,
@@ -108,6 +109,7 @@ const GalleryDetail = () => {
   const { user, profile, isBanned } = useAuth()
   const dialog = useDialog()
   const { show } = useToast()
+  const loginRequired = useLoginRequired()
   const { t } = useI18n()
 
   const [gallery, setGallery] = useState<GalleryItem | null>(null)
@@ -457,7 +459,7 @@ const GalleryDetail = () => {
       return
     }
     if (!user) {
-      show(t('common.loginRequired'), { variant: 'error' })
+      loginRequired(t('common.loginRequired'))
       return
     }
 
@@ -524,7 +526,7 @@ const GalleryDetail = () => {
       return
     }
     if (!user) {
-      show(t('common.loginRequired'), { variant: 'error' })
+      loginRequired(t('common.loginRequired'))
       return
     }
 
@@ -593,7 +595,7 @@ const GalleryDetail = () => {
       return
     }
     if (!user) {
-      show(t('common.loginRequired'), { variant: 'error' })
+      loginRequired(t('common.loginRequired'))
       return
     }
 
@@ -1121,7 +1123,9 @@ const GalleryDetail = () => {
 
             {!user && (
               <p className="mb-8 border-y border-[var(--book-ink-line)] py-6 text-center text-sm italic text-text-muted">
-                {t('gallery.loginToComment')}
+                <LinkButton variant="ghost" to={loginPathFor(location)}>
+                  {t('gallery.loginToComment')}
+                </LinkButton>
               </p>
             )}
 

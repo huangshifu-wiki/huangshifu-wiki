@@ -1,15 +1,17 @@
+import { useMobileLayer } from '@/src/hooks/useMobileLayer'
 import React, {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
 
 import { ConfirmModal } from './Modal'
-import { Input, Textarea } from '@/src/components/ui'
+import { Field, Input, Textarea } from '@/src/components/ui'
 
 type DialogVariant = 'danger' | 'warning' | 'info'
 
@@ -22,6 +24,7 @@ type ConfirmOptions = {
 }
 
 type PromptOptions = ConfirmOptions & {
+  validate?: (value: string) => string | undefined
   defaultValue?: string
   placeholder?: string
   inputType?: 'text' | 'password'
@@ -41,6 +44,7 @@ type ConfirmState = ConfirmOptions & {
 
 type PromptState = PromptOptions & {
   open: boolean
+  error?: string
   value: string
   loading: boolean
 }
@@ -65,23 +69,56 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
     setPromptState(null)
   }, [])
 
+  const [requestNumber, nextRequest] = useState(0)
+  const sheet = useMobileLayer('sheet', `confirmation-${requestNumber}`)
+  const sheetRef = useRef(sheet)
+  sheetRef.current = sheet
+  const pendingResult = useRef<(() => void) | null>(null)
+  const previousOpen = useRef(false)
+  useLayoutEffect(() => {
+    if (!sheet.open && previousOpen.current) {
+      const finish = pendingResult.current
+      pendingResult.current = null
+      if (finish || !promptState?.loading) nextRequest((n) => n + 1)
+      if (finish) finish()
+      else if (promptState?.loading) sheet.setOpen(true)
+      else {
+        closeConfirm(false)
+        closePrompt(null)
+      }
+    }
+    previousOpen.current = sheet.open
+  }, [sheet.open, closeConfirm, closePrompt, promptState?.loading])
+  const finish = (action: () => void) => {
+    if (!sheetRef.current.open) {
+      action()
+      return
+    }
+    if (pendingResult.current) return
+    pendingResult.current = action
+    sheetRef.current.setOpen(false)
+  }
   const confirm = useCallback((options: ConfirmOptions) => {
+    pendingResult.current = null
     confirmResolveRef.current?.(false)
     promptResolveRef.current?.(null)
     promptResolveRef.current = null
     setPromptState(null)
     setConfirmState({ ...options, open: true })
+    sheetRef.current.setOpen(true)
     return new Promise<boolean>((resolve) => {
       confirmResolveRef.current = resolve
     })
   }, [])
 
   const prompt = useCallback((options: PromptOptions) => {
+    pendingResult.current = null
     promptResolveRef.current?.(null)
     confirmResolveRef.current?.(false)
     confirmResolveRef.current = null
     setConfirmState(null)
     setPromptState({ ...options, open: true, value: options.defaultValue ?? '', loading: false })
+    sheetRef.current.setOpen(true)
     return new Promise<string | null>((resolve) => {
       promptResolveRef.current = resolve
     })
@@ -102,7 +139,9 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
   const handlePromptValueChange = (
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
-    setPromptState((prev) => (prev ? { ...prev, value: event.target.value } : prev))
+    setPromptState((prev) =>
+      prev ? { ...prev, value: event.target.value, error: undefined } : prev
+    )
   }
 
   const promptField = promptState?.multiline ? (
@@ -111,7 +150,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
       onChange={handlePromptValueChange}
       placeholder={promptState.placeholder}
       maxLength={promptState.maxLength}
-      className="mt-4 min-h-24"
+      disabled={promptState.loading}
+      className="min-h-24"
     />
   ) : promptState ? (
     <Input
@@ -120,8 +160,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
       onChange={handlePromptValueChange}
       placeholder={promptState.placeholder}
       maxLength={promptState.maxLength}
+      disabled={promptState.loading}
       autoComplete={promptState.inputType === 'password' ? 'current-password' : undefined}
-      className="mt-4"
     />
   ) : null
 
@@ -130,8 +170,8 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
       {children}
       <ConfirmModal
         open={Boolean(confirmState?.open)}
-        onClose={() => closeConfirm(false)}
-        onConfirm={() => closeConfirm(true)}
+        onClose={() => finish(() => closeConfirm(false))}
+        onConfirm={() => finish(() => closeConfirm(true))}
         title={confirmState?.title ?? ''}
         message={confirmState?.message ?? ''}
         confirmText={confirmState?.confirmText}
@@ -141,14 +181,19 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
       {promptState && (
         <ConfirmModal
           open={promptState.open}
-          onClose={() => closePrompt(null)}
+          onClose={() => finish(() => closePrompt(null))}
           onConfirm={async () => {
+            const error = promptState.validate?.(promptState.value)
+            if (error) {
+              setPromptState((prev) => (prev ? { ...prev, error } : prev))
+              return
+            }
             if (promptState.onConfirm) {
               setPromptLoading(true)
               try {
                 const shouldClose = await promptState.onConfirm(promptState.value)
                 if (shouldClose) {
-                  closePrompt(promptState.value)
+                  finish(() => closePrompt(promptState.value))
                 } else {
                   setPromptLoading(false)
                 }
@@ -156,7 +201,7 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
                 setPromptLoading(false)
               }
             } else {
-              closePrompt(promptState.value)
+              finish(() => closePrompt(promptState.value))
             }
           }}
           title={promptState.title}
@@ -167,7 +212,9 @@ export const DialogProvider = ({ children }: { children: React.ReactNode }) => {
           loading={promptState.loading}
           initialFocus="firstField"
         >
-          {promptField}
+          <Field label={promptState.placeholder || promptState.message} error={promptState.error}>
+            {promptField}
+          </Field>
         </ConfirmModal>
       )}
     </DialogContext.Provider>

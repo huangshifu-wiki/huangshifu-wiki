@@ -98,6 +98,7 @@ export const MatchSuggestionModal = ({
       }}
     >
       <DialogContent
+        presentation="task"
         title="搜索匹配歌曲"
         description={`在${getMusicPlatformLabel(targetPlatform)}搜索：${title} - ${artist}`}
         className="flex max-h-[90vh] flex-col overflow-hidden"

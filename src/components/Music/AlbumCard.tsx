@@ -1,3 +1,5 @@
+import { BrowseSummary } from '@/src/components/ui'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Disc3, List, ChevronRight } from '@/src/components/icons'
@@ -8,7 +10,7 @@ import type { AlbumItem } from '../../types/entities'
 
 interface AlbumCardProps {
   album: AlbumItem
-  viewMode?: 'grid' | 'list'
+  viewMode?: 'grid' | 'list' | 'large' | 'medium' | 'small'
 }
 
 const COVER_FILTER = 'brightness(0.96) saturate(0.92)'
@@ -19,12 +21,35 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
   const trackCount = album.trackCount ?? album.tracks?.length ?? 0
   const coverSrc = album.coverThumbnail || album.cover
 
+  if (useNavigationMode() === 'mobile')
+    return (
+      <Link
+        to={`/album/${albumSlug}`}
+        className={viewMode === 'list' ? 'mobile-row' : 'mobile-browse-card'}
+        data-press-feedback="state"
+      >
+        <BrowseSummary
+          density={viewMode === 'list' ? 'small' : 'large'}
+          media={
+            <SmartImage
+              src={coverSrc}
+              alt=""
+              className="h-full w-full object-cover"
+              loading="lazy"
+              fallback={<CoverPlaceholder icon={<Disc3 size={18} />} label="无封面" />}
+            />
+          }
+          title={album.title}
+          meta={`${album.artist} · ${trackCount} 首`}
+        />
+      </Link>
+    )
   if (viewMode === 'list') {
     return (
       <Link
         to={`/album/${albumSlug}`}
         data-press-feedback="state"
-        className="group flex cursor-pointer items-center gap-4 rounded px-2 py-3 transition-all duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]"
+        className="group flex cursor-pointer items-center gap-4 rounded px-2 py-3 transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]"
       >
         <div className="relative h-[100px] w-[100px] flex-shrink-0 overflow-hidden rounded shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
           <SmartImage
@@ -70,8 +95,8 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
   }
 
   return (
-    <div className="group">
-      <Link to={`/album/${albumSlug}`} data-press-feedback="state" className="block">
+    <div className="group flex h-full flex-col">
+      <Link to={`/album/${albumSlug}`} data-press-feedback="state" className="block flex-1">
         <div className="relative aspect-square overflow-hidden rounded-lg bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
           <SmartImage
             src={coverSrc}
@@ -94,7 +119,7 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
           <p className="mt-0.5 truncate text-[0.72rem] text-text-muted/60">{album.releaseDate}</p>
         )}
       </Link>
-      <div className="mt-2">
+      <div className="mt-auto pt-2">
         <Link
           to={`/album/${albumSlug}`}
           data-press-feedback="inline"

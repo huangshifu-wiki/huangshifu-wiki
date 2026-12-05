@@ -92,28 +92,34 @@ it.each(cases)(
 
     writeStoredPreferences({ listLoadMode })
     renderTagFilterPage(<Page />, entry)
-    await waitFor(() => expect(screen.getByTestId('preferences')).toHaveTextContent(listLoadMode))
+    await screen.findByText(listLoadMode, { selector: 'output' }, { timeout: 5000 })
     await screen.findByText(empty)
     const heading = screen.getByRole('heading', { level: 1 })
     const { user, trigger, panel } = await openMobileFilters()
 
     await user.click(panel.getByRole('button', { name: '清空标签' }))
     const sendCleared = await cleared.promise
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+    await user.click(panel.getByRole('button', { name: '完成' }))
     expect(screen.getByRole('heading', { level: 1 })).toBe(heading)
     expect(screen.getByRole('button', { name: '筛选' })).toBe(trigger)
-    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(trigger).toHaveFocus()
     expect(screen.getByRole('status', { name: refresh })).toBeInTheDocument()
     expect(screen.queryByRole('status', { name: '加载中' })).not.toBeInTheDocument()
     expect(screen.queryByText(empty)).not.toBeInTheDocument()
     sendCleared()
     await screen.findByText(`${item}D`)
 
-    const tag = await panel.findByRole('button', { name: '古风' })
+    await user.click(trigger)
+    const nextPanel = within(screen.getByRole('dialog', { name: '筛选' }))
+    const tag = await nextPanel.findByRole('button', { name: '古风' })
     await user.click(tag)
     const sendFiltered = await filtered.promise
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
     expect(tag).toHaveFocus()
     expect(tag).toHaveAttribute('aria-pressed', 'true')
+    await user.click(nextPanel.getByRole('button', { name: '完成' }))
+    expect(trigger).toHaveFocus()
     expect(screen.getByText(`${item}D`)).toBeInTheDocument()
     sendFiltered()
     await waitFor(() => {
@@ -146,14 +152,15 @@ it('增量专辑筛选失败后在原列表内重试，不显示中间空态', a
 
   writeStoredPreferences({ listLoadMode: 'incremental' })
   renderTagFilterPage(<Music />, entry)
-  await waitFor(() => expect(screen.getByTestId('preferences')).toHaveTextContent('incremental'))
+  await screen.findByText('incremental', { selector: 'output' }, { timeout: 5000 })
   await screen.findByText(empty)
   const { user, trigger, panel } = await openMobileFilters()
 
   await user.click(panel.getByRole('button', { name: '清空标签' }))
+  await user.click(panel.getByRole('button', { name: '完成' }))
   const error = await screen.findByRole('alert')
   expect(error).toHaveTextContent('加载失败')
-  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(trigger).toHaveFocus()
   expect(screen.queryByText(empty)).not.toBeInTheDocument()
 
   await user.click(within(error).getByRole('button', { name: '重新加载' }))

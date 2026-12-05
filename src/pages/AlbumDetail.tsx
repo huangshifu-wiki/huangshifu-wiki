@@ -1,4 +1,6 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useLoginRequired } from '../hooks/useLoginRequired'
+import { useEditorOrigin } from '@/src/hooks/useEditorOrigin'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Disc3, Edit3, Play, List, ChevronDown, ChevronUp } from '@/src/components/icons'
 import { clsx } from 'clsx'
@@ -27,11 +29,6 @@ import type { SeoMetadata } from '../lib/seo'
 import { Button, LoadErrorState } from '@/src/components/ui'
 import type { MusicExternalSource, SongItem as MusicSong } from '../types/entities'
 import type { MusicCover } from '../types/api'
-
-import { routeLoaders } from '../lib/routePrefetch'
-
-const AlbumFormModal = routeLoaders.AlbumForm.Component
-const AlbumTrackEditor = routeLoaders.AlbumTrackEditor.Component
 
 type SongItem = MusicSong & {
   trackOrder?: number
@@ -87,8 +84,7 @@ const AlbumDetail = () => {
   const [loadError, setLoadError] = useState<unknown | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
   const [album, setAlbum] = useState<AlbumResponse['album'] | null>(null)
-  const [editing, setEditing] = useState(false)
-  const [managingTracks, setManagingTracks] = useState(false)
+  const openEditor = useEditorOrigin(() => setRetryNonce((n) => n + 1))
   const previousAlbumIdRef = useRef<string | undefined>(undefined)
   const [favoriting, setFavoriting] = useState<string | null>(null)
   const [descExpanded, setDescExpanded] = useState(false)
@@ -96,18 +92,15 @@ const AlbumDetail = () => {
   const [coverLightboxOpen, setCoverLightboxOpen] = useState(false)
   const descRef = useRef<HTMLDivElement>(null)
   const { user, isAdmin } = useAuth()
-  const editableAlbum = useMemo(
-    () => (editing && album ? { ...album, description: album.description ?? undefined } : null),
-    [album, editing]
-  )
 
   useEffect(() => {
     if (descRef.current && !descExpanded) {
       setDescNeedExpand(descRef.current.scrollHeight > descRef.current.clientHeight + 1)
     }
   }, [album?.description, descExpanded])
-  const { currentSong, playAlbumTracks } = useMusic()
+  const { currentSong, isPlaying, setIsPlaying, playAlbumTracks } = useMusic()
   const { show } = useToast()
+  const loginRequired = useLoginRequired()
 
   const sortedTracks = useMemo(
     () => [...(album?.tracks || [])].sort(compareTracks),
@@ -187,7 +180,7 @@ const AlbumDetail = () => {
 
   const toggleFavorite = async (song: SongItem) => {
     if (!user || !song.docId || favoriting === song.docId) {
-      if (!user) show('请先登录后收藏', { variant: 'error' })
+      if (!user) loginRequired('请先登录后收藏')
       return
     }
 
@@ -360,7 +353,7 @@ const AlbumDetail = () => {
               {isAdmin && (
                 <Button
                   type="button"
-                  onClick={() => setEditing(true)}
+                  onClick={() => openEditor(`/admin/music/albums/${album.slug || albumId}/edit`)}
                   data-prefetch-module="AlbumForm"
                   variant="secondary"
                   size="md"
@@ -372,7 +365,7 @@ const AlbumDetail = () => {
               {isAdmin && (
                 <Button
                   type="button"
-                  onClick={() => setManagingTracks(true)}
+                  onClick={() => openEditor(`/admin/music/albums/${album.slug || albumId}/tracks`)}
                   data-prefetch-module="AlbumTrackEditor"
                   variant="secondary"
                   size="md"
@@ -445,7 +438,12 @@ const AlbumDetail = () => {
                   showAlbum={false}
                   isCurrentSong={currentSong?.docId === track.docId}
                   isFavoriting={favoriting === track.docId}
-                  onPlay={() => handlePlay(index)}
+                  playing={currentSong?.docId === track.docId && isPlaying}
+                  onPlay={() =>
+                    currentSong?.docId === track.docId
+                      ? setIsPlaying(!isPlaying)
+                      : handlePlay(index)
+                  }
                   onToggleFavorite={toggleFavorite}
                 />
               </React.Fragment>
@@ -466,27 +464,6 @@ const AlbumDetail = () => {
         initialIndex={coverGallery.initialIndex}
         onClose={() => setCoverLightboxOpen(false)}
       />
-      {isAdmin && editing && (
-        <Suspense fallback={<div role="status">编辑器加载中...</div>}>
-          <AlbumFormModal
-            open
-            mode="edit"
-            album={editableAlbum}
-            onClose={() => setEditing(false)}
-            onSuccess={() => setRetryNonce((value) => value + 1)}
-          />
-        </Suspense>
-      )}
-      {isAdmin && managingTracks && (
-        <Suspense fallback={<div role="status">曲目管理加载中...</div>}>
-          <AlbumTrackEditor
-            open
-            album={{ docId: album.docId, slug: album.slug, title: album.title }}
-            onClose={() => setManagingTracks(false)}
-            onChanged={() => setRetryNonce((value) => value + 1)}
-          />
-        </Suspense>
-      )}
     </div>
   )
 }

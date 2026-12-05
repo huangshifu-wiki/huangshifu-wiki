@@ -1,5 +1,5 @@
 import * as SlotPrimitive from '@radix-ui/react-slot'
-import { Loader2 } from '@/src/components/icons'
+import { ChevronRight, Loader2 } from '@/src/components/icons'
 import React from 'react'
 import { Link, type LinkProps } from 'react-router-dom'
 import { cn } from './utils'
@@ -63,6 +63,7 @@ export const buttonVariants = ({
 } = {}) =>
   cn(
     'ui-button inline-flex select-none items-center justify-center border transition-all',
+    variant === 'primary' && 'ui-primary-action',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary',
     'disabled:pointer-events-none disabled:opacity-50',
     appearance === 'action'
@@ -180,6 +181,29 @@ export const LinkButton = React.forwardRef<HTMLAnchorElement, LinkButtonProps>(
   )
 )
 LinkButton.displayName = 'LinkButton'
+
+/** 整行导航，图标和箭头不占用独立的点击目标。 */
+export const DirectoryLink = React.forwardRef<
+  HTMLAnchorElement,
+  LinkProps & { icon: React.ReactNode }
+>(({ icon, className, children, ...props }, ref) => (
+  <Link
+    ref={ref}
+    data-press-feedback="state"
+    className={cn(
+      'mobile-row directory-link flex items-center gap-4 px-4 py-4 text-sm font-medium text-text-primary transition-colors hover:bg-surface-alt focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-gold sm:px-6',
+      className
+    )}
+    {...props}
+  >
+    <span className="shrink-0 text-brand-gold" aria-hidden="true">
+      {icon}
+    </span>
+    <span className="min-w-0 flex-1">{children}</span>
+    <ChevronRight size={16} className="shrink-0 text-text-muted" aria-hidden="true" />
+  </Link>
+))
+DirectoryLink.displayName = 'DirectoryLink'
 
 export interface IconButtonProps extends Omit<
   ButtonProps,

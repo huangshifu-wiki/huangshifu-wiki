@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useLocation, useNavigate, Navigate } from 'react-router-dom'
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
+import { useEditorOrigin, markEditorOrigin } from '@/src/hooks/useEditorOrigin'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft } from '@/src/components/icons'
 import { useAuth } from '../../context/AuthContext'
 import { clsx } from 'clsx'
@@ -19,6 +21,7 @@ import {
   LinkButton,
   Button,
   Input,
+  Field,
   LoadErrorState,
   Select,
   Skeleton,
@@ -28,7 +31,7 @@ import {
 } from '@/src/components/ui'
 import { SmartBackLink } from '../../components/SmartBackLink'
 import { useTagSuggestions } from '../../hooks/useTagSuggestions'
-import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
+import { backFromEditor, useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { hasFormChanges } from '../../utils/formDirty'
 
 interface BranchFormSnapshot {
@@ -59,7 +62,21 @@ const WikiBranchWorkspace = () => {
   const [savingRevision, setSavingRevision] = useState(false)
   const [creatingPr, setCreatingPr] = useState(false)
   const [resolvingConflict, setResolvingConflict] = useState(false)
-  const [editorOpen, setEditorOpen] = useState(false)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const base = `/wiki/${slug}/branches`
+  const editorOpen = location.pathname === `${base}/edit`
+  const openFromHere = useEditorOrigin(() => void fetchWorkspace())
+  const enter = () => openFromHere(`${base}/edit`)
+  const changed = () => {
+    if (location.state?.editorBackground?.pathname === base)
+      markEditorOrigin(location.state.editorBackground.key)
+  }
+  const feedback = useFormFeedback()
+  const leave = () =>
+    location.state?.editorBackground?.pathname === base
+      ? backFromEditor(navigate)
+      : navigate(base, { replace: true })
   const { show } = useToast()
   const dialog = useDialog()
 
@@ -82,7 +99,7 @@ const WikiBranchWorkspace = () => {
       ),
     [baseline, title, category, eventDate, tags, content, prTitle, prDescription]
   )
-  const guard = useUnsavedChangesGuard(editorOpen && isDirty)
+  useUnsavedChangesGuard(editorOpen && isDirty)
 
   const fieldsFromRevision = (
     revision: WikiRevisionItem | null,
@@ -121,19 +138,26 @@ const WikiBranchWorkspace = () => {
     setPrTitle(pr.prTitle)
     setPrDescription(pr.prDescription)
     setBaseline({ ...fields, ...pr })
+    feedback.clear()
   }
 
+  // 概要和编辑任务共享近期数据；手动刷新与写入会失效这些缓存。
   const fetchWorkspace = async (): Promise<WikiBranchItem | null> => {
     if (!slug || !user) return null
     setBranchDetailReady(false)
     setLoading(true)
     setLoadError(null)
     try {
-      const pageData = await apiGet<{ page: WikiItem }>(`/api/wiki/${slug}`)
+      const cache = { swr: false }
+      const pageData = await apiGet<{ page: WikiItem }>(`/api/wiki/${slug}`, undefined, cache)
       const currentPage = pageData.page
       setPage(currentPage)
 
-      const branchList = await apiGet<{ branches: WikiBranchItem[] }>(`/api/wiki/${slug}/branches`)
+      const branchList = await apiGet<{ branches: WikiBranchItem[] }>(
+        `/api/wiki/${slug}/branches`,
+        undefined,
+        cache
+      )
       const mine = (branchList.branches || []).find((item) => item.editorUid === user.uid) || null
       setBranch(mine)
 
@@ -151,12 +175,17 @@ const WikiBranchWorkspace = () => {
         apiGet<{
           branch: WikiBranchItem
           latestRevision: WikiRevisionItem | null
-        }>(`/api/wiki/branches/${mine.id}`),
-        apiGet<{ revisions: WikiRevisionItem[] }>(`/api/wiki/branches/${mine.id}/revisions`),
-        apiGet<{ pullRequests: WikiPullRequestItem[] }>('/api/wiki/pull-requests/list', {
-          status: 'open',
-          branchId: mine.id,
-        }),
+        }>(`/api/wiki/branches/${mine.id}`, undefined, cache),
+        apiGet<{ revisions: WikiRevisionItem[] }>(
+          `/api/wiki/branches/${mine.id}/revisions`,
+          undefined,
+          cache
+        ),
+        apiGet<{ pullRequests: WikiPullRequestItem[] }>(
+          '/api/wiki/pull-requests/list',
+          { status: 'open', branchId: mine.id },
+          cache
+        ),
       ])
 
       setBranch(branchDetail.branch)
@@ -183,33 +212,38 @@ const WikiBranchWorkspace = () => {
   useEffect(() => {
     fetchWorkspace()
   }, [slug, user?.uid])
-  const closeEditor = async (): Promise<boolean> => {
-    if (loading || savingRevision || creatingPr || resolvingConflict) return false
 
-    if (isDirty) {
-      const confirmed = await dialog.confirm({
-        title: '放弃修改？',
-        message: '当前修改尚未保存，关闭后将丢失这些更改。',
-        confirmText: '放弃修改',
-        variant: 'warning',
-      })
-      if (!confirmed) return false
-      if (baseline) hydrateWorkspace(baseline, baseline)
-      guard.markClean()
+  // 放弃修改离开编辑层后还原草稿，避免再次打开或浏览器前进时复现脏状态
+  const wasEditorOpenRef = useRef(editorOpen)
+  useEffect(() => {
+    const wasOpen = wasEditorOpenRef.current
+    wasEditorOpenRef.current = editorOpen
+    if (wasOpen && !editorOpen && baseline) {
+      hydrateWorkspace(baseline, baseline)
     }
-
-    setEditorOpen(false)
-    return true
+  }, [editorOpen])
+  const closeEditor = () => {
+    if (!savingRevision && !creatingPr && !resolvingConflict) leave()
   }
 
   const openEditor = () => {
     if (!branch || !branchDetailReady || !baseline || loading) return
-    hydrateWorkspace(baseline, baseline)
-    setEditorOpen(true)
+    enter()
   }
 
   const handleRefresh = async () => {
-    if (editorOpen && isDirty && !(await closeEditor())) return
+    if (editorOpen && isDirty) {
+      const discard = await dialog.confirm({
+        title: '重新读取分支？',
+        message: '当前修改尚未保存，刷新后将替换为服务器版本。',
+        confirmText: '刷新',
+        variant: 'warning',
+      })
+      if (!discard) return
+    }
+    invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
+    if (branch) invalidateApiCacheByPrefix(`/api/wiki/branches/${branch.id}`)
+    invalidateApiCacheByPrefix('/api/wiki/pull-requests/list')
     await fetchWorkspace()
   }
 
@@ -220,7 +254,7 @@ const WikiBranchWorkspace = () => {
       await apiPost<{ branch: WikiBranchItem }>(`/api/wiki/${slug}/branches`)
       invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
       const refreshedBranch = await fetchWorkspace()
-      if (refreshedBranch) setEditorOpen(true)
+      if (refreshedBranch) enter()
     } catch (error) {
       console.error('Create branch error:', error)
       show(getErrorMessage(error, '创建分支失败，请稍后重试'), { variant: 'error' })
@@ -230,6 +264,8 @@ const WikiBranchWorkspace = () => {
   }
 
   const handleSaveRevision = async () => {
+    if (!branch || savingRevision || isBanned) return
+    feedback.clear()
     const validationError =
       validateRequiredText(title, 'title', '标题') ||
       validateRequiredText(category, 'category', '分类') ||
@@ -245,11 +281,11 @@ const WikiBranchWorkspace = () => {
         CONTENT_LIMITS.wiki.tag
       )
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(validationError)
       return
     }
     if (!canEditCategory(category, isAdmin)) {
-      show('该分类仅管理员可编辑', { variant: 'error' })
+      feedback.report({ field: 'category', message: '该分类仅管理员可编辑' })
       return
     }
 
@@ -263,11 +299,12 @@ const WikiBranchWorkspace = () => {
         tags: splitTagsInput(tags),
       })
       invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
+      changed()
       invalidateApiCacheByPrefix(`/api/wiki/branches/${branch.id}`)
       await fetchWorkspace()
     } catch (error) {
       console.error('Save branch revision error:', error)
-      show(getErrorMessage(error, '保存分支失败，请稍后重试'), { variant: 'error' })
+      feedback.failure(error, '保存分支失败，请稍后重试')
     } finally {
       setSavingRevision(false)
     }
@@ -275,6 +312,7 @@ const WikiBranchWorkspace = () => {
 
   const handleCreatePr = async () => {
     if (!branch || creatingPr || openPr || isBanned) return
+    feedback.clear()
     const prValidationError =
       validateRequiredText(prTitle, 'prTitle', 'PR 标题') ||
       validateMaxLength(prTitle, 'prTitle', 'PR 标题', CONTENT_LIMITS.wiki.prTitle) ||
@@ -285,7 +323,7 @@ const WikiBranchWorkspace = () => {
         CONTENT_LIMITS.wiki.prDescription
       )
     if (prValidationError) {
-      show(prValidationError.message, { variant: 'error' })
+      feedback.report(prValidationError)
       return
     }
     try {
@@ -295,11 +333,13 @@ const WikiBranchWorkspace = () => {
         description: prDescription.trim() || null,
       })
       invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
+      invalidateApiCacheByPrefix('/api/wiki/pull-requests')
+      changed()
       invalidateApiCacheByPrefix(`/api/wiki/branches/${branch.id}`)
       await fetchWorkspace()
     } catch (error) {
       console.error('Create wiki PR error:', error)
-      show(getErrorMessage(error, '提交 PR 失败，请稍后重试'), { variant: 'error' })
+      feedback.failure(error, '提交 PR 失败，请稍后重试')
     } finally {
       setCreatingPr(false)
     }
@@ -307,6 +347,7 @@ const WikiBranchWorkspace = () => {
 
   const handleResolveConflict = async () => {
     if (!branch || branch.status !== 'conflict' || resolvingConflict || isBanned) return
+    feedback.clear()
     const validationError =
       validateRequiredText(title, 'title', '标题') ||
       validateRequiredText(category, 'category', '分类') ||
@@ -322,11 +363,11 @@ const WikiBranchWorkspace = () => {
         CONTENT_LIMITS.wiki.tag
       )
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(validationError)
       return
     }
     if (!canEditCategory(category, isAdmin)) {
-      show('该分类仅管理员可编辑', { variant: 'error' })
+      feedback.report({ field: 'category', message: '该分类仅管理员可编辑' })
       return
     }
     try {
@@ -339,16 +380,20 @@ const WikiBranchWorkspace = () => {
         tags: splitTagsInput(tags),
       })
       invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
+      invalidateApiCacheByPrefix('/api/wiki/pull-requests')
+      changed()
       invalidateApiCacheByPrefix(`/api/wiki/branches/${branch.id}`)
       await fetchWorkspace()
     } catch (error) {
       console.error('Resolve wiki conflict error:', error)
-      show(getErrorMessage(error, '解决冲突失败，请稍后重试'), { variant: 'error' })
+      feedback.failure(error, '解决冲突失败，请稍后重试')
     } finally {
       setResolvingConflict(false)
     }
   }
 
+  if (editorOpen && !loading && !loadError && page && !branch && branchDetailReady)
+    return <Navigate replace to={base} />
   if (!user) {
     return (
       <div className="mobile-page-shell">
@@ -359,6 +404,16 @@ const WikiBranchWorkspace = () => {
     )
   }
 
+  if (editorOpen && !baseline)
+    return (
+      <FormModal presentation="task" open title="编辑百科分支" onClose={leave}>
+        {loadError ? (
+          <LoadErrorState error={loadError} onRetry={() => void fetchWorkspace()} />
+        ) : (
+          <Spinner label="正在读取分支" />
+        )}
+      </FormModal>
+    )
   if (loading && !page) {
     return (
       <div className="mobile-page-shell antique-page" role="status" aria-label="加载中">
@@ -481,7 +536,10 @@ const WikiBranchWorkspace = () => {
         </div>
 
         {branch && (
-          <div className="bg-surface rounded border border-border p-6 sm:p-8">
+          <section
+            aria-label="分支修订历史"
+            className="bg-surface rounded border border-border p-6 sm:p-8"
+          >
             <h2 className="text-xl font-serif font-bold text-text-primary mb-4">分支修订历史</h2>
             {revisions.length ? (
               <div className="space-y-3">
@@ -511,44 +569,52 @@ const WikiBranchWorkspace = () => {
             ) : (
               <p className="text-text-muted italic">暂无修订历史</p>
             )}
-          </div>
+          </section>
         )}
 
         {branch && (
           <FormModal
+            presentation="task"
             open={editorOpen}
-            onClose={() => void closeEditor()}
+            onClose={closeEditor}
+            formRef={feedback.formRef}
+            noValidate
+            onDraftChange={feedback.change}
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleSaveRevision()
+            }}
+            submitText="保存分支版本"
+            submitDisabled={isBanned || loading}
             title="编辑百科分支"
             maxWidth="max-w-6xl"
             loading={savingRevision || creatingPr || resolvingConflict}
           >
             <div className="space-y-5">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="wiki-branch-title"
-                    className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                  >
-                    标题 <span className="theme-text-error">*</span>
-                  </label>
+                <Field
+                  label="标题"
+                  controlId="wiki-branch-title"
+                  error={feedback.fieldError('title')}
+                  required
+                >
                   <Input
-                    id="wiki-branch-title"
+                    name="title"
                     type="text"
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
                     className="mt-1"
                     required
                   />
-                </div>
-                <div>
-                  <label
-                    htmlFor="wiki-branch-category"
-                    className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                  >
-                    分类 <span className="theme-text-error">*</span>
-                  </label>
+                </Field>
+                <Field
+                  label="分类"
+                  controlId="wiki-branch-category"
+                  error={feedback.fieldError('category')}
+                  required
+                >
                   <Select
-                    id="wiki-branch-category"
+                    name="category"
                     value={category}
                     onChange={(event) => setCategory(event.target.value)}
                     className="mt-1"
@@ -560,70 +626,68 @@ const WikiBranchWorkspace = () => {
                       </option>
                     ))}
                   </Select>
-                </div>
+                </Field>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="wiki-branch-event-date"
-                    className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                  >
-                    事件日期
-                  </label>
+                <Field
+                  label="事件日期"
+                  controlId="wiki-branch-event-date"
+                  error={feedback.fieldError('eventDate')}
+                >
                   <Input
-                    id="wiki-branch-event-date"
+                    name="eventDate"
                     type="date"
                     value={eventDate}
                     onChange={(event) => setEventDate(event.target.value)}
                     className="mt-1"
                   />
-                </div>
-                <div>
-                  <label
-                    htmlFor="wiki-branch-tags"
-                    className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                  >
-                    标签
-                  </label>
+                </Field>
+                <Field
+                  label="标签"
+                  controlId="wiki-branch-tags"
+                  error={feedback.fieldError('tags')}
+                >
                   <TagInput
-                    id="wiki-branch-tags"
+                    name="tags"
                     value={splitTagsInput(tags)}
-                    onChange={(nextTags) => setTags(nextTags.join(', '))}
+                    onChange={(nextTags) => {
+                      feedback.correct('tags')
+                      setTags(nextTags.join(', '))
+                    }}
                     suggestions={tagSuggestions}
                     placeholder="输入标签后按回车添加"
                     className="theme-input mt-1"
                   />
-                </div>
+                </Field>
               </div>
 
-              <div>
-                <label
-                  htmlFor="wiki-branch-content"
-                  className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                >
-                  内容{' '}
-                  <span className="theme-text-error" aria-hidden="true">
-                    *
-                  </span>
-                </label>
+              <Field
+                label="内容"
+                controlId="wiki-branch-content"
+                error={feedback.fieldError('content')}
+                required
+              >
                 <Textarea
-                  id="wiki-branch-content"
+                  name="content"
                   value={content}
                   onChange={(event) => setContent(event.target.value)}
                   rows={18}
                   className="mt-1 font-mono"
                   required
                 />
-              </div>
+              </Field>
 
               <div className="flex flex-wrap justify-end gap-3">
-                <Button
-                  onClick={() => void handleSaveRevision()}
-                  disabled={savingRevision || isBanned}
-                >
-                  {savingRevision ? '保存中...' : '保存分支版本'}
-                </Button>
+                {isAdmin && (
+                  <Button
+                    variant="secondary"
+                    disabled={loading}
+                    onClick={() => void handleRefresh()}
+                  >
+                    刷新分支
+                  </Button>
+                )}
                 {branch.status === 'conflict' && (
                   <Button
                     variant="danger"
@@ -649,40 +713,34 @@ const WikiBranchWorkspace = () => {
                 </div>
               ) : (
                 <>
-                  <div>
-                    <label
-                      htmlFor="wiki-branch-pr-title"
-                      className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                    >
-                      PR 标题{' '}
-                      <span className="theme-text-error" aria-hidden="true">
-                        *
-                      </span>
-                    </label>
+                  <Field
+                    label="PR 标题"
+                    controlId="wiki-branch-pr-title"
+                    error={feedback.fieldError('prTitle')}
+                    required
+                  >
                     <Input
-                      id="wiki-branch-pr-title"
+                      name="prTitle"
                       type="text"
                       value={prTitle}
                       onChange={(event) => setPrTitle(event.target.value)}
                       className="mt-1"
                       required
                     />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="wiki-branch-pr-description"
-                      className="text-xs font-bold uppercase tracking-widest text-brand-gold/60"
-                    >
-                      说明（可选）
-                    </label>
+                  </Field>
+                  <Field
+                    label="说明（可选）"
+                    controlId="wiki-branch-pr-description"
+                    error={feedback.fieldError('prDescription')}
+                  >
                     <Textarea
-                      id="wiki-branch-pr-description"
+                      name="prDescription"
                       value={prDescription}
                       onChange={(event) => setPrDescription(event.target.value)}
                       rows={4}
                       className="mt-1"
                     />
-                  </div>
+                  </Field>
                   <div className="flex justify-end">
                     <Button onClick={() => void handleCreatePr()} disabled={creatingPr || isBanned}>
                       {creatingPr ? '提交中...' : '创建 PR'}
@@ -691,6 +749,12 @@ const WikiBranchWorkspace = () => {
                 </>
               )}
             </div>
+            {feedback.message && (
+              <p role="alert" className="theme-text-error">
+                {feedback.message}
+              </p>
+            )}
+            {loadError && <LoadErrorState error={loadError} onRetry={() => void handleRefresh()} />}
           </FormModal>
         )}
       </div>

@@ -8,7 +8,8 @@ export class AppError extends Error {
     message: string,
     code: string = 'UNKNOWN_ERROR',
     statusCode: number = 500,
-    isOperational: boolean = true
+    isOperational: boolean = true,
+    public readonly fields?: Record<string, string>
   ) {
     super(message)
     this.name = 'AppError'
@@ -50,15 +51,15 @@ export class NotFoundError extends AppError {
 }
 
 export class ValidationError extends AppError {
-  constructor(message: string = '数据验证失败') {
-    super(message, 'VALIDATION_ERROR', 400, true)
+  constructor(message: string = '数据验证失败', fields?: Record<string, string>) {
+    super(message, 'VALIDATION_ERROR', 400, true, fields)
     this.name = 'ValidationError'
   }
 }
 
 export class BusinessError extends AppError {
-  constructor(message: string = '业务错误') {
-    super(message, 'BUSINESS_ERROR', 400, true)
+  constructor(message: string = '业务错误', fields?: Record<string, string>) {
+    super(message, 'BUSINESS_ERROR', 400, true, fields)
     this.name = 'BusinessError'
   }
 }
@@ -201,20 +202,23 @@ export function getErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
+function getValidationFields(data: unknown): Record<string, string> | undefined {
+  const fields = data && typeof data === 'object' && 'fields' in data ? data.fields : undefined
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return
+  const entries = Object.entries(fields).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string' && Boolean(entry[1].trim())
+  )
+  return Object.fromEntries(entries)
+}
+
 export function getApiErrorMessage(data: unknown): string {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return ''
 
   const record = data as Record<string, unknown>
   const errorMessage = typeof record.error === 'string' ? record.error.trim() : ''
-  const fieldMessages: string[] = []
-  if (record.fields && typeof record.fields === 'object' && !Array.isArray(record.fields)) {
-    for (const value of Object.values(record.fields as Record<string, unknown>)) {
-      if (typeof value !== 'string') continue
-      const message = value.trim()
-      if (message) fieldMessages.push(message)
-    }
-  }
-
+  const fieldMessages = Object.values(getValidationFields(record) ?? {}).map((message) =>
+    message.trim()
+  )
   if (fieldMessages.length === 0) return errorMessage
 
   const fieldMessage = fieldMessages.join('；')
@@ -265,7 +269,7 @@ export function classifyError(status: number, data: unknown): AppError {
   }
 
   if (status === 422) {
-    return new ValidationError(apiMessage || '提交的数据格式不正确')
+    return new ValidationError(apiMessage || '提交的数据格式不正确', getValidationFields(data))
   }
 
   if (status === 429) {
@@ -273,7 +277,7 @@ export function classifyError(status: number, data: unknown): AppError {
   }
 
   if (status >= 400 && status < 500) {
-    return new BusinessError(apiMessage || '请求失败')
+    return new BusinessError(apiMessage || '请求失败', getValidationFields(data))
   }
 
   if (status === 502) {

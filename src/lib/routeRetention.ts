@@ -29,6 +29,7 @@ export const routeScope = (pathname: string): RouteScope =>
   pathname === '/admin' || pathname.startsWith('/admin/') ? 'admin' : 'public'
 
 export const isTemporaryRoute = (pathname: string) =>
+  /^\/wiki\/[^/]+\/branches\/edit\/?$/.test(pathname) ||
   /^\/(setup|login|forgot-password|reset-password|verify-email|__ui)(\/|$)/.test(pathname)
 
 export function retainLocation(
@@ -40,18 +41,27 @@ export function retainLocation(
   if (previous?.observedKey === historyKey) return previous
   const clock = (previous?.clock ?? 0) + 1
   const temporary = isTemporaryRoute(location.pathname)
-  let pages = previous?.pages.filter((page) => !page.temporary) ?? []
+  const current = previous?.pages.find((page) => page.id === previous.activeId)
+  // POP 可以先于嵌套 PUSH 被路由器观察；同一来源的临时层始终共用父实例。
+  const sameLayerOwner =
+    current?.location.pathname === location.pathname &&
+    Boolean(
+      current.entries.has(location.state?.mobileLayer?.ownerKey) ||
+      current.location.state?.mobileLayer?.ownerKey === location.key
+    )
+  const sameTemporaryLayer = current?.temporary && sameLayerOwner
+  let pages =
+    previous?.pages.filter(
+      (page) => !page.temporary || (sameTemporaryLayer && page.id === current.id)
+    ) ?? []
   let history = previous?.history.slice() ?? []
   let index = previous?.index ?? -1
-  const current = previous?.pages.find((page) => page.id === previous.activeId)
   let page = pages.find((candidate) => candidate.entries.has(location.key))
   if (
     !page &&
     current &&
-    !current.temporary &&
-    !temporary &&
-    current.location.pathname === location.pathname &&
-    navigationType !== 'POP'
+    (sameLayerOwner || (!current.temporary && !temporary && navigationType !== 'POP')) &&
+    current.location.pathname === location.pathname
   ) {
     page = current
   }

@@ -1,15 +1,18 @@
+import { DialogProvider } from './components/Dialog'
+import { useDiscardStaleLayer } from './hooks/useMobileLayer'
 import React, { lazy, Suspense, useRef } from 'react'
 import { BrowserRouter as Router, Navigate, Route, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { MusicProvider, useMusic } from './context/MusicContext'
 
-import { Navbar } from './components/Navbar'
+import { MobileSiteHeader, Navbar } from './components/Navbar'
 import { BackLinkTracker } from './components/SmartBackLink'
 import { RetainedRoutes } from './components/RetainedRoutes'
 import { RouteScrollBoundary } from './components/RouteScrollBoundary'
 import { RouteRetentionProvider } from './context/RouteRetentionContext'
 import { RouteActivity } from './lib/routeActivity'
 import { BottomNav } from './components/BottomNav'
+import { useKeyboardViewport } from './hooks/useKeyboardViewport'
 import { useNavigationMode } from './hooks/useNavigationMode'
 import { isBottomTabPath } from './lib/siteNavigation'
 import { AnnouncementBar } from './components/AnnouncementBar'
@@ -27,7 +30,7 @@ import {
   isMiniProgramWebView,
 } from './lib/miniProgram'
 import { getSetupStatus, type SetupStatus } from './lib/setup'
-import { getContentBackgroundLocation } from './lib/contentEditorRoutes'
+import { getContentBackgroundLocation, getContentEditorRoute } from './lib/contentEditorRoutes'
 import { ContentEditorRoutes } from './pages/ContentEditorRoutes'
 import { routeLoaders } from './lib/routePrefetch'
 import { observeRoutePrefetch } from './lib/observeRoutePrefetch'
@@ -64,6 +67,7 @@ const publicRoutes = (
   <RetainedRoutes scope="public">
     <Route path="/setup" element={<Setup />} />
     <Route path="/" element={<Home />} />
+    <Route path="/discover" element={<Home explore />} />
     <Route path="/wiki/*" element={<Wiki />} />
     <Route path="/forum/*" element={<Forum />} />
     <Route path="/gallery" element={<Gallery />} />
@@ -88,10 +92,7 @@ const publicRoutes = (
     <Route
       path="/settings/:section?"
       element={
-        <RouteGuard
-          title="设置页需要先登录"
-          description="登录后可以维护公开资料、内容、隐私、账户信息和外观偏好。"
-        >
+        <RouteGuard>
           <Settings />
         </RouteGuard>
       }
@@ -119,19 +120,62 @@ function RoutePreloader() {
 }
 
 const MainLayout = () => {
+  useDiscardStaleLayer()
   const { currentSong } = useMusic()
   const { user, loading: authLoading } = useAuth()
   const location = useLocation()
   const viewLocation = getContentBackgroundLocation(location)
   const path = viewLocation.pathname
   // 布局级 SEO：详情路径返回 null，由详情组件自行管理元数据
-  const layoutSeo = getStaticRouteSeo(path, viewLocation.search)
+  const layoutSeo = getStaticRouteSeo(location.pathname, location.search)
   const [setupStatus, setSetupStatus] = React.useState<SetupStatus | null>(null)
   const adminActive = path === '/admin' || path.startsWith('/admin/')
-  const showBottomNav = useNavigationMode() === 'mobile' && isBottomTabPath(location.pathname)
-  const showMusicPlayer = !adminActive && path !== '/setup' && Boolean(currentSong)
+  const mobile = useNavigationMode() === 'mobile'
+  const keyboardOpen = useKeyboardViewport(mobile)
+  const query = new URLSearchParams(location.search)
+  const editorOpen = Boolean(getContentEditorRoute(location.pathname))
+  const workspace =
+    editorOpen ||
+    /^\/wiki\/[^/]+\/(?:branches\/edit|history\/[^/]+)$/.test(location.pathname) ||
+    query.get('panel') === 'tags' ||
+    (path === '/videos' && query.has('videoId'))
+  const mobileLayer = mobile && Boolean(location.state?.mobileLayer)
+  const hideBackground = mobile && editorOpen && location.pathname !== '/admin/events/new'
+  const isBottomTab = isBottomTabPath(location.pathname)
+  // 弹层盖在当前页上方时，背景页保留原有顶栏与底部占位，避免开关弹窗时背景页面跳动。
+  const reserveBottomNav = mobile && !workspace && !keyboardOpen && isBottomTab
+  const showBottomNav = reserveBottomNav && !mobileLayer
+  const reserveMusicPlayer =
+    !adminActive &&
+    path !== '/setup' &&
+    !(mobile && (workspace || keyboardOpen)) &&
+    Boolean(currentSong)
+  const showMusicPlayer = reserveMusicPlayer && !(mobile && mobileLayer)
   const visited = useRef({ public: !adminActive, admin: adminActive })
   visited.current[adminActive ? 'admin' : 'public'] = true
+  const mobileHome = mobile && path === '/' && !workspace
+  const mobileHeaderRef = useRef<HTMLDivElement>(null)
+
+  React.useLayoutEffect(() => {
+    if (!mobileHome) return
+    const header = mobileHeaderRef.current
+    const shell = header?.parentElement
+    if (!header || !shell) return
+
+    // 公告可展开或关闭，首屏按顶栏和公告的实际占位居中。
+    const update = () =>
+      shell.style.setProperty(
+        '--mobile-home-header-space',
+        `${header.getBoundingClientRect().height}px`
+      )
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    update()
+    observer?.observe(header)
+    return () => {
+      observer?.disconnect()
+      shell.style.removeProperty('--mobile-home-header-space')
+    }
+  }, [mobileHome])
 
   React.useEffect(() => {
     let cancelled = false
@@ -167,37 +211,35 @@ const MainLayout = () => {
         setupStatus?.requiresSetup === true &&
         !authLoading &&
         user === null && <Navigate to="/setup" replace />}
-      {layoutSeo && <Seo metadata={layoutSeo} />}
+      {!(mobile && editorOpen) && layoutSeo && <Seo metadata={layoutSeo} />}
       {visited.current.admin && (
-        <RouteActivity active={adminActive}>
+        <RouteActivity active={adminActive && !hideBackground}>
           <div
             data-route-shell="admin"
             data-route-active={String(adminActive)}
-            hidden={!adminActive}
-            inert={!adminActive}
+            hidden={!adminActive || hideBackground}
+            inert={!adminActive || hideBackground}
             aria-hidden={!adminActive ? true : undefined}
           >
-            <Suspense fallback={<PageSkeleton />}>
+            <Suspense fallback={<PageSkeleton variant="admin" />}>
               <AdminRoutes />
             </Suspense>
           </div>
         </RouteActivity>
       )}
       {visited.current.public && (
-        <RouteActivity active={!adminActive}>
+        <RouteActivity active={!adminActive && !hideBackground}>
           <div
             className="min-h-screen flex flex-col"
             data-route-shell="public"
             data-route-active={String(!adminActive)}
-            data-bottom-navigation={showBottomNav ? 'visible' : 'hidden'}
-            data-music-player={showMusicPlayer ? 'visible' : undefined}
-            hidden={adminActive}
-            inert={adminActive}
+            data-bottom-navigation={reserveBottomNav ? 'visible' : 'hidden'}
+            data-music-player={reserveMusicPlayer ? 'visible' : undefined}
+            hidden={adminActive || hideBackground}
+            inert={adminActive || hideBackground}
             aria-hidden={adminActive ? true : undefined}
           >
-            <div hidden={path === '/setup'}>
-              <AnnouncementBar />
-            </div>
+            {!mobile && path !== '/setup' && <AnnouncementBar />}
             {/* 无障碍跳转导航 - 键盘用户可快速跳转到主内容区 */}
             <a
               href="#main-content"
@@ -205,9 +247,14 @@ const MainLayout = () => {
             >
               跳转到主内容
             </a>
-            <div hidden={path === '/setup'}>
-              <Navbar />
-            </div>
+            {mobile
+              ? path !== '/setup' && (
+                  <div ref={mobileHome ? mobileHeaderRef : undefined} hidden={workspace}>
+                    {isBottomTab && !workspace && <MobileSiteHeader />}
+                    <AnnouncementBar />
+                  </div>
+                )
+              : path !== '/setup' && <Navbar />}
             <main
               className={clsx(
                 'flex-grow',
@@ -219,11 +266,9 @@ const MainLayout = () => {
             >
               {publicRoutes}
             </main>
-            <div hidden={path === '/setup'}>
-              <GlobalMusicPlayer />
-            </div>
+            <GlobalMusicPlayer hidden={!showMusicPlayer} />
             {showBottomNav && <BottomNav />}
-            {path === '/' ? null : (
+            {path === '/' || path === '/discover' ? null : (
               <footer
                 className="hidden border-t border-[var(--book-ink-line)] bg-transparent px-6 py-10 text-center text-[0.8125rem] tracking-[0.08em] text-text-muted md:block"
                 role="contentinfo"
@@ -239,7 +284,7 @@ const MainLayout = () => {
         </RouteActivity>
       )}
       <RoutePreloader />
-      <ContentEditorRoutes />
+      {editorOpen && <ContentEditorRoutes />}
     </>
   )
 }
@@ -299,11 +344,13 @@ export default function App() {
   return (
     <AppRouter>
       <BackLinkTracker />
-      <AuthProvider>
-        <MusicProvider>
-          <RetainedApplication />
-        </MusicProvider>
-      </AuthProvider>
+      <DialogProvider>
+        <AuthProvider>
+          <MusicProvider>
+            <RetainedApplication />
+          </MusicProvider>
+        </AuthProvider>
+      </DialogProvider>
     </AppRouter>
   )
 }

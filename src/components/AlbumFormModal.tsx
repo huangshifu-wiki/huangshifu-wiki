@@ -1,3 +1,19 @@
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
+import {
+  Button,
+  FieldGroup,
+  IconButton,
+  Input,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
+  TagInput,
+  Textarea,
+} from '@/src/components/ui'
+import {
+  UNSAVED_CHANGES_CONFIRM_OPTIONS,
+  useUnsavedChangesGuard,
+} from '@/src/hooks/useUnsavedChangesGuard'
 import React, { useEffect, useState } from 'react'
 
 import { ExternalLink, Plus, Trash2 } from '@/src/components/icons'
@@ -22,7 +38,6 @@ import {
 } from '../lib/clientValidation'
 import { useToast } from './Toast'
 import { BookEditorSection, BookFormField, bookCompactInputClass } from './BookEditor'
-import { Button, IconButton, TagInput } from '@/src/components/ui'
 import { FormModal } from './Modal/FormModal'
 
 interface AlbumFormData {
@@ -43,10 +58,11 @@ interface AlbumSourceDraft {
 
 export interface AlbumFormModalProps {
   open: boolean
+  presentation?: 'short' | 'task'
   mode: 'create' | 'edit'
   album: AdminDataItem | null
   onClose: () => void
-  onSuccess: () => void
+  onSuccess: () => void | Promise<void>
 }
 
 const emptyFormData: AlbumFormData = {
@@ -105,9 +121,19 @@ const readSources = (album: AdminDataItem | null): AlbumSourceDraft[] => {
   return sources.length ? sources : createEmptySources()
 }
 
-export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumFormModalProps) => {
+export const AlbumFormModal = ({
+  open,
+  mode,
+  album,
+  onClose,
+  onSuccess,
+  presentation,
+}: AlbumFormModalProps) => {
   const [formData, setFormData] = useState<AlbumFormData>({ ...emptyFormData })
   const [sources, setSources] = useState<AlbumSourceDraft[]>([])
+  const [dirty, setDirty] = useState(false)
+  const feedback = useFormFeedback()
+  const guard = useUnsavedChangesGuard(open && dirty)
   const [saving, setSaving] = useState(false)
   const { show } = useToast()
   const dialog = useDialog()
@@ -116,6 +142,8 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
 
   useEffect(() => {
     if (!open) return
+    setDirty(false)
+    feedback.clear()
     setFormData(
       isEdit && album
         ? {
@@ -132,6 +160,16 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
     setSources(isEdit ? readSources(album) : createEmptySources())
     setSaving(false)
   }, [album, isEdit, open])
+
+  const requestClose = async () => {
+    if (saving) return
+    if (presentation !== 'task' && dirty) {
+      const confirmed = await dialog.confirm(UNSAVED_CHANGES_CONFIRM_OPTIONS)
+      if (!confirmed) return
+      guard.markClean()
+    }
+    onClose()
+  }
 
   const updateSource = (key: string, sourceId: string) => {
     setSources((previous) =>
@@ -156,6 +194,7 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
   }
 
   const addSource = () => {
+    setDirty(true)
     setSources((previous) => [
       ...previous,
       createSourceDraft(`new-${Date.now()}-${previous.length}`, MUSIC_PLATFORM_OPTIONS[0].value),
@@ -163,10 +202,12 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
   }
 
   const removeSource = (key: string) => {
+    setDirty(true)
     setSources((previous) => previous.filter((source) => source.key !== key))
   }
 
   const setPrimarySource = (key: string) => {
+    setDirty(true)
     setSources((previous) =>
       previous.map((source) => ({ ...source, isPrimary: source.key === key }))
     )
@@ -174,14 +215,16 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (saving) return
     const title = formData.title.trim()
+    feedback.clear()
     if (!title) {
-      show('请输入专辑标题', { variant: 'error' })
+      feedback.report({ field: 'title', message: '请输入专辑标题' })
       return
     }
     const artist = formData.artist.trim()
     if (!artist) {
-      show('请输入艺术家名称', { variant: 'error' })
+      feedback.report({ field: 'artist', message: '请输入艺术家名称' })
       return
     }
 
@@ -227,7 +270,11 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
         null
       )
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(
+        ['sourceId', 'sourceUrl'].includes(validationError.field)
+          ? { ...validationError, field: 'sources' }
+          : validationError
+      )
       return
     }
 
@@ -274,12 +321,10 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
       } else {
         show(isEdit ? '专辑已更新' : '专辑已创建')
       }
-      onSuccess()
-      onClose()
+      guard.markClean()
+      await onSuccess()
     } catch (error) {
-      show(error instanceof Error ? error.message : isEdit ? '更新专辑失败' : '创建专辑失败', {
-        variant: 'error',
-      })
+      feedback.failure(error, isEdit ? '更新专辑失败' : '创建专辑失败')
     } finally {
       setSaving(false)
     }
@@ -287,8 +332,15 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
 
   return (
     <FormModal
+      presentation={presentation}
+      noValidate
+      formRef={feedback.formRef}
+      onDraftChange={(event) => {
+        setDirty(true)
+        feedback.change(event)
+      }}
       open={open}
-      onClose={onClose}
+      onClose={() => void requestClose()}
       title={isEdit ? '编辑专辑' : '添加专辑'}
       subtitle={isEdit ? '修改专辑基本信息和平台来源' : '手动创建新专辑'}
       onSubmit={handleSubmit}
@@ -298,9 +350,15 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
     >
       <BookEditorSection title="基础信息" className="border-t-0 pt-0">
         <div className="space-y-4">
-          <BookFormField label="专辑标题" htmlFor="album-form-title" required>
-            <input
+          <BookFormField
+            label="专辑标题"
+            htmlFor="album-form-title"
+            error={feedback.fieldError('title')}
+            required
+          >
+            <Input
               id="album-form-title"
+              name="title"
               type="text"
               value={formData.title}
               onChange={(event) => setFormData((prev) => ({ ...prev, title: event.target.value }))}
@@ -309,9 +367,15 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
               className={bookCompactInputClass}
             />
           </BookFormField>
-          <BookFormField label="艺术家" htmlFor="album-form-artist" required>
-            <input
+          <BookFormField
+            label="艺术家"
+            htmlFor="album-form-artist"
+            error={feedback.fieldError('artist')}
+            required
+          >
+            <Input
               id="album-form-artist"
+              name="artist"
               type="text"
               value={formData.artist}
               onChange={(event) => setFormData((prev) => ({ ...prev, artist: event.target.value }))}
@@ -320,9 +384,14 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
               className={bookCompactInputClass}
             />
           </BookFormField>
-          <BookFormField label="发行日期" htmlFor="album-form-release-date">
-            <input
+          <BookFormField
+            label="发行日期"
+            htmlFor="album-form-release-date"
+            error={feedback.fieldError('releaseDate')}
+          >
+            <Input
               id="album-form-release-date"
+              name="releaseDate"
               type="date"
               value={formData.releaseDate}
               onChange={(event) =>
@@ -331,18 +400,32 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
               className={bookCompactInputClass}
             />
           </BookFormField>
-          <BookFormField label="标签（可选，回车添加）" htmlFor="album-tags">
+          <BookFormField
+            label="标签（可选，回车添加）"
+            htmlFor="album-tags"
+            error={feedback.fieldError('tags')}
+          >
             <TagInput
               id="album-tags"
+              name="tags"
               value={formData.tags}
-              onChange={(tags) => setFormData((prev) => ({ ...prev, tags }))}
+              onChange={(tags) => {
+                setDirty(true)
+                feedback.correct('tags')
+                setFormData((prev) => ({ ...prev, tags }))
+              }}
               suggestions={tagSuggestions}
               placeholder="输入标签后按回车添加"
             />
           </BookFormField>
-          <BookFormField label="专辑简介" htmlFor="album-form-description">
-            <textarea
+          <BookFormField
+            label="专辑简介"
+            htmlFor="album-form-description"
+            error={feedback.fieldError('description')}
+          >
+            <Textarea
               id="album-form-description"
+              name="description"
               value={formData.description}
               onChange={(event) =>
                 setFormData((prev) => ({ ...prev, description: event.target.value }))
@@ -355,91 +438,95 @@ export const AlbumFormModal = ({ open, mode, album, onClose, onSuccess }: AlbumF
           </BookFormField>
         </div>
       </BookEditorSection>
-      <BookEditorSection title="平台来源">
-        <div className="space-y-2">
-          {sources.map((source, index) => {
-            const platformOption = MUSIC_PLATFORM_OPTIONS.find(
-              (option) => option.value === source.platform
-            )
-            const platformLabel = platformOption?.label || source.platform
-            const sourceId = source.sourceId.trim()
-            return (
-              <div
-                key={source.key}
-                className="grid grid-cols-[7rem_minmax(0,1fr)_auto_auto] items-center gap-2"
-              >
-                <select
-                  value={source.platform}
-                  onChange={(event) => {
-                    const option = MUSIC_PLATFORM_OPTIONS.find(
-                      (item) => item.value === event.target.value
-                    )
-                    if (option) updateSourcePlatform(source.key, option.value)
-                  }}
-                  aria-label={`来源平台 ${index + 1}`}
-                  className={bookCompactInputClass}
-                >
-                  {MUSIC_PLATFORM_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={source.sourceId}
-                  onChange={(event) => updateSource(source.key, event.target.value)}
-                  maxLength={CONTENT_LIMITS.album.sourceId}
-                  placeholder={`${platformLabel} 专辑来源 ID`}
-                  aria-label={`${platformLabel}来源 ID ${index + 1}`}
-                  className={bookCompactInputClass}
-                />
-                {sourceId ? (
-                  <IconButton asChild variant="ghost" aria-label={`打开${platformLabel}`}>
-                    <a
-                      href={getPlatformExternalUrl(source.platform, sourceId) || '#'}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <ExternalLink size={15} />
-                    </a>
-                  </IconButton>
-                ) : (
-                  <span className="h-9 w-9" />
-                )}
-                <div className="flex items-center gap-1">
-                  <label className="flex items-center gap-1 text-xs text-text-muted">
-                    <input
-                      type="radio"
-                      name="album-primary-source"
-                      checked={source.isPrimary}
-                      onChange={() => setPrimarySource(source.key)}
-                    />
-                    主来源
-                  </label>
-                  <IconButton
-                    type="button"
-                    variant="ghost"
-                    onClick={() => removeSource(source.key)}
-                    aria-label={`删除来源 ${index + 1}`}
-                  >
-                    <Trash2 size={14} />
-                  </IconButton>
-                </div>
-              </div>
-            )
-          })}
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={addSource}
-            leftIcon={<Plus size={14} />}
+      <FieldGroup name="sources" aria-label="平台来源" error={feedback.fieldError('sources')}>
+        <BookEditorSection title="平台来源">
+          <RadioGroup
+            value={sources.find((item) => item.isPrimary)?.key ?? ''}
+            onValueChange={setPrimarySource}
+            aria-label="主来源"
+            className="space-y-2"
           >
-            添加平台来源
-          </Button>
-        </div>
-      </BookEditorSection>
+            {sources.map((source, index) => {
+              const platformOption = MUSIC_PLATFORM_OPTIONS.find(
+                (option) => option.value === source.platform
+              )
+              const platformLabel = platformOption?.label || source.platform
+              const sourceId = source.sourceId.trim()
+              return (
+                <div
+                  key={source.key}
+                  className="grid grid-cols-[7rem_minmax(0,1fr)_auto_auto] items-center gap-2"
+                >
+                  <Select
+                    value={source.platform}
+                    onChange={(event) => {
+                      const option = MUSIC_PLATFORM_OPTIONS.find(
+                        (item) => item.value === event.target.value
+                      )
+                      if (option) updateSourcePlatform(source.key, option.value)
+                    }}
+                    aria-label={`来源平台 ${index + 1}`}
+                    className={bookCompactInputClass}
+                  >
+                    {MUSIC_PLATFORM_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    type="text"
+                    value={source.sourceId}
+                    onChange={(event) => updateSource(source.key, event.target.value)}
+                    maxLength={CONTENT_LIMITS.album.sourceId}
+                    placeholder={`${platformLabel} 专辑来源 ID`}
+                    aria-label={`${platformLabel}来源 ID ${index + 1}`}
+                    className={bookCompactInputClass}
+                  />
+                  {sourceId ? (
+                    <IconButton asChild variant="ghost" aria-label={`打开${platformLabel}`}>
+                      <a
+                        href={getPlatformExternalUrl(source.platform, sourceId) || '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink size={15} />
+                      </a>
+                    </IconButton>
+                  ) : (
+                    <span className="h-9 w-9" />
+                  )}
+                  <div className="flex items-center gap-1">
+                    <RadioGroupItem value={source.key} label="主来源" />
+                    <IconButton
+                      type="button"
+                      variant="ghost"
+                      onClick={() => removeSource(source.key)}
+                      aria-label={`删除来源 ${index + 1}`}
+                    >
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </div>
+                </div>
+              )
+            })}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={addSource}
+              leftIcon={<Plus size={14} />}
+            >
+              添加平台来源
+            </Button>
+          </RadioGroup>
+        </BookEditorSection>
+      </FieldGroup>
+      {feedback.message && (
+        <p role="alert" className="theme-text-error">
+          {feedback.message}
+        </p>
+      )}
     </FormModal>
   )
 }

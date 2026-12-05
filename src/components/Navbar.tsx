@@ -21,6 +21,24 @@ import { routeLoaders } from '../lib/routePrefetch'
 
 const AuthModal = routeLoaders.AuthModal.Component
 
+export function MobileSiteHeader() {
+  return (
+    <header className="mobile-site-header mobile-inset">
+      <Link to="/" className={styles.siteBrand}>
+        <span className={styles.siteBrandName}>黄诗扶</span>
+        <small>Wiki</small>
+      </Link>
+      <Link
+        to="/search"
+        aria-label="打开搜索"
+        className="mobile-touch-target grid place-items-center"
+      >
+        <Search size={22} />
+      </Link>
+    </header>
+  )
+}
+
 export const Navbar = () => {
   const active = useRouteActive()
   const [isMenuOpen, setIsMenuOpen] = useState(false)

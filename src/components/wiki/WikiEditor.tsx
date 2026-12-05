@@ -1,7 +1,8 @@
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
-import { BookDangerZone, BookEditorShell, bookCompactInputClass } from '../../components/BookEditor'
+import { BookDangerZone, BookEditorShell } from '../../components/BookEditor'
 import { FormModal } from '../Modal/FormModal'
 import { useDialog } from '../../components/Dialog'
 import { useToast } from '../../components/Toast'
@@ -14,7 +15,6 @@ import {
   invalidateApiCache,
   invalidateApiCacheByPrefix,
 } from '../../lib/apiClient'
-import { getErrorMessage } from '../../lib/errorHandler'
 import { validateMaxLength, validateRequiredText, validateTags } from '../../lib/clientValidation'
 import { metadataCache } from '../../lib/metadataCache'
 import { splitTagsInput } from '../../lib/contentUtils'
@@ -31,7 +31,7 @@ import WikiEditorMetaSidebar from './WikiEditorMetaSidebar'
 import type { WikiItemWithRelations, WikiRelationRecord } from './types'
 import type { WikiPageMetadata } from '../../lib/wikiLinkParser'
 import { useWikiCategories } from '../../hooks/useWikiCategories'
-import { Button, LoadErrorState, Textarea } from '@/src/components/ui'
+import { Button, Field, FieldGroup, LoadErrorState, Textarea } from '@/src/components/ui'
 
 const EMPTY_WIKI_FORM = {
   title: '',
@@ -56,6 +56,7 @@ const WikiEditor = () => {
   const tagSuggestions = useTagSuggestions('wiki')
 
   const [formData, setFormData] = useState(EMPTY_WIKI_FORM)
+  const feedback = useFormFeedback()
   const [savingMode, setSavingMode] = useState<'draft' | 'pending' | null>(null)
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false)
   const [deleteReason, setDeleteReason] = useState('')
@@ -149,11 +150,12 @@ const WikiEditor = () => {
   const handleSubmit = async (status: 'draft' | 'pending') => {
     if (!user || loading || loadError || (!isNew && baseline === null)) return
     if (isBanned) {
-      show(t('wiki.bannedCannotEdit'), { variant: 'error' })
+      feedback.setMessage(t('wiki.bannedCannotEdit'))
       return
     }
 
     const tags = splitTagsInput(formData.tags)
+    feedback.clear()
     const validationError =
       validateRequiredText(formData.title, 'title', '标题') ||
       validateRequiredText(formData.category, 'category', '分类') ||
@@ -178,11 +180,15 @@ const WikiEditor = () => {
         CONTENT_LIMITS.wiki.locationDetail
       )
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(
+        validationError.field === 'locationCode'
+          ? { ...validationError, field: 'locationDetail' }
+          : validationError
+      )
       return
     }
     if (!canEditCategory(formData.category, isAdmin)) {
-      show('该分类不可编辑或不存在', { variant: 'error' })
+      feedback.report({ field: 'category', message: '该分类不可编辑或不存在' })
       return
     }
 
@@ -211,7 +217,7 @@ const WikiEditor = () => {
         })
         invalidateApiCacheByPrefix('/api/wiki')
         guard.markClean()
-        navigateAfterSave(`/wiki/${data.page.slug}`)
+        await navigateAfterSave(`/wiki/${data.page.slug}`)
         return
       }
 
@@ -226,11 +232,11 @@ const WikiEditor = () => {
       invalidateApiCache(`GET|/api/wiki/${pageSlug}|`)
       invalidateApiCacheByPrefix('/api/wiki')
       guard.markClean()
-      navigateAfterSave(`/wiki/${data.page.slug}`)
+      await navigateAfterSave(`/wiki/${data.page.slug}`)
       return
     } catch (e) {
       console.error('Error saving wiki:', e)
-      show(getErrorMessage(e, t('wiki.saveFailed')), { variant: 'error' })
+      feedback.failure(e, t('wiki.saveFailed'))
     } finally {
       setSavingMode(null)
     }
@@ -246,9 +252,10 @@ const WikiEditor = () => {
       return
     }
 
+    feedback.clear()
     const reason = deleteReason.trim()
     if (!reason) {
-      show('删除 Wiki 必须填写删除理由', { variant: 'error' })
+      feedback.report({ field: 'reason', message: '删除 Wiki 必须填写删除理由' })
       return
     }
     const reasonError = validateMaxLength(
@@ -258,7 +265,7 @@ const WikiEditor = () => {
       CONTENT_LIMITS.wiki.reviewNote
     )
     if (reasonError) {
-      show(reasonError.message, { variant: 'error' })
+      feedback.report(reasonError)
       return
     }
 
@@ -279,10 +286,10 @@ const WikiEditor = () => {
       invalidateApiCacheByPrefix('/api/wiki')
       show(t('wiki.deleteSuccess'), { variant: 'success' })
       guard.markClean()
-      navigateAfterSave('/wiki')
+      await navigateAfterSave('/wiki')
     } catch (e) {
       console.error('Error deleting wiki page:', e)
-      show(e instanceof Error ? e.message : t('wiki.deleteFailed'), { variant: 'error' })
+      feedback.failure(e, t('wiki.deleteFailed'))
     } finally {
       setIsDeleting(false)
     }
@@ -290,6 +297,7 @@ const WikiEditor = () => {
 
   return (
     <FormModal
+      presentation="task"
       open
       onClose={() => {
         if (savingMode || isDeleting) return
@@ -313,6 +321,9 @@ const WikiEditor = () => {
       ) : (
         <BookEditorShell embedded>
           <form
+            ref={feedback.formRef}
+            onChange={feedback.change}
+            noValidate
             onSubmit={(e) => {
               e.preventDefault()
               void handleSubmit('pending')
@@ -320,33 +331,48 @@ const WikiEditor = () => {
             className="space-y-7"
           >
             <WikiEditorForm
+              feedback={feedback}
               formData={formData}
               categories={categories}
               tagSuggestions={tagSuggestions}
               onFormDataChange={handleFormDataChange}
             />
 
-            <WikiEditorRelationPanel
-              relations={formData.relations}
-              onRelationsChange={handleRelationsChange}
-              currentPage={
-                isNew
-                  ? null
-                  : {
-                      slug: formData.slug,
-                      title: formData.title,
-                      category: formData.category,
-                      content: formData.content,
-                      tags: splitTagsInput(formData.tags),
-                      description: '',
-                    }
-              }
-              metadataMap={metadataMap}
-              isNew={isNew}
-              slug={slug}
-              formDataTitle={formData.title}
-            />
+            <FieldGroup
+              name="relations"
+              aria-label="关联条目"
+              error={feedback.fieldError('relations')}
+            >
+              <WikiEditorRelationPanel
+                relations={formData.relations}
+                onRelationsChange={(nextRelations) => {
+                  feedback.correct('relations')
+                  handleRelationsChange(nextRelations)
+                }}
+                currentPage={
+                  isNew
+                    ? null
+                    : {
+                        slug: formData.slug,
+                        title: formData.title,
+                        category: formData.category,
+                        content: formData.content,
+                        tags: splitTagsInput(formData.tags),
+                        description: '',
+                      }
+                }
+                metadataMap={metadataMap}
+                isNew={isNew}
+                slug={slug}
+                formDataTitle={formData.title}
+              />
+            </FieldGroup>
 
+            {feedback.message && (
+              <p role="alert" className="theme-text-error">
+                {feedback.message}
+              </p>
+            )}
             <WikiEditorMetaSidebar
               savingMode={savingMode}
               isAdmin={isAdmin}
@@ -355,44 +381,41 @@ const WikiEditor = () => {
               showAdvancedOptions={showAdvancedOptions}
               onToggleAdvancedOptions={() => setShowAdvancedOptions((value) => !value)}
             />
-          </form>
 
-          {!isNew && isAdmin && showAdvancedOptions && (
-            <BookDangerZone
-              id="wiki-advanced-options"
-              title={t('wiki.deleteZoneTitle')}
-              description={t('wiki.deleteZoneDescription')}
-            >
-              <label
-                htmlFor="wiki-delete-reason"
-                className="mt-4 block text-sm font-medium text-text-secondary"
+            {!isNew && isAdmin && showAdvancedOptions && (
+              <BookDangerZone
+                id="wiki-advanced-options"
+                title={t('wiki.deleteZoneTitle')}
+                description={t('wiki.deleteZoneDescription')}
               >
-                {t('wiki.deleteReasonLabel')}
-                <span className="ml-1 theme-text-error" aria-hidden="true">
-                  *
-                </span>
-              </label>
-              <Textarea
-                id="wiki-delete-reason"
-                value={deleteReason}
-                onChange={(event) => setDeleteReason(event.target.value)}
-                maxLength={1000}
-                rows={3}
-                className={`${bookCompactInputClass} mt-2 focus:border-danger`}
-              />
-              <Button
-                type="button"
-                variant="danger"
-                onClick={handleDelete}
-                loading={isDeleting}
-                loadingText={t('wiki.deleting')}
-                className="mt-4"
-                leftIcon={<Trash2 size={16} />}
-              >
-                {t('wiki.deleteWiki')}
-              </Button>
-            </BookDangerZone>
-          )}
+                <Field
+                  label={t('wiki.deleteReasonLabel')}
+                  required
+                  className="mt-4"
+                  error={feedback.fieldError('reason')}
+                >
+                  <Textarea
+                    name="reason"
+                    value={deleteReason}
+                    onChange={(event) => setDeleteReason(event.target.value)}
+                    maxLength={CONTENT_LIMITS.wiki.reviewNote}
+                    rows={3}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="danger"
+                  onClick={handleDelete}
+                  loading={isDeleting}
+                  loadingText={t('wiki.deleting')}
+                  className="mt-4"
+                  leftIcon={<Trash2 size={16} />}
+                >
+                  {t('wiki.deleteWiki')}
+                </Button>
+              </BookDangerZone>
+            )}
+          </form>
         </BookEditorShell>
       )}
     </FormModal>

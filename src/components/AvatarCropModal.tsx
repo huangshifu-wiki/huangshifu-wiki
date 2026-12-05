@@ -1,12 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react'
-import { Button } from '@/src/components/ui'
+import { Button, Dialog, DialogContent } from '@/src/components/ui'
 import ReactCrop, { type PercentCrop, centerCrop, makeAspectCrop } from 'react-image-crop'
 import 'react-image-crop/dist/ReactCrop.css'
-import { X, Upload, Loader2 } from '@/src/components/icons'
+import { Upload, Loader2 } from '@/src/components/icons'
 
 import { uploadAvatar, type UploadImageResult } from '../services/imageService'
-import { useFloatingPresence } from '../hooks/useFloatingPresence'
-import { isBackdropClick } from '../utils/modal'
 
 interface AvatarCropModalProps {
   open: boolean
@@ -34,7 +32,6 @@ function centerAspectCrop(mediaWidth: number, mediaHeight: number, aspect: numbe
 }
 
 export const AvatarCropModal = ({ open, onClose, onSuccess }: AvatarCropModalProps) => {
-  const presence = useFloatingPresence(open)
   const [imageSrc, setImageSrc] = useState<string>('')
   const [crop, setCrop] = useState<PercentCrop>()
   const [uploading, setUploading] = useState(false)
@@ -133,32 +130,20 @@ export const AvatarCropModal = ({ open, onClose, onSuccess }: AvatarCropModalPro
     onClose()
   }
 
-  if (!presence.mounted) return null
-
   return (
-    <div
-      className="floating-overlay fixed inset-0 z-[120] bg-[var(--ui-overlay-bg)] p-4 flex items-center justify-center"
-      data-state={presence.state}
-      aria-hidden={!open}
-      onClick={(event) => {
-        if (isBackdropClick(event)) handleClose()
+    <Dialog
+      open={Boolean(open)}
+      onOpenChange={(next) => {
+        if (!next) handleClose()
       }}
     >
-      <div className="floating-panel w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
-        <header className="px-5 py-4 border-b border-border flex shrink-0 items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-text-primary">修改头像</h3>
-            <p className="text-xs text-text-muted mt-0.5">选择图片并调整裁剪区域</p>
-          </div>
-          <button
-            onClick={handleClose}
-            className="p-1.5 rounded text-text-muted hover:text-text-primary hover:bg-surface-alt transition-colors"
-            aria-label="关闭"
-          >
-            <X size={18} />
-          </button>
-        </header>
-
+      <DialogContent
+        presentation="task"
+        title="修改头像"
+        description="选择图片并调整裁剪区域"
+        maxWidthClassName="max-w-md"
+        className="flex max-h-[90vh] flex-col overflow-hidden"
+      >
         <div className="min-h-0 overflow-y-auto px-5 py-4 space-y-4">
           {!imageSrc ? (
             <div className="flex flex-col items-center justify-center py-8">
@@ -234,7 +219,7 @@ export const AvatarCropModal = ({ open, onClose, onSuccess }: AvatarCropModalPro
             {uploading ? '上传中...' : '确认'}
           </Button>
         </footer>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

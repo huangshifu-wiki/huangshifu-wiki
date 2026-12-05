@@ -4,7 +4,6 @@ import { ImageMap, getImagePreference, resolveImageUrl } from '../services/image
 import {
   detectImageFormatSupport,
   convertToFormat,
-  getBestImageFormat,
   SupportedImageFormat,
 } from '../utils/imageFormat'
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver'
@@ -124,7 +123,6 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   const [imageError, setImageError] = useState(false)
   const [blurhashDataUrl, setBlurhashDataUrl] = useState<string | null>(null)
   const [resolvedUrl, setResolvedUrl] = useState('')
-  const [optimizedUrl, setOptimizedUrl] = useState('')
   const [isAboveTheFold, setIsAboveTheFold] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const imageRef = useRef<HTMLImageElement>(null)
@@ -207,6 +205,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
 
   // 解析图片 URL
   useEffect(() => {
+    let active = true
     const resolveUrl = async () => {
       if (!imageInput) {
         setResolvedUrl('')
@@ -219,48 +218,41 @@ export const SmartImage: React.FC<SmartImageProps> = ({
       }
 
       try {
-        if (useOriginal) {
+        if (useOriginal || !imageInput.thumbnailUrl) {
           const preference = await getImagePreference()
           const result = await resolveImageUrl(imageInput, preference)
-          setResolvedUrl(result.url)
+          if (active) setResolvedUrl(result.url)
           return
         }
 
         setResolvedUrl(imageInput.thumbnailUrl || '')
       } catch (error) {
         console.error('Failed to resolve image URL:', error)
-        setResolvedUrl(
-          useOriginal ? imageInput.localUrl || imageInput.s3Url || imageInput.externalUrl || '' : ''
-        )
+        if (active)
+          setResolvedUrl(
+            imageInput.thumbnailUrl ||
+              imageInput.s3Url ||
+              imageInput.localUrl ||
+              imageInput.externalUrl ||
+              ''
+          )
       }
     }
 
-    resolveUrl()
-  }, [imageInput])
-
-  // 格式优化 - 转换为最佳格式
-  useEffect(() => {
-    if (!resolvedUrl || !formatOptimization) {
-      setOptimizedUrl(resolvedUrl)
-      return
+    void resolveUrl()
+    return () => {
+      active = false
     }
+  }, [imageInput, useOriginal])
 
-    const optimize = async () => {
-      // 等待格式检测完成
-      if (!globalFormatSupport) {
-        await initFormatSupport()
-      }
-
-      if (globalFormatSupport?.supported) {
-        const optimized = convertToFormat(resolvedUrl, globalFormatSupport.format, effectiveQuality)
-        setOptimizedUrl(optimized)
-      } else {
-        setOptimizedUrl(resolvedUrl)
-      }
-    }
-
-    optimize()
-  }, [resolvedUrl, formatOptimization, effectiveQuality])
+  // 已知能力用于这次资源选择；首图不等待格式探测，也不在探测结束后重复下载。
+  const optimizedUrl = useMemo(
+    () =>
+      resolvedUrl && formatOptimization && globalFormatSupport?.supported
+        ? convertToFormat(resolvedUrl, globalFormatSupport.format, effectiveQuality)
+        : resolvedUrl,
+    [resolvedUrl, formatOptimization, effectiveQuality]
+  )
 
   // 解码 blurhash
   useEffect(() => {
@@ -373,7 +365,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
       left: 0,
       width: '100%',
       height: '100%',
-      objectFit: 'cover',
+      objectFit: 'inherit',
       transition: enableBlurTransition
         ? `opacity ${transitionDuration}ms ease-in-out, filter ${transitionDuration}ms ease-in-out`
         : undefined,
@@ -394,7 +386,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
       display: 'block',
       width: '100%',
       height: '100%',
-      objectFit: 'cover',
+      objectFit: 'inherit',
       transition:
         enableBlurTransition && blurhashDataUrl
           ? `opacity ${transitionDuration}ms ease-in-out`
@@ -448,7 +440,6 @@ export const SmartImage: React.FC<SmartImageProps> = ({
 
       {/* 错误状态 */}
       {imageError &&
-        !blurhashDataUrl &&
         (fallback || (
           <div
             role="alert"

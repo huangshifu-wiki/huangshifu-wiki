@@ -5,7 +5,7 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 
-import { apiGet, apiPatch } from '../../src/lib/apiClient'
+import { apiGet } from '../../src/lib/apiClient'
 import MusicDetail from '../../src/pages/MusicDetail'
 import { useAuth } from '../../src/context/AuthContext'
 import { DialogProvider } from '../../src/components/Dialog'
@@ -169,69 +169,6 @@ describe('MusicDetail 异步加载', () => {
     })
     expect(screen.getByRole('heading', { name: '新歌曲' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '旧歌曲' })).not.toBeInTheDocument()
-  })
-})
-
-describe('MusicDetail 管理员编辑入口', () => {
-  it('管理员在歌曲详情直接打开预填的编辑弹窗，普通用户不可见', async () => {
-    mockedUseAuth.mockReturnValue({ user: null, isAdmin: true } as never)
-    const view = renderDetail({ ...createSong([]), slug: '123' })
-    const edit = await screen.findByRole('button', { name: '编辑' })
-    await userEvent.setup().click(edit)
-    await act(() => vi.dynamicImportSettled())
-    expect(await screen.findByRole('dialog', { name: '编辑歌曲' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('歌曲名称')).toHaveValue('测试歌曲')
-    await userEvent.setup().click(screen.getByRole('button', { name: '取消' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑歌曲' })).toBeNull())
-    expect(screen.getByRole('heading', { name: '测试歌曲' })).toBeInTheDocument()
-    view.unmount()
-
-    mockedUseAuth.mockReturnValue({ user: null, isAdmin: false } as never)
-    renderDetail({ ...createSong([]), slug: '123' })
-    expect(await screen.findByRole('heading', { name: '测试歌曲' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
-  })
-
-  it('歌曲没有公开 slug 时仍能以 docId 就地编辑', async () => {
-    mockedUseAuth.mockReturnValue({ user: null, isAdmin: true } as never)
-    renderDetail(createSong([]))
-    await userEvent.setup().click(await screen.findByRole('button', { name: '编辑' }))
-    expect(await screen.findByRole('dialog', { name: '编辑歌曲' })).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('歌曲名称')).toHaveValue('测试歌曲')
-  })
-  it('歌曲保存后关闭弹窗并刷新当前详情', async () => {
-    mockedUseAuth.mockReturnValue({ user: null, isAdmin: true } as never)
-    renderDetail(createSong([]))
-    await screen.findByRole('heading', { name: '测试歌曲' })
-    let title = '测试歌曲'
-    mockedApiGet.mockImplementation(async (path: string) => {
-      if (path === '/api/music/song-1') return { song: { ...createSong([]), title } } as never
-      if (path === '/api/music/song-1/posts') return { posts: [] } as never
-      throw new Error(`unexpected apiGet path: ${path}`)
-    })
-    vi.mocked(apiPatch).mockImplementation(async (_path, payload) => {
-      if (
-        payload &&
-        typeof payload === 'object' &&
-        'title' in payload &&
-        typeof payload.title === 'string'
-      ) {
-        title = payload.title
-      }
-      return {} as never
-    })
-    await userEvent.setup().click(screen.getByRole('button', { name: '编辑' }))
-    await userEvent.setup().clear(await screen.findByPlaceholderText('歌曲名称'))
-    await userEvent.setup().type(screen.getByPlaceholderText('歌曲名称'), '更新后的歌曲')
-    await userEvent.setup().click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: '编辑歌曲' })).not.toBeInTheDocument()
-    )
-    expect(await screen.findByRole('heading', { name: '更新后的歌曲' })).toBeInTheDocument()
-    expect(vi.mocked(apiPatch)).toHaveBeenCalledWith(
-      '/api/music/song-1',
-      expect.objectContaining({ title: '更新后的歌曲' })
-    )
   })
 })
 

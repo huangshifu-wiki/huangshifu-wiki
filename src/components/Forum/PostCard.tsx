@@ -1,3 +1,5 @@
+import { BrowseSummary } from '@/src/components/ui'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -42,16 +44,29 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
     post.authorName || (post.authorPublicId ? `#${post.authorPublicId}` : t('forum.anonymous'))
   const postUrl = `/forum/${post.slug || post.id}`
 
+  if (useNavigationMode() === 'mobile')
+    return (
+      <Link className="mobile-row" to={postUrl} data-press-feedback="state">
+        <BrowseSummary
+          density={viewMode}
+          title={post.title}
+          leading={post.isPinned ? '已置顶' : undefined}
+          meta={`${sectionName} · ${authorName} · ${post.commentsCount} 回复`}
+        >
+          {formatDate(post.updatedAt, 'yyyy-MM-dd')}
+        </BrowseSummary>
+      </Link>
+    )
   if (!isList) {
     return (
       <article
         className={clsx(
-          'group relative min-w-0 overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] p-4 transition-all duration-300',
+          'group relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-shadow duration-300',
           'hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
           post.isPinned && 'border-l-[3px] border-l-brand-gold'
         )}
       >
-        <Link to={postUrl} data-press-feedback="state" className="flex min-w-0 flex-col">
+        <Link to={postUrl} data-press-feedback="state" className="flex h-full min-w-0 flex-col p-4">
           <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
             {post.isPinned && (
               <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
@@ -75,18 +90,18 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
 
           <h3
             className={clsx(
-              'mb-3 line-clamp-2 min-w-0 max-w-full text-wrap-anywhere font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold',
-              isSmallGrid ? 'min-h-[2.25rem] text-[0.875rem]' : 'min-h-[2.65rem] text-[1.0625rem]'
+              'mb-2 line-clamp-2 min-w-0 max-w-full text-wrap-anywhere font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold',
+              isSmallGrid ? 'text-[0.875rem]' : 'text-[1.0625rem]'
             )}
           >
             {post.title}
           </h3>
 
-          <div className="mb-3 flex items-center gap-1 text-[0.75rem] text-text-muted">
+          <div className="mb-2.5 flex items-center gap-1 text-[0.75rem] text-text-muted">
             <Clock size={10} /> {formatDate(post.updatedAt, 'yyyy-MM-dd')}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-[0.75rem] text-text-muted">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 text-[0.75rem] text-text-muted">
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1">
                 <Heart size={10} /> {post.likesCount || 0}
@@ -108,12 +123,12 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
   return (
     <article
       className={clsx(
-        'group relative min-w-0 rounded px-3 py-3 transition-all duration-300',
+        'group relative min-w-0 rounded transition-[background-color] duration-300',
         'hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]',
         post.isPinned && 'border-l-[3px] border-l-brand-gold'
       )}
     >
-      <Link to={postUrl} data-press-feedback="state" className="block min-w-0">
+      <Link to={postUrl} data-press-feedback="state" className="block min-w-0 px-3 py-3">
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
           {post.isPinned && (
             <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">

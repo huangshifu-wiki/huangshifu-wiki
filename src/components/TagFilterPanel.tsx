@@ -84,7 +84,7 @@ export const TagFilterPanel = React.forwardRef<HTMLDivElement, TagFilterPanelPro
               </Button>
             )
           })}
-          {!candidates.length && <p className="text-sm text-text-muted">暂无可选标签</p>}
+          {!candidates.length && <p className="text-sm text-text-muted">暂无标签</p>}
         </div>
       </div>
     )

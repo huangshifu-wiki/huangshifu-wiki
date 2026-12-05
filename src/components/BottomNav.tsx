@@ -26,7 +26,7 @@ export const BottomNav = () => {
             }
           >
             <Icon size={22} aria-hidden="true" />
-            <span className="bottom-nav-label text-[0.6875rem] leading-none">{label}</span>
+            <span className="bottom-nav-label text-xs leading-none">{label}</span>
           </NavLink>
         ))}
       </div>

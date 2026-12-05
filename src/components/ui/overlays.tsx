@@ -8,6 +8,8 @@ import { X } from '@/src/components/icons'
 import React from 'react'
 import { IconButton } from './actions'
 import { cn } from './utils'
+import { isDesktopViewport, useNavigationMode } from '../../hooks/useNavigationMode'
+import { TaskMetadata } from '../Seo'
 import { useRouteActive } from '../../lib/routeActivity'
 
 function useOverlayActivity(onCloseAutoFocus?: (event: Event) => void) {
@@ -21,6 +23,35 @@ function useOverlayActivity(onCloseAutoFocus?: (event: Event) => void) {
       else onCloseAutoFocus?.(event)
     },
   }
+}
+
+// 断点只改变语义和排版，不更换正文节点及其中的表单、文件输入或编辑器。
+function TaskBody({
+  label,
+  description,
+  children,
+}: {
+  label: React.ReactNode
+  description?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const mobile = useNavigationMode() === 'mobile'
+  const title = typeof label === 'string' ? label : undefined
+  return (
+    <div
+      className="task-surface-body"
+      role={mobile ? 'main' : undefined}
+      aria-label={mobile ? title : undefined}
+    >
+      {mobile && title && (
+        <TaskMetadata
+          title={title}
+          description={typeof description === 'string' ? description : undefined}
+        />
+      )}
+      {children}
+    </div>
+  )
 }
 
 const overlayClasses = 'fixed inset-0 z-[1080] bg-[var(--ui-overlay-bg)]'
@@ -39,6 +70,7 @@ export interface DialogContentProps extends Omit<
   title: React.ReactNode
   description?: React.ReactNode
   hideClose?: boolean
+  presentation?: 'short' | 'task'
   maxWidthClassName?: string
 }
 
@@ -51,6 +83,7 @@ export const DialogContent = React.forwardRef<
       title,
       description,
       hideClose = false,
+      presentation = 'short',
       maxWidthClassName = 'max-w-lg',
       className,
       children,
@@ -59,19 +92,59 @@ export const DialogContent = React.forwardRef<
     ref
   ) => {
     const activity = useOverlayActivity(props.onCloseAutoFocus)
+    const heading = React.useRef<HTMLHeadingElement>(null)
+    const opener = React.useRef<HTMLElement | null>(null)
+    const task = presentation === 'task'
     if (!activity.active) return null
     return (
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={overlayClasses} />
+        <DialogPrimitive.Overlay
+          className={cn(overlayClasses, props.role === 'alertdialog' && 'z-[1095]')}
+        />
         <DialogPrimitive.Content
           ref={ref}
-          className={cn(contentClasses, maxWidthClassName, className)}
+          data-surface={presentation}
+          className={cn(
+            contentClasses,
+            maxWidthClassName,
+            className,
+            props.role === 'alertdialog' && 'z-[1096]'
+          )}
           {...props}
-          onCloseAutoFocus={activity.onCloseAutoFocus}
+          onOpenAutoFocus={(event) => {
+            const active = document.activeElement
+            opener.current =
+              active instanceof HTMLElement &&
+              active !== document.body &&
+              active !== document.documentElement
+                ? active
+                : null
+            props.onOpenAutoFocus?.(event)
+            if (!event.defaultPrevented && task && !isDesktopViewport()) {
+              event.preventDefault()
+              heading.current?.focus({ preventScroll: true })
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            activity.onCloseAutoFocus(event)
+            const target = opener.current
+            if (
+              !event.defaultPrevented &&
+              target?.isConnected &&
+              !target.closest('[hidden],[inert]')
+            ) {
+              event.preventDefault()
+              target.focus({ preventScroll: true })
+            }
+          }}
         >
           <header className="flex items-start justify-between gap-4 border-b border-[var(--book-ink-line)] px-5 py-4">
             <div className="min-w-0">
-              <DialogPrimitive.Title className="font-[var(--book-title-font)] text-xl tracking-[0.08em] text-text-primary">
+              <DialogPrimitive.Title
+                ref={heading}
+                tabIndex={task ? -1 : undefined}
+                className="font-[var(--book-title-font)] text-xl tracking-[0.08em] text-text-primary"
+              >
                 {title}
               </DialogPrimitive.Title>
               {description && (
@@ -88,7 +161,13 @@ export const DialogContent = React.forwardRef<
               </DialogPrimitive.Close>
             )}
           </header>
-          {children}
+          {task ? (
+            <TaskBody label={title} description={description}>
+              {children}
+            </TaskBody>
+          ) : (
+            children
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     )
@@ -108,27 +187,47 @@ export interface FullscreenSurfaceProps extends Omit<
 
 /**
  * 整屏浮层。用于编辑器全屏等需要铺满视口、并盖住页面导航与其他弹窗的表面。
- * 层级 1083：高于编辑弹窗（1081），低于辅助浮层、确认弹窗和 Toast。
+ * 与 DialogContent 同处 1080/1081 层级，依靠 Portal 挂载顺序自然叠放，
+ * 使内部打开的 ActionSheet/短底板能正常盖在全屏表面上方。
  */
 export const FullscreenSurface = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   FullscreenSurfaceProps
 >(({ open, onOpenChange, label, className, children, ...props }, ref) => {
   const activity = useOverlayActivity(props.onCloseAutoFocus)
+  const heading = React.useRef<HTMLHeadingElement>(null)
   if (!activity.active) return null
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         {/* Overlay 提供浮层打开期间的 body 滚动锁，不能省略 */}
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[1082] bg-transparent" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[1080] bg-transparent" />
         <DialogPrimitive.Content
           ref={ref}
-          className={cn('fixed inset-0 z-[1083] bg-[var(--ui-floating-bg)]', className)}
+          data-surface="task"
+          data-fullscreen-surface=""
+          className={cn('fixed inset-0 z-[1081] bg-[var(--ui-floating-bg)]', className)}
           {...props}
+          onOpenAutoFocus={(event) => {
+            props.onOpenAutoFocus?.(event)
+            if (!event.defaultPrevented && !isDesktopViewport()) {
+              event.preventDefault()
+              heading.current?.focus({ preventScroll: true })
+            }
+          }}
           onCloseAutoFocus={activity.onCloseAutoFocus}
         >
-          <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
-          {children}
+          <header className="fullscreen-task-header">
+            <DialogPrimitive.Title ref={heading} tabIndex={-1}>
+              {label}
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Close asChild>
+              <IconButton variant="ghost" aria-label="返回">
+                <X size={18} />
+              </IconButton>
+            </DialogPrimitive.Close>
+          </header>
+          <TaskBody label={label}>{children}</TaskBody>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -161,19 +260,12 @@ export const AlertDialogContent = React.forwardRef<
       <AlertDialogPrimitive.Overlay className="fixed inset-0 z-[1095] bg-[var(--ui-overlay-bg)]" />
       <AlertDialogPrimitive.Content
         ref={ref}
+        data-surface="short"
         className={cn(contentClasses, 'z-[1096] max-w-md overflow-hidden', className)}
         data-variant={variant}
         {...props}
         onCloseAutoFocus={activity.onCloseAutoFocus}
       >
-        <div
-          className={cn(
-            'h-1',
-            variant === 'danger' && 'bg-[var(--color-error)]',
-            variant === 'warning' && 'bg-[var(--color-warning)]',
-            variant === 'info' && 'bg-[var(--color-theme-accent)]'
-          )}
-        />
         <div className="p-6">
           <AlertDialogPrimitive.Title className="font-[var(--book-title-font)] text-2xl tracking-[0.1em] text-text-primary">
             {title}

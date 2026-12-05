@@ -1,14 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRouteActive } from '../lib/routeActivity'
+import { loginPathFor } from '../hooks/useLoginRequired'
 
 interface RouteGuardProps {
   children: ReactNode
   requireAdmin?: boolean
   requireSuperAdmin?: boolean
-  title?: string
-  description?: string
+  loadingFallback?: ReactNode
   forbiddenFallback?: ReactNode
 }
 
@@ -24,10 +24,17 @@ const LoadingState = () => (
 const DefaultForbiddenFallback = () => (
   <div className="mobile-page-shell flex min-h-[calc(100vh-60px)] items-center justify-center px-6">
     <div className="relative z-10 max-w-md text-center">
-      <p className="font-[var(--book-title-font)] text-3xl font-normal tracking-[0.1em] text-text-primary">
+      <h1 className="font-[var(--book-title-font)] text-3xl font-normal tracking-[0.1em] text-text-primary">
         访问受限
-      </p>
+      </h1>
       <p className="mt-3 text-sm leading-7 text-text-secondary">当前账号没有权限访问此页面。</p>
+      <Link
+        to="/more"
+        replace
+        className="mobile-row mt-4 justify-center md:inline-flex md:min-h-0 md:w-auto md:px-3 md:py-1.5 md:text-sm md:text-brand-gold md:hover:underline"
+      >
+        返回更多
+      </Link>
     </div>
   </div>
 )
@@ -36,8 +43,7 @@ export const RouteGuard = ({
   children,
   requireAdmin = false,
   requireSuperAdmin = false,
-  title,
-  description,
+  loadingFallback,
   forbiddenFallback,
 }: RouteGuardProps) => {
   const { user, isAdmin, isBanned, loading, ensureInitialized } = useAuth()
@@ -49,13 +55,12 @@ export const RouteGuard = ({
   }, [ensureInitialized])
 
   if (loading && active) {
-    return <LoadingState />
+    return loadingFallback ?? <LoadingState />
   }
 
   if (!user) {
     if (!active) return null
-    const redirect = encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)
-    return <Navigate to={`/login?redirect=${redirect}`} replace />
+    return <Navigate to={loginPathFor(location)} replace />
   }
 
   if (requireAdmin && (!isAdmin || isBanned)) {

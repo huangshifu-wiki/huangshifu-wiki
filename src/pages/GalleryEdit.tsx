@@ -1,3 +1,14 @@
+import {
+  Button,
+  Field,
+  FieldGroup,
+  IconButton,
+  Input,
+  LoadErrorState,
+  TagInput,
+  Textarea,
+} from '@/src/components/ui'
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useParams } from 'react-router-dom'
@@ -58,7 +69,6 @@ import type {
   UploadSessionResponse,
 } from '../types/api'
 import type { ContentLink, GalleryImageItem, GalleryItem } from '../types/entities'
-import { Button, LoadErrorState, TagInput } from '@/src/components/ui'
 
 type EditableGalleryImage = GalleryImageItem & {
   clientId: string
@@ -165,6 +175,7 @@ const GalleryEdit = () => {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<unknown | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
+  const feedback = useFormFeedback()
   const [savingMode, setSavingMode] = useState<'draft' | 'pending' | null>(null)
   const [uploading, setUploading] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -369,13 +380,11 @@ const GalleryEdit = () => {
     })
 
     if (invalidFiles.length) {
-      show(
-        `${t('gallery.filesCannotAdd')}${invalidFiles.slice(0, 3).join(', ')}${
-          invalidFiles.length > 3 ? '...' : ''
-        }`,
-        { variant: 'error' }
-      )
-    }
+      feedback.report({
+        field: 'images',
+        message: `${t('gallery.filesCannotAdd')}${invalidFiles.slice(0, 3).join(', ')}${invalidFiles.length > 3 ? '…' : ''}`,
+      })
+    } else if (validImages.length) feedback.correct('images')
     if (!validImages.length) return
 
     applyDraft((prev) => (prev ? { ...prev, images: [...prev.images, ...validImages] } : prev))
@@ -454,6 +463,7 @@ const GalleryEdit = () => {
     if (!currentDraft || !canManage || savingMode || uploading) return
     if (!isCreating && (!gallery || !galleryId)) return
 
+    feedback.clear()
     const validationError =
       validateRequiredText(currentDraft.title, 'title', '图集标题') ||
       validateMaxLength(currentDraft.title, 'title', '图集标题', CONTENT_LIMITS.gallery.title) ||
@@ -484,11 +494,11 @@ const GalleryEdit = () => {
         allowInternalPath: true,
       })
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(validationError)
       return
     }
     if (currentDraft.images.length === 0) {
-      show(t('gallery.atLeastOneImage'), { variant: 'error' })
+      feedback.report({ field: 'images', message: t('gallery.atLeastOneImage') })
       return
     }
 
@@ -662,11 +672,11 @@ const GalleryEdit = () => {
         )
       )
       console.error('Save gallery error:', error)
-      show(
+      feedback.failure(
+        error,
         status === 'draft'
           ? t('gallery.saveDraftFailed')
-          : t(isAdmin ? 'gallery.publishFailed' : 'gallery.submitReviewFailed'),
-        { variant: 'error' }
+          : t(isAdmin ? 'gallery.publishFailed' : 'gallery.submitReviewFailed')
       )
       setUploading(false)
       setSavingMode(null)
@@ -674,7 +684,7 @@ const GalleryEdit = () => {
 
     if (redirectTarget) {
       guard.markClean()
-      navigateAfterSave(redirectTarget)
+      await navigateAfterSave(redirectTarget)
     }
   }
 
@@ -683,6 +693,7 @@ const GalleryEdit = () => {
     if (!user || (gallery.authorUid !== user.uid && !isAdmin)) return
 
     const isSelfDelete = gallery.authorUid === user.uid
+    feedback.clear()
     const reason = isSelfDelete ? null : deleteReason.trim()
     if (!isSelfDelete) {
       const reasonError = validateMaxLength(
@@ -692,12 +703,12 @@ const GalleryEdit = () => {
         CONTENT_LIMITS.gallery.reviewNote
       )
       if (reasonError) {
-        show(reasonError.message, { variant: 'error' })
+        feedback.report(reasonError)
         return
       }
     }
     if (!isSelfDelete && !reason) {
-      show(t('gallery.deleteOtherReasonRequired'), { variant: 'error' })
+      feedback.report({ field: 'reason', message: t('gallery.deleteOtherReasonRequired') })
       return
     }
 
@@ -715,12 +726,10 @@ const GalleryEdit = () => {
       invalidateApiCacheByPrefix('/api/galleries')
       show(t('gallery.galleryDeleted'), { variant: 'success' })
       guard.markClean()
-      navigateAfterSave('/gallery')
+      await navigateAfterSave('/gallery')
     } catch (error) {
       console.error('Error deleting gallery:', error)
-      show(error instanceof Error ? error.message : t('gallery.deleteGalleryFailed'), {
-        variant: 'error',
-      })
+      feedback.failure(error, t('gallery.deleteGalleryFailed'))
     } finally {
       setIsDeleting(false)
     }
@@ -735,6 +744,7 @@ const GalleryEdit = () => {
 
   return (
     <FormModal
+      presentation="task"
       open
       onClose={() => {
         if (isEditorBusy) return
@@ -778,6 +788,9 @@ const GalleryEdit = () => {
             : null}
 
           <form
+            ref={feedback.formRef}
+            onChange={feedback.change}
+            noValidate
             onSubmit={(event) => {
               event.preventDefault()
               void handleSave('pending')
@@ -789,6 +802,7 @@ const GalleryEdit = () => {
                 <BookFormField
                   label={t('gallery.titleLabel')}
                   htmlFor="gallery-title"
+                  error={feedback.fieldError('title')}
                   required
                   counter={
                     <CharacterCount
@@ -797,8 +811,9 @@ const GalleryEdit = () => {
                     />
                   }
                 >
-                  <input
+                  <Input
                     id="gallery-title"
+                    name="title"
                     type="text"
                     required
                     value={draft.title}
@@ -814,6 +829,7 @@ const GalleryEdit = () => {
                 <BookFormField
                   label={t('gallery.descriptionLabel')}
                   htmlFor="gallery-description"
+                  error={feedback.fieldError('description')}
                   counter={
                     <CharacterCount
                       current={draft.description.length}
@@ -823,6 +839,7 @@ const GalleryEdit = () => {
                 >
                   <MarkdownEditor
                     id="gallery-description"
+                    name="description"
                     value={draft.description}
                     onChange={(description) =>
                       applyDraft((prev) => (prev ? { ...prev, description } : prev))
@@ -839,6 +856,7 @@ const GalleryEdit = () => {
                   <BookFormField
                     label={t('gallery.tagsLabel')}
                     htmlFor="gallery-tags"
+                    error={feedback.fieldError('tags')}
                     counter={
                       <CharacterCount
                         current={draft.tagsText.length}
@@ -848,10 +866,12 @@ const GalleryEdit = () => {
                   >
                     <TagInput
                       id="gallery-tags"
+                      name="tags"
                       value={splitTagsInput(draft.tagsText)}
-                      onChange={(tags) =>
+                      onChange={(tags) => {
+                        feedback.correct('tags')
                         applyDraft((prev) => (prev ? { ...prev, tagsText: tags.join(', ') } : prev))
-                      }
+                      }}
                       suggestions={tagSuggestions}
                       placeholder={t('gallery.tagsPlaceholder')}
                     />
@@ -860,6 +880,7 @@ const GalleryEdit = () => {
                   <BookFormField
                     label={t('gallery.copyrightLabel')}
                     htmlFor="gallery-copyright"
+                    error={feedback.fieldError('copyright')}
                     counter={
                       <CharacterCount
                         current={draft.copyrightText.length}
@@ -867,8 +888,9 @@ const GalleryEdit = () => {
                       />
                     }
                   >
-                    <input
+                    <Input
                       id="gallery-copyright"
+                      name="copyright"
                       type="text"
                       value={draft.copyrightText}
                       onChange={(event) =>
@@ -925,105 +947,142 @@ const GalleryEdit = () => {
               </div>
             </BookEditorSection>
 
-            <BookEditorSection title="相关链接">
-              <LinkRowsEditor
-                title="相关链接"
-                values={draft.relatedLinks}
-                labelMaxLength={CONTENT_LIMITS.gallery.relatedLinkLabel}
-                urlPlaceholder="https:// 或 /gallery/1024"
-                onChange={(relatedLinks) =>
-                  applyDraft((prev) => (prev ? { ...prev, relatedLinks } : prev))
-                }
-              />
-            </BookEditorSection>
+            <FieldGroup
+              name="relatedLinks"
+              aria-label="相关链接"
+              error={feedback.fieldError('relatedLinks')}
+            >
+              <BookEditorSection title="相关链接">
+                <LinkRowsEditor
+                  title="相关链接"
+                  values={draft.relatedLinks}
+                  labelMaxLength={CONTENT_LIMITS.gallery.relatedLinkLabel}
+                  urlPlaceholder="https:// 或 /gallery/1024"
+                  onChange={(relatedLinks) => {
+                    feedback.correct('relatedLinks')
+                    applyDraft((prev) => (prev ? { ...prev, relatedLinks } : prev))
+                  }}
+                />
+              </BookEditorSection>
+            </FieldGroup>
 
-            <BookEditorSection title={t('gallery.imageCount', { count: draft.images.length })}>
-              <input
-                ref={addImagesInputRef}
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"
-                className="hidden"
-                onChange={handleAddImages}
-              />
-              <input
-                ref={addFolderInputRef}
-                type="file"
-                // @ts-expect-error webkitdirectory is required for folder upload support.
-                webkitdirectory=""
-                directory=""
-                multiple
-                className="hidden"
-                onChange={handleAddImages}
-              />
+            <FieldGroup name="images" aria-label="图片" error={feedback.fieldError('images')}>
+              <BookEditorSection title={t('gallery.imageCount', { count: draft.images.length })}>
+                <input
+                  ref={addImagesInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"
+                  className="hidden"
+                  onChange={handleAddImages}
+                />
+                <input
+                  ref={addFolderInputRef}
+                  type="file"
+                  // @ts-expect-error webkitdirectory is required for folder upload support.
+                  webkitdirectory=""
+                  directory=""
+                  multiple
+                  className="hidden"
+                  onChange={handleAddImages}
+                />
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5">
-                {draft.images.map((image, index) => (
-                  <div
-                    key={image.clientId || image.id}
-                    draggable={canManage}
-                    onDragStart={(event) => onThumbDragStart(event, index)}
-                    onDragOver={(event) => {
-                      if (!canManage) return
-                      event.preventDefault()
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault()
-                      onThumbDrop(index)
-                    }}
-                    className={clsx(
-                      'group relative aspect-square cursor-grab overflow-hidden rounded border border-[var(--book-ink-line)]/60 bg-[var(--book-panel-bg)] active:cursor-grabbing',
-                      draggingIndex === index && 'opacity-60'
-                    )}
-                  >
-                    {getThumbnailSrc(image) ? (
-                      <SmartImage
-                        src={getThumbnailSrc(image)}
-                        alt={image.name || ''}
-                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-[var(--book-panel-bg)] px-2 text-center text-xs text-text-muted">
-                        {image.thumbnailStatus === 'failed' ? '缩略图生成失败' : '生成中...'}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteImage(index)}
-                      className="absolute left-1.5 top-1.5 z-10 rounded bg-[var(--book-panel-bg-strong)] p-1 text-text-muted shadow-[0_6px_18px_rgba(42,37,32,0.08)] transition-colors hover:text-[var(--color-error)]"
-                      title={t('gallery.deleteImage')}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5">
+                  {draft.images.map((image, index) => (
+                    <div
+                      key={image.clientId || image.id}
+                      draggable={canManage}
+                      onDragStart={(event) => onThumbDragStart(event, index)}
+                      onDragOver={(event) => {
+                        if (!canManage) return
+                        event.preventDefault()
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault()
+                        onThumbDrop(index)
+                      }}
+                      className={clsx(
+                        'group relative aspect-square cursor-grab overflow-hidden rounded border border-[var(--book-ink-line)]/60 bg-[var(--book-panel-bg)] active:cursor-grabbing',
+                        draggingIndex === index && 'opacity-60'
+                      )}
                     >
-                      <Trash2 size={12} />
-                    </button>
-                    {image.isPending ? (
-                      <span className="absolute right-1.5 top-1.5 z-10 inline-flex items-center gap-0.5 rounded bg-[var(--book-panel-bg-strong)] px-1.5 py-0.5 text-[10px] text-brand-gold shadow-[0_6px_18px_rgba(42,37,32,0.08)]">
-                        {t('gallery.pendingUpload')}
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
+                      {getThumbnailSrc(image) ? (
+                        <SmartImage
+                          src={getThumbnailSrc(image)}
+                          alt={image.name || ''}
+                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-[var(--book-panel-bg)] px-2 text-center text-xs text-text-muted">
+                          {image.thumbnailStatus === 'failed' ? '缩略图生成失败' : '生成中...'}
+                        </div>
+                      )}
+                      <div className="media-order-actions">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={!canManage || index === 0}
+                          onClick={() => handleReorder(index, index - 1)}
+                        >
+                          上移
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={!canManage || index === draft.images.length - 1}
+                          onClick={() => handleReorder(index, index + 1)}
+                        >
+                          下移
+                        </Button>
+                      </div>
+                      <IconButton
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        onClick={() => handleDeleteImage(index)}
+                        className="absolute left-1.5 top-1.5 z-10 bg-[var(--book-panel-bg-strong)] hover:text-error"
+                        aria-label={t('gallery.deleteImage')}
+                        title={t('gallery.deleteImage')}
+                      >
+                        <Trash2 size={12} />
+                      </IconButton>
+                      {image.isPending ? (
+                        <span className="absolute right-1.5 top-1.5 z-10 inline-flex items-center gap-0.5 rounded bg-[var(--book-panel-bg-strong)] px-1.5 py-0.5 text-[10px] text-brand-gold shadow-[0_6px_18px_rgba(42,37,32,0.08)]">
+                          {t('gallery.pendingUpload')}
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
 
-                <button
-                  type="button"
-                  onClick={() => addImagesInputRef.current?.click()}
-                  disabled={uploading || Boolean(savingMode)}
-                  className="flex aspect-square items-center justify-center rounded border border-dashed border-brand-gold/40 bg-[var(--book-panel-bg)] text-brand-gold transition-colors hover:border-brand-gold disabled:cursor-not-allowed disabled:opacity-50"
-                  title={uploading ? t('gallery.uploading') : t('gallery.addImages')}
-                >
-                  <Plus size={24} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addFolderInputRef.current?.click()}
-                  disabled={uploading || Boolean(savingMode)}
-                  className="flex aspect-square items-center justify-center rounded border border-dashed border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] text-text-muted transition-colors hover:border-brand-gold/50 hover:text-brand-gold disabled:cursor-not-allowed disabled:opacity-50"
-                  title="上传整个文件夹"
-                >
-                  文件夹
-                </button>
-              </div>
-            </BookEditorSection>
+                  <button
+                    type="button"
+                    onClick={() => addImagesInputRef.current?.click()}
+                    disabled={uploading || Boolean(savingMode)}
+                    className="flex aspect-square items-center justify-center rounded border border-dashed border-brand-gold/40 bg-[var(--book-panel-bg)] text-brand-gold transition-colors hover:border-brand-gold disabled:cursor-not-allowed disabled:opacity-50"
+                    title={uploading ? t('gallery.uploading') : t('gallery.addImages')}
+                  >
+                    <Plus size={24} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addFolderInputRef.current?.click()}
+                    disabled={uploading || Boolean(savingMode)}
+                    className="flex aspect-square items-center justify-center rounded border border-dashed border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] text-text-muted transition-colors hover:border-brand-gold/50 hover:text-brand-gold disabled:cursor-not-allowed disabled:opacity-50"
+                    title="上传整个文件夹"
+                  >
+                    文件夹
+                  </button>
+                </div>
+              </BookEditorSection>
+            </FieldGroup>
 
+            {feedback.message && (
+              <p role="alert" className="theme-text-error">
+                {feedback.message}
+              </p>
+            )}
             <BookEditorActions
               leading={
                 !isCreating && gallery ? (
@@ -1057,45 +1116,42 @@ const GalleryEdit = () => {
                 <Send size={16} /> {submitButtonText}
               </Button>
             </BookEditorActions>
-          </form>
 
-          {!isCreating && gallery && showAdvancedOptions && (
-            <BookDangerZone
-              id="gallery-advanced-options"
-              title={t('gallery.deleteZoneTitle')}
-              description={t('gallery.deleteZoneDescription')}
-            >
-              {gallery.authorUid !== user?.uid && (
-                <label
-                  htmlFor="gallery-delete-reason"
-                  className="mt-4 block text-sm font-medium text-text-secondary"
-                >
-                  {t('gallery.deleteReasonLabel')}
-                  <span className="ml-1 theme-text-error" aria-hidden="true">
-                    *
-                  </span>
-                  <textarea
-                    id="gallery-delete-reason"
-                    value={deleteReason}
-                    onChange={(event) => setDeleteReason(event.target.value)}
-                    maxLength={CONTENT_LIMITS.gallery.reviewNote}
-                    rows={3}
-                    className={`${bookCompactInputClass} mt-2 focus:border-danger`}
-                  />
-                </label>
-              )}
-              <Button
-                variant="danger"
-                className="mt-4"
-                type="button"
-                onClick={handleDelete}
-                disabled={isDeleting}
+            {!isCreating && gallery && showAdvancedOptions && (
+              <BookDangerZone
+                id="gallery-advanced-options"
+                title={t('gallery.deleteZoneTitle')}
+                description={t('gallery.deleteZoneDescription')}
               >
-                <Trash2 size={16} />
-                {isDeleting ? t('gallery.deletingGallery') : t('gallery.deleteGallery')}
-              </Button>
-            </BookDangerZone>
-          )}
+                {gallery.authorUid !== user?.uid && (
+                  <Field
+                    label={t('gallery.deleteReasonLabel')}
+                    required
+                    className="mt-4"
+                    error={feedback.fieldError('reason')}
+                  >
+                    <Textarea
+                      name="reason"
+                      value={deleteReason}
+                      onChange={(event) => setDeleteReason(event.target.value)}
+                      maxLength={CONTENT_LIMITS.gallery.reviewNote}
+                      rows={3}
+                    />
+                  </Field>
+                )}
+                <Button
+                  variant="danger"
+                  className="mt-4"
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={isDeleting}
+                >
+                  <Trash2 size={16} />
+                  {isDeleting ? t('gallery.deletingGallery') : t('gallery.deleteGallery')}
+                </Button>
+              </BookDangerZone>
+            )}
+          </form>
         </BookEditorShell>
       )}
     </FormModal>

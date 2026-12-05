@@ -1,4 +1,5 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useEditorOrigin } from '@/src/hooks/useEditorOrigin'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   Clock,
@@ -48,9 +49,6 @@ import {
 import type { SeoMetadata } from '../lib/seo'
 import type { MusicExternalSource } from '../types/entities'
 import type { MusicCover } from '../types/api'
-import { routeLoaders } from '../lib/routePrefetch'
-
-const SongFormModal = routeLoaders.SongForm.Component
 
 const SourceLink = ({ source }: { source: MusicExternalSource }) => {
   const label = `${source.platform} / ${source.sourceId}`
@@ -184,7 +182,7 @@ const MusicDetail = () => {
   const [postsError, setPostsError] = useState<unknown | null>(null)
   const [lyricsCopied, setLyricsCopied] = useState(false)
   const [coverLightboxOpen, setCoverLightboxOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const openEditor = useEditorOrigin(() => void fetchData())
   const requestRef = useRef(0)
   const { user, isAdmin } = useAuth()
   const scope = JSON.stringify([songId, user?.uid])
@@ -472,7 +470,7 @@ const MusicDetail = () => {
                   {isAdmin && (
                     <Button
                       type="button"
-                      onClick={() => setEditing(true)}
+                      onClick={() => openEditor(`/admin/music/songs/${song.slug || songId}/edit`)}
                       data-prefetch-module="SongForm"
                       variant="secondary"
                       leftIcon={<Edit3 size={14} />}
@@ -701,17 +699,6 @@ const MusicDetail = () => {
         initialIndex={coverGallery.initialIndex}
         onClose={() => setCoverLightboxOpen(false)}
       />
-      {isAdmin && editing && (
-        <Suspense fallback={<div role="status">编辑器加载中...</div>}>
-          <SongFormModal
-            open
-            mode="edit"
-            song={song}
-            onClose={() => setEditing(false)}
-            onSuccess={() => void fetchData()}
-          />
-        </Suspense>
-      )}
     </div>
   )
 }

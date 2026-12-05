@@ -235,23 +235,6 @@ describe('AlbumTrackEditor', () => {
     expect(mockedApiGet).toHaveBeenCalledOnce()
   })
 
-  it('关闭未保存编排前要求确认', async () => {
-    const { onClose } = renderEditor()
-
-    await moveSecondTrackUp()
-    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
-
-    expect(
-      await screen.findByRole('alertdialog', { name: '放弃未保存的编排？' })
-    ).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '继续编辑' }))
-    expect(onClose).not.toHaveBeenCalled()
-
-    await userEvent.click(screen.getByRole('button', { name: '关闭' }))
-    await userEvent.click(await screen.findByRole('button', { name: '放弃并关闭' }))
-    expect(onClose).toHaveBeenCalledOnce()
-  })
-
   it('移出曲目前要求确认，确认后仅修改草稿', async () => {
     renderEditor()
 

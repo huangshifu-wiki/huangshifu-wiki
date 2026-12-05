@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Calendar, Edit3, MapPin, Tag } from '@/src/components/icons'
 import { useAuth } from '../context/AuthContext'
@@ -28,9 +28,7 @@ import type { EventDetailResponse } from '../types/api'
 import type { EventItem } from '../types/entities'
 import { Button, LoadErrorState } from '@/src/components/ui'
 
-import { routeLoaders } from '../lib/routePrefetch'
-
-const AdminEventEdit = routeLoaders.AdminEventEditor.Component
+import { useEditorOrigin } from '../hooks/useEditorOrigin'
 
 type EventPosterImage = {
   id: string
@@ -77,7 +75,7 @@ const SectionHeading = ({ children }: { children: React.ReactNode }) => (
 const EventDetail = () => {
   const { slug } = useParams()
   const { isAdmin } = useAuth()
-  const [editing, setEditing] = useState(false)
+  const openEditor = useEditorOrigin(() => setRetryNonce((value) => value + 1))
   const [event, setEvent] = useState<EventItem | null>(null)
   const previousSlugRef = useRef<string | undefined>(undefined)
   const [loading, setLoading] = useState(true)
@@ -309,7 +307,7 @@ const EventDetail = () => {
                 {isAdmin && event.id && (
                   <Button
                     type="button"
-                    onClick={() => setEditing(true)}
+                    onClick={() => openEditor(`/admin/events/${event.id}/edit`)}
                     data-prefetch-module="AdminEventEditor"
                     variant="secondary"
                     size="md"
@@ -363,6 +361,33 @@ const EventDetail = () => {
               </div>
               <div className="prose prose-lg max-w-none font-body leading-relaxed text-text-primary">
                 <MarkdownRenderer content={event.content} />
+              </div>
+            </section>
+          ) : null}
+
+          {posterImages.length ? (
+            <section>
+              <div className="mb-4">
+                <SectionHeading>海报</SectionHeading>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {posterImages.map((poster, index) => (
+                  <Button
+                    key={poster.id}
+                    type="button"
+                    variant="ghost"
+                    data-press-feedback="ripple"
+                    onClick={() => handleOpenLightbox(index)}
+                    className="group aspect-[3/4] h-auto overflow-hidden rounded border border-[var(--book-ink-line)]/60 bg-[var(--book-panel-bg)] p-0 press-feedback-cover shadow-[0_10px_30px_rgba(42,37,32,0.06)]"
+                  >
+                    <SmartImage
+                      src={poster.url}
+                      alt={poster.name}
+                      className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+                      style={{ filter: COVER_FILTER }}
+                    />
+                  </Button>
+                ))}
               </div>
             </section>
           ) : null}
@@ -430,33 +455,6 @@ const EventDetail = () => {
               />
             ) : null}
           </section>
-
-          {posterImages.length ? (
-            <section>
-              <div className="mb-4">
-                <SectionHeading>海报</SectionHeading>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {posterImages.map((poster, index) => (
-                  <Button
-                    key={poster.id}
-                    type="button"
-                    variant="ghost"
-                    data-press-feedback="ripple"
-                    onClick={() => handleOpenLightbox(index)}
-                    className="group aspect-[3/4] h-auto overflow-hidden rounded border border-[var(--book-ink-line)]/60 bg-[var(--book-panel-bg)] p-0 press-feedback-cover shadow-[0_10px_30px_rgba(42,37,32,0.06)]"
-                  >
-                    <SmartImage
-                      src={poster.url}
-                      alt={poster.name}
-                      className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
-                      style={{ filter: COVER_FILTER }}
-                    />
-                  </Button>
-                ))}
-              </div>
-            </section>
-          ) : null}
         </article>
 
         <Lightbox
@@ -465,18 +463,6 @@ const EventDetail = () => {
           open={lightboxOpen}
           onClose={() => setLightboxOpen(false)}
         />
-        {isAdmin && editing && (
-          <Suspense fallback={<div role="status">编辑器加载中...</div>}>
-            <AdminEventEdit
-              eventId={event.id}
-              onClose={() => setEditing(false)}
-              onSaved={() => {
-                setEditing(false)
-                setRetryNonce((value) => value + 1)
-              }}
-            />
-          </Suspense>
-        )}
       </div>
     </div>
   )

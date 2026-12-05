@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react'
+import { useLoginRequired } from './useLoginRequired'
 import { apiPost, apiDelete } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
 
@@ -81,6 +82,7 @@ export function useToggleInteraction<T extends Record<string, any>>(
     t,
   } = options
 
+  const loginRequired = useLoginRequired()
   const [liking, setLiking] = useState(false)
   const [disliking, setDisliking] = useState(false)
   const [favoriting, setFavoriting] = useState(false)
@@ -96,7 +98,7 @@ export function useToggleInteraction<T extends Record<string, any>>(
       return
     }
     if (!user) {
-      toast.show(t('common.loginRequired'), { variant: 'error' })
+      loginRequired(t('common.loginRequired'))
       return
     }
 
@@ -153,7 +155,19 @@ export function useToggleInteraction<T extends Record<string, any>>(
     } finally {
       setLiking(false)
     }
-  }, [entityId, user, liking, isBanned, entity, setEntity, apiBase, toast, t, prefix])
+  }, [
+    entityId,
+    user,
+    liking,
+    isBanned,
+    entity,
+    setEntity,
+    apiBase,
+    toast,
+    t,
+    prefix,
+    loginRequired,
+  ])
 
   const toggleDislike = useCallback(async () => {
     if (!entityId || disliking) return
@@ -162,7 +176,7 @@ export function useToggleInteraction<T extends Record<string, any>>(
       return
     }
     if (!user) {
-      toast.show(t('common.loginRequired'), { variant: 'error' })
+      loginRequired(t('common.loginRequired'))
       return
     }
 
@@ -220,7 +234,19 @@ export function useToggleInteraction<T extends Record<string, any>>(
     } finally {
       setDisliking(false)
     }
-  }, [entityId, user, disliking, isBanned, entity, setEntity, apiBase, toast, t, prefix])
+  }, [
+    entityId,
+    user,
+    disliking,
+    isBanned,
+    entity,
+    setEntity,
+    apiBase,
+    toast,
+    t,
+    prefix,
+    loginRequired,
+  ])
 
   const toggleFavorite = useCallback(async () => {
     if (!entityId || favoriting) return
@@ -229,7 +255,7 @@ export function useToggleInteraction<T extends Record<string, any>>(
       return
     }
     if (!user) {
-      toast.show(t('common.loginRequired'), { variant: 'error' })
+      loginRequired(t('common.loginRequired'))
       return
     }
 
@@ -286,6 +312,7 @@ export function useToggleInteraction<T extends Record<string, any>>(
     toast,
     t,
     prefix,
+    loginRequired,
   ])
 
   const togglePin = useCallback(async () => {

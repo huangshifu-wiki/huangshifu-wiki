@@ -1,13 +1,18 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { MoreVertical, Settings, Trash2 } from '@/src/components/icons'
+import { ActionSheet } from '@/src/components/ActionSheet'
+import { useDialog } from '@/src/components/Dialog'
+import { FormModal } from '@/src/components/Modal'
+import { useRef, useState } from 'react'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
+import { BookOpen, MoreVertical, Settings, Trash2 } from '@/src/components/icons'
 import {
+  BrowseSummary,
   Badge,
   Button,
   Checkbox,
   Dialog,
   DialogContent,
   DialogTrigger,
+  DirectoryLink,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -15,6 +20,7 @@ import {
   EmptyState,
   ExpandableContent,
   Field,
+  FieldGroup,
   FullscreenSurface,
   IconButton,
   Input,
@@ -50,11 +56,15 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  cn,
   useToast,
 } from '@/src/components/ui'
 import MarkdownEditor from '@/src/components/MarkdownEditor'
 import { TagFilterPanel } from '@/src/components/TagFilterPanel'
 import { MobileTagFilters } from '@/src/components/MobileTagFilters'
+import { ViewModeSelector } from '@/src/components/ViewModeSelector'
+import Pagination from '@/src/components/Pagination'
+import type { ViewMode } from '@/src/types/userPreferences'
 import type { TagFilter } from '@/src/lib/tagFilters'
 import { RouteActivity } from '@/src/lib/routeActivity'
 
@@ -79,6 +89,12 @@ const DEMO_MARKDOWN = [
 ].join('\n')
 
 const UiShowcase = () => {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const task = new URLSearchParams(location.search).get('task') === 'reading'
+  const dialog = useDialog()
+  const closeTask = () =>
+    location.state?.demoOrigin ? navigate(-1) : navigate('/__ui', { replace: true })
   const [dark, setDark] = useState(false)
   const [loadMode, setLoadMode] = useState('pagination')
   const { show } = useToast()
@@ -87,10 +103,14 @@ const UiShowcase = () => {
   const [demoMarkdown, setDemoMarkdown] = useState(DEMO_MARKDOWN)
   const [expandedIllustration, setExpandedIllustration] = useState(false)
   const [menuResult, setMenuResult] = useState('尚未选择菜单操作')
+  const [density, setDensity] = useState<ViewMode>('medium')
   const [demoFilter, setDemoFilter] = useState<TagFilter>({ tags: ['古风'], mode: 'any' })
   const [retainedDemoActive, setRetainedDemoActive] = useState(true)
   const [retainedDemoOpen, setRetainedDemoOpen] = useState(false)
   const [retainedDraft, setRetainedDraft] = useState('保留这段草稿')
+  const [demoPage, setDemoPage] = useState(1)
+  const [demoPageSize, setDemoPageSize] = useState(20)
+  const paginationSection = useRef<HTMLDivElement>(null)
   const filterDemoProps = {
     tags: ['古风', '现场', '原创', '现场录音与特别纪念演出'],
     value: demoFilter,
@@ -107,7 +127,7 @@ const UiShowcase = () => {
 
   return (
     <div data-theme={dark ? 'dark' : 'default'} className="mobile-page-shell min-h-screen">
-      <main className="mobile-page-container space-y-10 py-10">
+      <div className="mobile-page-container space-y-10 py-10">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--book-ink-line)] pb-8">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-brand-gold">Internal UI</p>
@@ -196,7 +216,12 @@ const UiShowcase = () => {
 
         <ShowcaseSection title="表单">
           <div className="grid items-end gap-3 md:grid-cols-3">
-            <Field label="条目标题" description="用于 Wiki 列表与搜索结果。" required>
+            <Field
+              label="条目标题"
+              description="用于 Wiki 列表与搜索结果。"
+              labelAddon={<span className="text-xs text-text-muted">0 / 40</span>}
+              required
+            >
               <Input placeholder="输入标题" />
             </Field>
             <Field label="别名" error="该别名已被占用">
@@ -212,6 +237,12 @@ const UiShowcase = () => {
               <Textarea placeholder="输入简介" />
             </Field>
           </div>
+          <FieldGroup name="demoLinks" aria-label="相关链接组" error="至少保留一条有效链接">
+            <div className="flex flex-wrap gap-2">
+              <Input placeholder="链接标题" className="max-w-44" />
+              <Input placeholder="https://..." className="max-w-64" />
+            </div>
+          </FieldGroup>
           <div className="flex flex-wrap items-end gap-3">
             <Field
               label="标签令牌"
@@ -268,7 +299,7 @@ const UiShowcase = () => {
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             <Panel>无业务语义的纸面容器</Panel>
-            <Panel className="space-y-3">
+            <Panel className="page-skeleton-enter space-y-3">
               <Skeleton className="h-4 w-2/3" />
               <Skeleton className="h-12" />
             </Panel>
@@ -287,6 +318,24 @@ const UiShowcase = () => {
             />
           </Panel>
           <EmptyState title="暂无修订" description="完成第一次编辑后，修订记录会出现在这里。" />
+        </ShowcaseSection>
+
+        <ShowcaseSection title="分页">
+          <div ref={paginationSection}>
+            <Pagination
+              page={demoPage}
+              totalPages={Math.ceil(2560 / demoPageSize)}
+              onPageChange={setDemoPage}
+              pageSize={demoPageSize}
+              onPageSizeChange={(size) => {
+                setDemoPageSize(size)
+                setDemoPage(1)
+              }}
+              showPageSizeSelector
+              dockGroup="showcase-pagination"
+              dockSectionRef={paginationSection}
+            />
+          </div>
         </ShowcaseSection>
 
         <ShowcaseSection title="响应式设置布局">
@@ -317,6 +366,87 @@ const UiShowcase = () => {
           </div>
         </ShowcaseSection>
 
+        <ShowcaseSection title="手机列表与卡片">
+          <ViewModeSelector value={density} onChange={setDensity} />
+          <div
+            className={
+              density === 'list'
+                ? 'mobile-group mobile-records'
+                : 'mobile-browse-cards grid grid-cols-2 gap-3'
+            }
+          >
+            {[
+              { title: '音乐', to: '/music' },
+              { title: '画廊', to: '/gallery' },
+            ].map(({ title, to }) => (
+              <Link
+                key={to}
+                to={to}
+                data-press-feedback="state"
+                className={
+                  density === 'list'
+                    ? cn('mobile-row mobile-browse-row', to === '/gallery' && 'gallery-browse-row')
+                    : 'mobile-browse-card'
+                }
+              >
+                <BrowseSummary
+                  title={title}
+                  density={density === 'list' ? 'medium' : 'large'}
+                  meta="站点栏目"
+                  media={<img src="/icons/icon.svg" alt="" className="size-full object-cover" />}
+                />
+              </Link>
+            ))}
+          </div>
+        </ShowcaseSection>
+
+        <ShowcaseSection title="手机目录与任务">
+          <div className="mobile-group">
+            <DirectoryLink
+              icon={<BookOpen size={20} />}
+              to="/__ui?task=reading"
+              state={{ demoOrigin: location.key }}
+            >
+              书页阅读
+            </DirectoryLink>
+          </div>
+          <ActionSheet title="阅读字号" trigger={<Button variant="secondary">选择字号</Button>}>
+            {(close) =>
+              ['标准', '大字'].map((size) => (
+                <Button key={size} onClick={() => close(() => setMenuResult(`阅读字号：${size}`))}>
+                  {size}
+                </Button>
+              ))
+            }
+          </ActionSheet>
+          <FormModal presentation="task" open={task} title="阅读任务" onClose={closeTask}>
+            <Field label="书页笔记">
+              <Input value={retainedDraft} onChange={(e) => setRetainedDraft(e.target.value)} />
+            </Field>
+            <TagInput
+              value={demoTags}
+              onChange={setDemoTags}
+              suggestions={['古风', '现场']}
+              aria-label="笔记标签"
+            />
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                if (
+                  await dialog.confirm({
+                    title: '清除这页笔记？',
+                    message: '清除后不能撤销。',
+                    confirmText: '清除',
+                    variant: 'danger',
+                  })
+                )
+                  setRetainedDraft('')
+              }}
+            >
+              清除笔记
+            </Button>
+          </FormModal>
+        </ShowcaseSection>
         <ShowcaseSection title="浮层与导航">
           <div className="space-y-3">
             <Button
@@ -560,7 +690,7 @@ const UiShowcase = () => {
             </Table>
           </Panel>
         </ShowcaseSection>
-      </main>
+      </div>
     </div>
   )
 }

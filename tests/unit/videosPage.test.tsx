@@ -1,26 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../src/components/ui'
-import { apiGet } from '../../src/lib/apiClient'
-import { NotFoundError, ServerError } from '../../src/lib/errorHandler'
+import { clearApiCache } from '../../src/lib/apiClient'
+import { createLocalApi, type LocalApi } from '../setup/localApi'
 import More from '../../src/pages/More'
 import Videos from '../../src/pages/Videos'
 import type { VideoItem } from '../../src/types/entities'
 
-vi.mock('../../src/lib/apiClient', () => ({
-  apiGet: vi.fn(),
-}))
-
-vi.mock('../../src/context/UserPreferencesContext', () => ({
-  useUserPreferences: () => ({
-    getScopedViewMode: () => 'large',
-    setScopedViewMode: vi.fn(),
-  }),
-}))
-
-const mockedApiGet = vi.mocked(apiGet)
+let api: LocalApi
 
 const baseVideos: VideoItem[] = [
   {
@@ -69,51 +58,52 @@ const baseVideos: VideoItem[] = [
 ]
 
 function renderWithRoutes(initialEntries: string[]) {
+  window.history.replaceState(null, '', initialEntries[0])
   return render(
     <ToastProvider>
-      <MemoryRouter initialEntries={initialEntries}>
+      <BrowserRouter>
         <Routes>
           <Route path="/more" element={<More />} />
           <Route path="/videos" element={<Videos />} />
         </Routes>
-      </MemoryRouter>
+      </BrowserRouter>
     </ToastProvider>
   )
 }
 
 describe('Videos 页面与更多入口', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockedApiGet.mockImplementation(async (url, params) => {
-      if (url === '/api/videos/platforms') {
-        return { platforms: ['B站', '微博'] }
-      }
-      if (url === '/api/videos/tags') {
-        return { tags: ['现场', '直播'] }
-      }
-      if (url === '/api/videos/video-1') return { video: baseVideos[0] }
-      if (url === '/api/videos/video-2') {
-        return { video: baseVideos[1] }
-      }
-      if (url === '/api/videos/missing-id') {
-        throw new NotFoundError()
-      }
-      if (url === '/api/videos') {
-        const query = params as Record<string, unknown> | undefined
-        const filtered = query?.platform
-          ? baseVideos.filter((v) => v.platforms.some(({ label }) => label === query.platform))
-          : baseVideos
-        return {
-          videos: filtered,
-          total: filtered.length,
+  beforeEach(async () => {
+    clearApiCache()
+    api = await createLocalApi()
+    vi.stubGlobal('fetch', api.fetch)
+    api.json('/api/videos/platforms', { platforms: ['B站', '微博'] })
+    api.json('/api/videos/tags', { tags: ['现场', '直播'] })
+    for (const video of baseVideos) api.json(`/api/videos/${video.id}`, { video })
+    api.json('/api/videos/missing-id', { error: '视频不存在或已删除' }, 404)
+    api.handlers.set('/api/videos', (req, res) => {
+      const query = new URL(req.url!, 'http://localhost').searchParams
+      const platform = query.get('platform')
+      const videos = baseVideos.filter(
+        (v) => !platform || v.platforms.some((p) => p.label === platform)
+      )
+      res.end(
+        JSON.stringify({
+          videos,
+          total: videos.length,
           page: 1,
           limit: 12,
-          totalPages: 1,
-          hasMore: false,
-        }
-      }
-      return {}
+          totalPages: 3,
+          hasMore: true,
+        })
+      )
     })
+  })
+  afterEach(async () => {
+    cleanup()
+    await api.close()
+    vi.unstubAllGlobals()
+    clearApiCache()
+    window.history.replaceState(null, '', '/')
   })
 
   it('从「更多」页面点击「视频」进入视频列表页并展示视频', async () => {
@@ -143,20 +133,25 @@ describe('Videos 页面与更多入口', () => {
     fireEvent.click(sortButton)
 
     await waitFor(() => {
-      expect(mockedApiGet).toHaveBeenCalledWith(
-        '/api/videos',
-        expect.objectContaining({ platform: '微博', sortOrder: 'asc' })
-      )
+      expect(new URLSearchParams(window.location.search).get('sortOrder')).toBe('asc')
+      expect(screen.getByLabelText('筛选平台')).toHaveValue('微博')
     })
   })
 
   it('点击视频卡片弹出详情，展示公开备注与各平台外链', async () => {
-    renderWithRoutes(['/videos'])
+    renderWithRoutes(['/videos?platform=B站&page=2'])
     const cardButton = await screen.findByRole('button', { name: /春日音乐会现场/ })
+    // 列表卡片只展示日期，不展示星期几与具体时间
+    expect(cardButton).toHaveTextContent('2025-05-01')
+    expect(cardButton).not.toHaveTextContent(/周四|19:30/)
     cardButton.focus()
     fireEvent.click(cardButton)
 
     expect(await screen.findByText('含多机位切换说明')).toBeInTheDocument()
+    // 详情弹窗展示日期与时间，但不展示星期几
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('2025-05-01 19:30')
+    expect(dialog).not.toHaveTextContent(/周四/)
     const watchLink = screen.getByRole('link', { name: 'B站' })
     expect(watchLink).toHaveAttribute('href', 'https://www.bilibili.com/video/BV1xx411c7mD')
     expect(watchLink).toHaveAttribute('target', '_blank')
@@ -164,49 +159,53 @@ describe('Videos 页面与更多入口', () => {
       'href',
       'https://www.youtube.com/watch?v=example'
     )
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    await act(async () => window.history.back())
     await waitFor(() => expect(cardButton).toHaveFocus())
+    expect(new URLSearchParams(window.location.search).get('page')).toBe('2')
+    expect(screen.getByLabelText('筛选平台')).toHaveValue('B站')
   })
 
   it('携带 ?videoId= 深链接时自动拉取并打开详情弹窗；不存在时提示错误', async () => {
-    mockedApiGet.mockImplementation(async (url) => {
-      if (url === '/api/videos/platforms') return { platforms: ['B站'] }
-      if (url === '/api/videos/tags') return { tags: [] }
-      if (url === '/api/videos') {
-        return {
-          videos: [baseVideos[0]],
-          total: 1,
-          page: 1,
-          limit: 12,
-          totalPages: 1,
-          hasMore: false,
-        }
-      }
-      if (url === '/api/videos/video-2') return { video: baseVideos[1] }
-      if (url === '/api/videos/missing-id') throw new NotFoundError()
-      return {}
-    })
-
+    api.json('/api/videos', { videos: [baseVideos[0]], page: 1, totalPages: 3 })
     const { unmount } = renderWithRoutes(['/videos?videoId=video-2'])
     expect(await screen.findByText('无原链接仅存档')).toBeInTheDocument()
     unmount()
 
-    renderWithRoutes(['/videos?videoId=missing-id'])
+    renderWithRoutes(['/videos?platform=live&videoId=missing-id'])
     expect(await screen.findByText('视频不存在或已删除')).toBeInTheDocument()
+    expect(window.location.search).toBe('?platform=live')
   })
 
   it('详情临时失败后可用原深链接重试', async () => {
-    const implementation = mockedApiGet.getMockImplementation()!
-    let shouldFail = true
-    mockedApiGet.mockImplementation(async (url, ...args) => {
-      if (url === '/api/videos/video-2' && shouldFail) {
-        shouldFail = false
-        throw new ServerError('视频暂时无法加载')
-      }
-      return implementation(url, ...args)
-    })
+    api.json('/api/videos/video-2', { error: '视频暂时无法加载' }, 503)
     renderWithRoutes(['/videos?videoId=video-2'])
-    fireEvent.click(await screen.findByRole('button', { name: '重新加载' }))
+    const retry = await screen.findByRole('button', { name: '重新加载' })
+    expect(window.location.search).toBe('?videoId=video-2')
+    api.json('/api/videos/video-2', { video: baseVideos[1] })
+    fireEvent.click(retry)
     expect(await screen.findByRole('dialog', { name: '微博直播切片' })).toBeInTheDocument()
+  })
+
+  it.each([404, 503])('详情返回 %i 后关闭，回到原条目和视频按钮', async (status) => {
+    api.json('/api/videos/video-1', { error: '视频暂时无法加载' }, status)
+    renderWithRoutes(['/more'])
+    fireEvent.click(screen.getByRole('link', { name: '视频' }))
+    const card = await screen.findByRole('button', { name: /春日音乐会现场/ })
+    card.focus()
+    fireEvent.click(card)
+
+    if (status === 404) {
+      expect(await screen.findByText('视频不存在或已删除')).toBeVisible()
+    } else {
+      const retry = await screen.findByRole('button', { name: '重新加载' })
+      retry.focus()
+      fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    }
+    await waitFor(() => {
+      expect(window.location.search).toBe('')
+      expect(card).toHaveFocus()
+    })
+    await act(async () => window.history.back())
+    await waitFor(() => expect(window.location.pathname).toBe('/more'))
   })
 })

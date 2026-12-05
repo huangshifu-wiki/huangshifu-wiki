@@ -182,26 +182,32 @@ export interface SettingsSectionProps extends Omit<React.HTMLAttributes<HTMLElem
   title: React.ReactNode
   icon?: React.ReactNode
   headingId?: string
+  hideHeader?: boolean
 }
 
 export const SettingsSection = React.forwardRef<HTMLElement, SettingsSectionProps>(
-  ({ title, icon, headingId: headingIdProp, className, children, ...props }, ref) => {
+  (
+    { title, icon, headingId: headingIdProp, hideHeader = false, className, children, ...props },
+    ref
+  ) => {
     const generatedId = useId()
     const headingId = headingIdProp ?? `settings-section-${generatedId}`
 
     return (
       <section
         ref={ref}
-        className={cn('min-w-0 space-y-6', className)}
+        className={cn('min-w-0', !hideHeader && 'space-y-6', className)}
         aria-labelledby={headingId}
         {...props}
       >
-        <div className="flex min-w-0 items-center gap-2 border-b border-border pb-3">
-          {icon && <span className="shrink-0 text-brand-gold">{icon}</span>}
-          <h2 id={headingId} className="min-w-0 text-base font-semibold text-text-primary">
-            {title}
-          </h2>
-        </div>
+        {!hideHeader && (
+          <div className="flex min-w-0 items-center gap-2 border-b border-border pb-3">
+            {icon && <span className="shrink-0 text-brand-gold">{icon}</span>}
+            <h2 id={headingId} className="min-w-0 text-base font-semibold text-text-primary">
+              {title}
+            </h2>
+          </div>
+        )}
         {children}
       </section>
     )

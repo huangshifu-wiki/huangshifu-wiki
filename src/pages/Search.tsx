@@ -8,6 +8,7 @@ import { SearchFilters } from '../components/search/SearchFilters'
 import { SearchResults } from '../components/search/SearchResults'
 import { usePublicFeatures } from '../hooks/usePublicFeatures'
 import { Seo } from '../components/Seo'
+import { MoreBackLink } from '../components/SmartBackLink'
 import { SEARCH_SEO_METADATA } from '../lib/seo'
 
 const Search: React.FC = () => {
@@ -47,6 +48,7 @@ const Search: React.FC = () => {
     <div className="gufeng-search-page mobile-page-shell">
       <Seo metadata={SEARCH_SEO_METADATA} />
       <div className="mobile-page-container search-page">
+        <MoreBackLink />
         <header className="mobile-page-header">
           <div className="mobile-page-titlebar">
             <h1 className="mobile-page-title mobile-page-icon-title">

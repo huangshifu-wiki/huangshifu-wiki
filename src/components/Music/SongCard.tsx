@@ -1,6 +1,8 @@
+import { BrowseSummary, IconButton } from '@/src/components/ui'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { Music, Play, Heart } from '@/src/components/icons'
+import { Music, Play, Pause, Heart } from '@/src/components/icons'
 import { clsx } from 'clsx'
 import { useI18n } from '../../lib/i18n'
 import { formatMusicCredits } from '../../lib/musicCredits'
@@ -12,6 +14,7 @@ import type { ViewMode } from '../../types/userPreferences'
 
 interface SongCardProps {
   song: SongItem
+  playing?: boolean
   isCurrentSong: boolean
   isFavoriting: boolean
   sequenceNumber?: number
@@ -27,6 +30,7 @@ const COVER_FILTER = 'brightness(0.96) saturate(0.92)'
 const SongCard = React.memo(function SongCard({
   song,
   isCurrentSong,
+  playing = false,
   isFavoriting,
   sequenceNumber,
   showSequenceOnMobile = false,
@@ -36,255 +40,138 @@ const SongCard = React.memo(function SongCard({
   onToggleFavorite,
 }: SongCardProps) {
   const { t } = useI18n()
-  const isList = viewMode === 'list'
-  const isSmallGrid = viewMode === 'small'
-  const artistsText = formatMusicCredits(song.artists, '未知歌手')
+  const mobile = useNavigationMode() === 'mobile'
+  const isRow = viewMode === 'list'
+  const artists = formatMusicCredits(song.artists, '未知歌手')
   const canPlay = isPlayableSong(song)
-  const albumText = showAlbum
-    ? (song.displayAlbum ? song.displayAlbum.title : song.album).trim()
-    : ''
-  const releaseDateText = song.releaseDate || null
-  const coverSrc = song.coverThumbnail || song.cover
-  const bodyMeta = [artistsText, albumText].filter(Boolean)
-
-  const handlePlayClick = (e: React.MouseEvent) => {
-    // 必须 preventDefault：Link 的 preventDefault 在自身 onClick 里，仅
-    // stopPropagation 会把它拦掉，导致 <a href> 原生默认导航整页跳转
-    e.preventDefault()
-    e.stopPropagation()
-    if (!canPlay) return
-    onPlay(song)
-  }
-
-  const handleFavoriteClick = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    onToggleFavorite(song)
-  }
-
-  if (isList) {
-    return (
+  const album = showAlbum ? (song.displayAlbum?.title ?? song.album) : ''
+  const cover = song.coverThumbnail || song.cover
+  const text = `${playing ? '暂停' : '播放'} ${song.title}`
+  const credits = album ? `${artists} · ${album}` : artists
+  const media = (
+    <SmartImage
+      src={cover}
+      alt={mobile ? '' : `${song.title} 封面`}
+      loading="lazy"
+      className={clsx(
+        'h-full w-full object-cover',
+        !isRow && 'md:transition-transform md:duration-500 md:group-hover:scale-[1.06]'
+      )}
+      style={{ filter: COVER_FILTER }}
+      fallback={<CoverPlaceholder icon={<Music size={18} />} label="无封面" />}
+    />
+  )
+  return (
+    <article
+      className={clsx(
+        'group song-record',
+        isRow
+          ? 'song-record-row md:rounded md:transition-[background-color] md:duration-300'
+          : 'song-record-card md:transition-shadow md:duration-300 md:hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
+        isCurrentSong
+          ? 'song-record-current'
+          : isRow && 'md:hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
+      )}
+      data-density={viewMode}
+      data-press-surface=""
+    >
       <Link
         to={`/music/${song.slug || song.docId}`}
+        className="song-record-link"
         data-press-feedback="state"
-        className={clsx(
-          'group flex cursor-pointer items-center gap-2 rounded px-3 py-2.5 sm:gap-3.5',
-          'transition-all duration-300',
-          isCurrentSong
-            ? 'bg-[color-mix(in_srgb,var(--color-theme-accent)_8%,transparent)]'
-            : 'hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
-        )}
-        aria-label={`${song.title} - ${artistsText}`}
+        data-press-use-surface=""
+        aria-label={`${song.title} - ${artists}`}
       >
-        {sequenceNumber !== undefined && (
-          <span
-            className={clsx(
-              'w-5 flex-shrink-0 text-right text-[0.8125rem] tabular-nums text-text-muted/50 sm:w-8',
-              showSequenceOnMobile ? 'inline-block' : 'hidden sm:inline-block'
-            )}
-            aria-hidden="true"
-          >
-            {sequenceNumber}
-          </span>
-        )}
-
-        <div className="relative h-[52px] w-[52px] flex-shrink-0 overflow-hidden rounded shadow-[0_1px_4px_rgba(42,37,32,0.08)]">
-          <SmartImage
-            src={coverSrc}
-            alt={song.title + ' 封面'}
-            className="h-full w-full object-cover"
-            style={{ filter: COVER_FILTER }}
-            lazy={false}
-            fallback={<CoverPlaceholder icon={<Music size={18} />} label="无封面" />}
-          />
-        </div>
-
-        <div className="pointer-events-none min-w-0 flex-1">
-          <p className="flex min-w-0 items-center gap-1.5">
+        <span className="song-record-summary">
+          {sequenceNumber !== undefined && isRow && (!mobile || showSequenceOnMobile) && (
             <span
-              className={clsx(
-                'min-w-0 truncate text-[0.9375rem] font-semibold tracking-[0.03em] transition-colors sm:text-[0.975rem]',
-                isCurrentSong ? 'text-brand-gold' : 'text-text-primary group-hover:text-brand-gold'
-              )}
+              aria-hidden="true"
+              className="song-record-sequence w-5 shrink-0 text-right text-xs tabular-nums text-text-muted/60 md:w-7 md:text-[0.8125rem]"
             >
-              {song.title}
+              {sequenceNumber}
             </span>
-            {(song.tags?.length ?? 0) > 0 && (
-              <span className="flex flex-shrink-0 items-center gap-1">
-                {song.tags!.map((tag) => (
-                  <span
-                    key={tag}
-                    className="whitespace-nowrap rounded-[3px] border border-border/60 px-1 py-px text-[0.625rem] font-normal leading-tight text-text-muted/80"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </span>
-            )}
-          </p>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.78rem] text-text-muted">
-            {bodyMeta.length > 0 && (
-              <span className="min-w-0 truncate">{bodyMeta.join(' · ')}</span>
-            )}
-            {releaseDateText && (
+          )}
+          <BrowseSummary
+            density={isRow ? 'small' : 'large'}
+            media={media}
+            title={
               <>
-                <span className="flex-shrink-0 text-text-muted/40">·</span>
-                <span className="flex-shrink-0 whitespace-nowrap">{releaseDateText}</span>
-              </>
-            )}
-          </p>
-        </div>
-
-        <div className="pointer-events-auto flex flex-shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            data-press-feedback="ripple"
-            onClick={handleFavoriteClick}
-            disabled={isFavoriting}
-            className={clsx(
-              'rounded-full p-1.5 transition-colors',
-              song.favoritedByMe
-                ? 'text-[var(--color-error)]'
-                : 'text-text-muted/40 hover:text-text-muted'
-            )}
-            title={t('music.favorite')}
-            aria-label={`${t('music.favorite')} ${song.title}`}
-          >
-            <Heart size={15} fill={song.favoritedByMe ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            onClick={handlePlayClick}
-            disabled={!canPlay}
-            className={clsx(
-              'flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center rounded-full border',
-              'transition-all duration-300',
-              isCurrentSong
-                ? 'border-brand-gold bg-brand-gold text-white shadow-[0_0_14px_rgba(138,109,47,0.2)]'
-                : canPlay
-                  ? 'border-[rgba(138,109,47,0.25)] bg-transparent text-brand-gold hover:border-brand-gold hover:bg-brand-gold hover:text-white hover:shadow-[0_0_18px_rgba(138,109,47,0.15)]'
-                  : 'cursor-not-allowed border-border/50 bg-transparent text-text-muted/30'
-            )}
-            title={canPlay ? t('music.play') : '暂无可播放音源'}
-            aria-label={canPlay ? `播放 ${song.title}` : `${song.title} 暂无可播放音源`}
-          >
-            <Play size={13} fill="currentColor" className="ml-0.5" />
-          </button>
-        </div>
-      </Link>
-    )
-  }
-
-  return (
-    <Link
-      to={`/music/${song.slug || song.docId}`}
-      data-press-feedback="state"
-      className={clsx(
-        'group cursor-pointer overflow-hidden rounded-lg',
-        'border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)]',
-        'transition-all duration-300',
-        'hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
-        'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary',
-        isCurrentSong && 'border-brand-gold/30'
-      )}
-      aria-label={`${song.title} - ${artistsText}`}
-    >
-      <div className="relative aspect-square overflow-hidden bg-surface-alt">
-        <SmartImage
-          src={coverSrc}
-          alt={song.title + ' 封面'}
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
-          style={{ filter: COVER_FILTER }}
-          lazy={false}
-          fallback={<CoverPlaceholder icon={<Music size={18} />} label="无封面" />}
-        />
-        <button
-          type="button"
-          onClick={handlePlayClick}
-          disabled={!canPlay}
-          className={clsx(
-            'absolute inset-0 flex items-center justify-center',
-            'bg-black/25 opacity-0 transition-opacity duration-300',
-            'group-hover:opacity-100 focus-visible:opacity-100',
-            isCurrentSong && 'bg-black/15 opacity-100',
-            !canPlay && 'cursor-not-allowed'
-          )}
-          aria-label={canPlay ? `播放 ${song.title}` : `${song.title} 暂无可播放音源`}
-        >
-          {canPlay && (
-            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white shadow-lg backdrop-blur-sm">
-              <Play size={20} fill="currentColor" />
-            </span>
-          )}
-        </button>
-        {isCurrentSong && (
-          <div className="absolute left-2 top-2 rounded bg-brand-gold px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
-            {t('music.playing')}
-          </div>
-        )}
-      </div>
-
-      <div className={clsx(isSmallGrid ? 'p-2.5' : 'p-3')}>
-        <p className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={clsx(
-              'min-w-0 truncate font-semibold tracking-[0.02em] transition-colors',
-              isSmallGrid ? 'text-[0.8125rem]' : 'text-[0.9rem]',
-              isCurrentSong ? 'text-brand-gold' : 'text-text-primary group-hover:text-brand-gold'
-            )}
-          >
-            {song.title}
-          </span>
-          {!isSmallGrid && (song.tags?.length ?? 0) > 0 && (
-            <span className="flex flex-shrink-0 items-center gap-1">
-              {song.tags!.map((tag) => (
                 <span
-                  key={tag}
-                  className="whitespace-nowrap rounded-[3px] border border-border/60 px-1 py-px text-[0.625rem] font-normal leading-tight text-text-muted/80"
+                  className={clsx(
+                    'transition-colors',
+                    isCurrentSong ? 'text-brand-gold' : 'md:group-hover:text-brand-gold'
+                  )}
                 >
-                  {tag}
+                  {song.title}
                 </span>
-              ))}
-            </span>
-          )}
-        </p>
-        <p
-          className={clsx(
-            'mt-0.5 truncate text-text-muted',
-            isSmallGrid ? 'text-[0.6875rem]' : 'text-[0.78rem]'
-          )}
-        >
-          {artistsText}
-        </p>
-        {!isSmallGrid && albumText && (
-          <p className="mt-0.5 truncate text-[0.72rem] text-text-muted/70">{albumText}</p>
+                {!mobile &&
+                  isRow &&
+                  song.tags?.map((tag) => (
+                    <span className="song-tag" key={tag}>
+                      {tag}
+                    </span>
+                  ))}
+              </>
+            }
+            meta={
+              isRow ? (
+                <span className="song-record-meta flex min-w-0 items-center gap-1.5">
+                  <span className="min-w-0 truncate">{credits}</span>
+                  {song.releaseDate && (
+                    <>
+                      <span aria-hidden="true" className="shrink-0">
+                        {' · '}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap">{song.releaseDate}</span>
+                    </>
+                  )}
+                </span>
+              ) : (
+                artists
+              )
+            }
+          />
+        </span>
+      </Link>
+      <div className="song-record-actions">
+        {isRow && (
+          <IconButton
+            variant="ghost"
+            disabled={isFavoriting}
+            aria-pressed={Boolean(song.favoritedByMe)}
+            aria-label={`${t('music.favorite')} ${song.title}`}
+            className={clsx(
+              'rounded-full',
+              song.favoritedByMe
+                ? 'text-[var(--color-error)] hover:text-[var(--color-error)]'
+                : 'text-text-muted/60 hover:text-text-primary'
+            )}
+            onClick={() => onToggleFavorite(song)}
+          >
+            <Heart size={16} fill={song.favoritedByMe ? 'currentColor' : 'none'} />
+          </IconButton>
         )}
-        {!isSmallGrid && releaseDateText && (
-          <p className="mt-0.5 truncate text-[0.72rem] text-text-muted/60">{releaseDateText}</p>
-        )}
-      </div>
-
-      <div className={clsx('flex items-center', isSmallGrid ? 'px-2.5 pb-2' : 'px-3 pb-2.5')}>
-        <button
-          type="button"
-          data-press-feedback="ripple"
-          onClick={handleFavoriteClick}
-          disabled={isFavoriting}
+        <IconButton
+          variant="ghost"
+          size={isRow ? 'md' : 'sm'}
+          disabled={!canPlay}
+          aria-label={canPlay ? text : `${song.title} 暂无可播放音源`}
           className={clsx(
-            'rounded-full p-1.5 transition-colors',
-            song.favoritedByMe
-              ? 'text-[var(--color-error)]'
-              : 'text-text-muted/40 hover:text-text-muted'
+            'song-play-btn',
+            isCurrentSong && 'song-play-btn--active',
+            !canPlay && 'song-play-btn--disabled'
           )}
-          title={t('music.favorite')}
-          aria-label={`${t('music.favorite')} ${song.title}`}
+          onClick={() => onPlay(song)}
         >
-          <Heart size={isSmallGrid ? 13 : 14} fill={song.favoritedByMe ? 'currentColor' : 'none'} />
-        </button>
+          {playing ? (
+            <Pause size={isRow ? 14 : 13} fill="currentColor" />
+          ) : (
+            <Play size={isRow ? 14 : 13} fill="currentColor" className="ml-0.5" />
+          )}
+        </IconButton>
       </div>
-    </Link>
+    </article>
   )
 })
-
 export { SongCard }
 export type { SongCardProps }

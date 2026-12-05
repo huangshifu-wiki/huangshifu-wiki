@@ -62,6 +62,12 @@ import { createRouter } from '../utils/typed-router'
 
 const router = createRouter()
 
+function canRollbackWikiPage(user: AuthenticatedRequest['authUser'], lastEditorUid: string) {
+  return Boolean(
+    user && user.status !== 'banned' && (isAdminRole(user.role) || user.uid === lastEditorUid)
+  )
+}
+
 const wikiPageResponseInclude = {
   lastEditor: { select: { displayName: true } },
   location: true,
@@ -986,6 +992,7 @@ router.get(
       ])
 
       res.json({
+        canRollback: canRollbackWikiPage(req.authUser, wikiPage.lastEditorUid),
         revisions: revisions.map((revision) => ({
           ...revision,
           createdAt: revision.createdAt.toISOString(),
@@ -1028,6 +1035,7 @@ router.get(
       }
 
       res.json({
+        canRollback: canRollbackWikiPage(req.authUser, page.lastEditorUid),
         revision: {
           ...revision,
           createdAt: revision.createdAt.toISOString(),
@@ -2522,7 +2530,7 @@ router.post(
         return
       }
 
-      if (!isAdminRole(req.authUser!.role) && currentPage.lastEditorUid !== req.authUser!.uid) {
+      if (!canRollbackWikiPage(req.authUser, currentPage.lastEditorUid)) {
         res.status(403).json({ error: '无权回滚该页面' })
         return
       }

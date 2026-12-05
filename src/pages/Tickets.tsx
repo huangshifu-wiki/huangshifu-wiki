@@ -38,6 +38,7 @@ import NotFound from './NotFound'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
 import { useAuth } from '../context/AuthContext'
 import { useContentEditorNavigation } from '../hooks/useContentEditorNavigation'
+import { findFormControl } from '../hooks/useFormFeedback'
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import { hasFormChanges } from '../utils/formDirty'
 import { useDialog } from '../components/Dialog'
@@ -210,9 +211,9 @@ function TicketListPage() {
       isInitialLoading={loading && listings.length === 0 && !error}
     >
       <div className="mobile-page-shell">
-        <div className="mobile-page-container">
+        <div className="mobile-page-container mobile-page-container--grouped">
           <MoreBackLink />
-          <header className="mobile-page-header">
+          <header className="mobile-inset mobile-page-header">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <Ticket aria-hidden="true" />
@@ -234,7 +235,7 @@ function TicketListPage() {
             </div>
           </header>
 
-          <div className="mb-6 space-y-3">
+          <div className="mobile-inset mb-6 space-y-3">
             <div className="flex flex-wrap gap-2">
               {TICKET_TYPE_OPTIONS.map((option) => (
                 <Button
@@ -264,6 +265,8 @@ function TicketListPage() {
                   />
                   <Input
                     id="ticket-search"
+                    type="search"
+                    enterKeyHint="search"
                     value={searchInput}
                     onChange={(event) => setSearchInput(event.target.value)}
                     maxLength={CONTENT_LIMITS.event.title}
@@ -308,7 +311,7 @@ function TicketListPage() {
             }
           >
             <>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div className="mobile-group mobile-records grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {listings.map((listing) => (
                   <TicketListingCard key={listing.id} listing={listing} />
                 ))}
@@ -631,6 +634,9 @@ function EventPicker({
     <div className="relative">
       <div className="flex gap-2">
         <Input
+          name="event"
+          type="search"
+          enterKeyHint="search"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
@@ -716,7 +722,6 @@ export function TicketEditorPage() {
   const { slug } = useParams<{ slug: string }>()
   const isEditing = Boolean(slug)
   const { user, isAdmin, isBanned } = useAuth()
-  const { show } = useToast()
   const { closeEditor, navigateAfterSave } = useContentEditorNavigation()
   const [form, setForm] = useState<TicketFormData>(emptyForm)
   const [selectedEvent, setSelectedEvent] = useState<TicketListingEventOption | null>(null)
@@ -725,6 +730,8 @@ export function TicketEditorPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [submitError, setSubmitError] = useState('')
   const [errors, setErrors] = useState<TicketFormErrors>({})
   const [baseline, setBaseline] = useState<TicketFormData | null>(isEditing ? null : emptyForm)
   const isDirty = baseline !== null && hasFormChanges(form, baseline)
@@ -791,7 +798,11 @@ export function TicketEditorPage() {
 
   const setField = <K extends keyof TicketFormData>(field: K, value: TicketFormData[K]) => {
     setForm((current) => ({ ...current, [field]: value }))
-    setErrors((current) => ({ ...current, [field]: undefined, event: undefined }))
+    setErrors((current) => ({
+      ...current,
+      [field]: undefined,
+      ...(['eventMode', 'eventId'].includes(field) ? { event: undefined } : {}),
+    }))
   }
 
   const validate = (): TicketFormErrors => {
@@ -823,14 +834,16 @@ export function TicketEditorPage() {
 
   const submit = async (status: 'draft' | 'pending') => {
     if (!user || isBanned || saving || loading || error || baseline === null) return
+    setSubmitError('')
     const nextErrors = validate()
     setErrors(nextErrors)
-    if (Object.keys(nextErrors).length > 0) {
-      show(Object.values(nextErrors)[0] || '请检查表单', { variant: 'error' })
+    const [firstField] = Object.keys(nextErrors)
+    if (firstField) {
+      findFormControl(formRef.current, firstField)?.focus()
       return
     }
     if (isEditing && !editingId) {
-      show('编辑对象尚未加载完成', { variant: 'error' })
+      setSubmitError('编辑对象尚未加载完成')
       return
     }
 
@@ -855,13 +868,13 @@ export function TicketEditorPage() {
         setBaseline(form)
       }
       guard.markClean()
-      navigateAfterSave(
+      await navigateAfterSave(
         result.listing.status === 'draft'
           ? `/tickets/${result.listing.slug}/edit`
           : `/tickets/${result.listing.slug}`
       )
     } catch (saveError) {
-      show(getErrorMessage(saveError, '保存盘票信息失败'), { variant: 'error' })
+      setSubmitError(getErrorMessage(saveError, '保存盘票信息失败'))
     } finally {
       setSaving(false)
     }
@@ -869,6 +882,7 @@ export function TicketEditorPage() {
 
   return (
     <FormModal
+      presentation="task"
       open
       onClose={() => {
         if (saving) return
@@ -893,7 +907,12 @@ export function TicketEditorPage() {
             </div>
           )}
 
-          <form className="space-y-8" onSubmit={(event) => event.preventDefault()}>
+          <form
+            ref={formRef}
+            noValidate
+            className="space-y-8"
+            onSubmit={(event) => event.preventDefault()}
+          >
             <BookEditorSection title="基本信息" className="border-t-0 pt-0">
               <div className="grid gap-6 md:grid-cols-2">
                 <Field label="出票或收票" required>
@@ -906,7 +925,7 @@ export function TicketEditorPage() {
                     onValueChange={(value) => setField('type', value as TicketListingType)}
                   />
                 </Field>
-                <Field label="活动来源" required error={errors.event}>
+                <Field label="活动来源" required>
                   <Select
                     value={form.eventMode}
                     onChange={(event) => {
@@ -945,66 +964,127 @@ export function TicketEditorPage() {
                     />
                   </Field>
                 ) : (
-                  <Field label="自定义活动名称" required error={errors.customEventName}>
+                  <Field
+                    label="自定义活动名称"
+                    required
+                    error={errors.customEventName}
+                    labelAddon={
+                      <CharacterCount
+                        current={form.customEventName.length}
+                        max={CONTENT_LIMITS.ticketListing.customEventName}
+                      />
+                    }
+                  >
                     <Input
+                      name="customEventName"
                       value={form.customEventName}
                       onChange={(event) => setField('customEventName', event.target.value)}
                       maxLength={CONTENT_LIMITS.ticketListing.customEventName}
-                    />
-                    <CharacterCount
-                      current={form.customEventName.length}
-                      max={CONTENT_LIMITS.ticketListing.customEventName}
                     />
                   </Field>
                 )}
               </div>
               <div className="mt-6 grid gap-6 md:grid-cols-3">
                 <Field label="数量" required error={errors.quantity}>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={CONTENT_LIMITS.ticketListing.quantity}
-                    step={1}
-                    value={form.quantity}
-                    onChange={(event) => setField('quantity', event.target.value)}
-                  />
-                  <CharacterCount
-                    current={form.quantity.length}
-                    max={String(CONTENT_LIMITS.ticketListing.quantity).length}
-                  />
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      aria-label="减少数量"
+                      disabled={
+                        !Number.isFinite(Number(form.quantity)) || Number(form.quantity) <= 1
+                      }
+                      onClick={() => {
+                        const parsed = Number(form.quantity)
+                        const current = Number.isFinite(parsed) ? Math.trunc(parsed) : 1
+                        setField('quantity', String(Math.max(1, current - 1)))
+                      }}
+                    >
+                      −
+                    </Button>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={CONTENT_LIMITS.ticketListing.quantity}
+                      step={1}
+                      name="quantity"
+                      value={form.quantity}
+                      onChange={(event) => setField('quantity', event.target.value)}
+                    />
+                    <Button
+                      variant="secondary"
+                      aria-label="增加数量"
+                      disabled={
+                        Number.isFinite(Number(form.quantity)) &&
+                        Number(form.quantity) >= CONTENT_LIMITS.ticketListing.quantity
+                      }
+                      onClick={() => {
+                        const parsed = Number(form.quantity)
+                        const current = Number.isFinite(parsed)
+                          ? Math.max(0, Math.trunc(parsed))
+                          : 0
+                        setField(
+                          'quantity',
+                          String(Math.min(CONTENT_LIMITS.ticketListing.quantity, current + 1))
+                        )
+                      }}
+                    >
+                      ＋
+                    </Button>
+                  </div>
                 </Field>
-                <Field label="票档" required error={errors.ticketTier}>
+                <Field
+                  label="票档"
+                  required
+                  error={errors.ticketTier}
+                  labelAddon={
+                    <CharacterCount
+                      current={form.ticketTier.length}
+                      max={CONTENT_LIMITS.ticketListing.ticketTier}
+                    />
+                  }
+                >
                   <Input
+                    name="ticketTier"
                     value={form.ticketTier}
                     onChange={(event) => setField('ticketTier', event.target.value)}
                     maxLength={CONTENT_LIMITS.ticketListing.ticketTier}
                   />
-                  <CharacterCount
-                    current={form.ticketTier.length}
-                    max={CONTENT_LIMITS.ticketListing.ticketTier}
-                  />
                 </Field>
-                <Field label="座位" error={errors.seat}>
+                <Field
+                  label="座位"
+                  error={errors.seat}
+                  labelAddon={
+                    <CharacterCount
+                      current={form.seat.length}
+                      max={CONTENT_LIMITS.ticketListing.seat}
+                    />
+                  }
+                >
                   <Input
+                    name="seat"
                     value={form.seat}
                     onChange={(event) => setField('seat', event.target.value)}
                     maxLength={CONTENT_LIMITS.ticketListing.seat}
-                  />
-                  <CharacterCount
-                    current={form.seat.length}
-                    max={CONTENT_LIMITS.ticketListing.seat}
                   />
                 </Field>
               </div>
             </BookEditorSection>
 
             <BookEditorSection title="描述与联系方式">
-              <Field label="描述" description="支持 Markdown，可留空。" error={errors.description}>
-                <CharacterCount
-                  current={form.description.length}
-                  max={CONTENT_LIMITS.ticketListing.description}
-                />
+              <Field
+                label="描述"
+                description="支持 Markdown，可留空。"
+                error={errors.description}
+                labelAddon={
+                  <CharacterCount
+                    current={form.description.length}
+                    max={CONTENT_LIMITS.ticketListing.description}
+                  />
+                }
+              >
                 <MarkdownEditor
+                  name="description"
                   value={form.description}
                   onChange={(value) => setField('description', value)}
                   maxLength={CONTENT_LIMITS.ticketListing.description}
@@ -1019,12 +1099,15 @@ export function TicketEditorPage() {
                 required
                 description="请填写方便联系的方式，支持 Markdown。"
                 error={errors.contact}
+                labelAddon={
+                  <CharacterCount
+                    current={form.contact.length}
+                    max={CONTENT_LIMITS.ticketListing.contact}
+                  />
+                }
               >
-                <CharacterCount
-                  current={form.contact.length}
-                  max={CONTENT_LIMITS.ticketListing.contact}
-                />
                 <Textarea
+                  name="contact"
                   value={form.contact}
                   onChange={(event) => setField('contact', event.target.value)}
                   maxLength={CONTENT_LIMITS.ticketListing.contact}
@@ -1034,6 +1117,11 @@ export function TicketEditorPage() {
               </Field>
             </BookEditorSection>
 
+            {submitError && (
+              <p role="alert" className="theme-text-error">
+                {submitError}
+              </p>
+            )}
             <BookEditorActions>
               <Button
                 type="button"

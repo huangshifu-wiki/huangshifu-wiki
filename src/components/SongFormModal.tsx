@@ -1,3 +1,18 @@
+import { useFormFeedback } from '@/src/hooks/useFormFeedback'
+import {
+  Button,
+  FieldGroup,
+  IconButton,
+  Input,
+  Select,
+  TagInput,
+  Textarea,
+} from '@/src/components/ui'
+import {
+  UNSAVED_CHANGES_CONFIRM_OPTIONS,
+  useUnsavedChangesGuard,
+} from '@/src/hooks/useUnsavedChangesGuard'
+import { useMobileLayer } from '@/src/hooks/useMobileLayer'
 import React, { useState, useEffect } from 'react'
 import {
   ChevronDown,
@@ -42,7 +57,6 @@ import {
   bookPanelClass,
 } from './BookEditor'
 import { useTagSuggestions } from '../hooks/useTagSuggestions'
-import { IconButton, Button, TagInput } from '@/src/components/ui'
 
 type SongFormData = {
   title: string
@@ -104,8 +118,9 @@ type SongItem = {
 
 interface SongFormModalProps {
   open: boolean
+  presentation?: 'short' | 'task'
   onClose: () => void
-  onSuccess: () => void
+  onSuccess: () => void | Promise<void>
   mode: 'create' | 'edit'
   song?: SongItem
 }
@@ -203,7 +218,14 @@ const emptyFormData: SongFormData = {
   description: '',
 }
 
-export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongFormModalProps) => {
+export const SongFormModal = ({
+  open,
+  onClose,
+  onSuccess,
+  mode,
+  song,
+  presentation,
+}: SongFormModalProps) => {
   const isEdit = mode === 'edit'
   const [formData, setFormData] = useState<SongFormData>({ ...emptyFormData })
   const [platformSourceIds, setPlatformSourceIds] = useState<PlatformSourceIds>(() =>
@@ -214,7 +236,11 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
   )
   const [customPlatformLinks, setCustomPlatformLinks] = useState<CustomPlatformLink[]>([])
   const [platformExpanded, setPlatformExpanded] = useState(false)
+  const match = useMobileLayer('match')
   const [matchingPlatform, setMatchingPlatform] = useState<Platform | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const feedback = useFormFeedback()
+  const guard = useUnsavedChangesGuard(open && dirty)
   const [saving, setSaving] = useState(false)
   const { show } = useToast()
   const dialog = useDialog()
@@ -222,6 +248,8 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
 
   useEffect(() => {
     if (!open) return
+    setDirty(false)
+    feedback.clear()
     if (isEdit && song) {
       setFormData({
         title: song.title || '',
@@ -255,15 +283,27 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
     setSaving(false)
   }, [open])
 
+  const requestClose = async () => {
+    if (saving) return
+    if (presentation !== 'task' && dirty) {
+      const confirmed = await dialog.confirm(UNSAVED_CHANGES_CONFIRM_OPTIONS)
+      if (!confirmed) return
+      guard.markClean()
+    }
+    onClose()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (saving) return
+    feedback.clear()
     if (!formData.title.trim()) {
-      show('请输入歌曲标题', { variant: 'error' })
+      feedback.report({ field: 'title', message: '请输入歌曲标题' })
       return
     }
     const artists = normalizeStringListInput(formData.artists)
     if (!artists.length) {
-      show('请输入艺术家名称', { variant: 'error' })
+      feedback.report({ field: 'artists', message: '请输入艺术家名称' })
       return
     }
 
@@ -275,14 +315,20 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
       (link) => (link.label || link.url) && (!link.label || !link.url)
     )
     if (hasIncompleteCustomPlatformLink) {
-      show('自定义平台链接需要同时填写平台名称和地址', { variant: 'error' })
+      feedback.report({
+        field: 'customPlatformLinks',
+        message: '自定义平台链接需要同时填写平台名称和地址',
+      })
       return
     }
     const hasInvalidCustomPlatformLink = normalizedCustomPlatformLinks.some(
       (link) => link.url && !normalizeCustomPlatformLinkUrl(link.url)
     )
     if (hasInvalidCustomPlatformLink) {
-      show('自定义平台链接地址无效，请填写正确的 http/https 链接', { variant: 'error' })
+      feedback.report({
+        field: 'customPlatformLinks',
+        message: '自定义平台链接地址无效，请填写正确的 http/https 链接',
+      })
       return
     }
 
@@ -327,7 +373,11 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
         null
       )
     if (validationError) {
-      show(validationError.message, { variant: 'error' })
+      feedback.report(
+        validationError.field.startsWith('customPlatform')
+          ? { ...validationError, field: 'customPlatformLinks' }
+          : validationError
+      )
       return
     }
 
@@ -415,10 +465,10 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
       } else {
         show(isEdit ? '歌曲已更新' : '歌曲已创建')
       }
-      onSuccess()
-      onClose()
+      guard.markClean()
+      await onSuccess()
     } catch (error) {
-      show(error instanceof Error ? error.message : '保存失败', { variant: 'error' })
+      feedback.failure(error, '保存失败')
     } finally {
       setSaving(false)
     }
@@ -439,16 +489,20 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
   }
 
   const handleAddCustomPlatformLink = () => {
+    setDirty(true)
+    feedback.correct('customPlatformLinks')
     setCustomPlatformLinks((prev) => [...prev, { label: '', url: '' }])
   }
 
   const handleRemoveCustomPlatformLink = (index: number) => {
+    setDirty(true)
+    feedback.correct('customPlatformLinks')
     setCustomPlatformLinks((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
   }
 
   const handleMatchSelect = (platform: Platform, sourceId: string) => {
     handlePlatformIdChange(platform, sourceId)
-    setMatchingPlatform(null)
+    setDirty(true)
   }
 
   const linkedPlatforms = platformFields.filter((p) => platformSourceIds[p.platform])
@@ -456,8 +510,15 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
   return (
     <>
       <FormModal
+        presentation={presentation}
+        noValidate
+        formRef={feedback.formRef}
+        onDraftChange={(event) => {
+          setDirty(true)
+          feedback.change(event)
+        }}
         open={open}
-        onClose={onClose}
+        onClose={() => void requestClose()}
         title={isEdit ? '编辑歌曲' : '添加歌曲'}
         subtitle={isEdit ? '修改歌曲基本信息' : '手动添加新歌曲'}
         onSubmit={handleSubmit}
@@ -470,6 +531,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <BookFormField
                 label="歌曲标题"
+                error={feedback.fieldError('title')}
                 required
                 counter={
                   <CharacterCount
@@ -478,8 +540,9 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                   />
                 }
               >
-                <input
+                <Input
                   type="text"
+                  name="title"
                   value={formData.title}
                   onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
                   maxLength={CONTENT_LIMITS.music.title}
@@ -489,6 +552,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
               </BookFormField>
               <BookFormField
                 label="艺术家"
+                error={feedback.fieldError('artists')}
                 required
                 counter={
                   <CharacterCount
@@ -497,8 +561,9 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                   />
                 }
               >
-                <input
+                <Input
                   type="text"
+                  name="artists"
                   value={formData.artists}
                   onChange={(e) => setFormData((prev) => ({ ...prev, artists: e.target.value }))}
                   maxLength={CONTENT_LIMITS.music.artist * 10}
@@ -510,9 +575,10 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {creditFields.map(({ key, label, placeholder }) => (
-                <BookFormField key={key} label={label}>
-                  <input
+                <BookFormField key={key} label={label} error={feedback.fieldError(key)}>
+                  <Input
                     type="text"
+                    name={key}
                     value={formData[key]}
                     onChange={(e) => setFormData((prev) => ({ ...prev, [key]: e.target.value }))}
                     maxLength={CONTENT_LIMITS.music.artist * 10}
@@ -526,6 +592,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <BookFormField
                 label="专辑"
+                error={feedback.fieldError('album')}
                 counter={
                   <CharacterCount
                     current={formData.album.length}
@@ -533,8 +600,9 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                   />
                 }
               >
-                <input
+                <Input
                   type="text"
+                  name="album"
                   value={formData.album}
                   onChange={(e) => setFormData((prev) => ({ ...prev, album: e.target.value }))}
                   maxLength={CONTENT_LIMITS.music.album}
@@ -544,6 +612,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
               </BookFormField>
               <BookFormField
                 label="音频链接"
+                error={feedback.fieldError('audioUrl')}
                 counter={
                   <CharacterCount
                     current={formData.audioUrl.length}
@@ -551,8 +620,9 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                   />
                 }
               >
-                <input
-                  type="text"
+                <Input
+                  type="url"
+                  name="audioUrl"
                   value={formData.audioUrl}
                   onChange={(e) => setFormData((prev) => ({ ...prev, audioUrl: e.target.value }))}
                   maxLength={CONTENT_LIMITS.music.audioUrl}
@@ -565,6 +635,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
             <BookFormField
               label="标签（可选，回车添加）"
               htmlFor="song-tags"
+              error={feedback.fieldError('tags')}
               counter={
                 <CharacterCount
                   current={formData.tagsText.length}
@@ -574,15 +645,21 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
             >
               <TagInput
                 id="song-tags"
+                name="tags"
                 value={splitTagsInput(formData.tagsText)}
-                onChange={(tags) => setFormData((prev) => ({ ...prev, tagsText: tags.join(', ') }))}
+                onChange={(tags) => {
+                  setDirty(true)
+                  feedback.correct('tags')
+                  setFormData((prev) => ({ ...prev, tagsText: tags.join(', ') }))
+                }}
                 suggestions={tagSuggestions}
                 placeholder="输入标签后按回车添加"
               />
             </BookFormField>
 
-            <BookFormField label="播放状态">
-              <select
+            <BookFormField label="播放状态" error={feedback.fieldError('playableOverride')}>
+              <Select
+                name="playableOverride"
                 value={formData.playableOverride}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -595,16 +672,17 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                 <option value="auto">自动判断（默认）</option>
                 <option value="enabled">允许播放</option>
                 <option value="disabled">禁止播放</option>
-              </select>
+              </Select>
               <p className="mt-1 text-xs text-text-muted">
                 禁止播放：前台不显示播放按钮、不解析播放地址；允许播放：即使自动判定失败也按可播放处理。
               </p>
             </BookFormField>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <BookFormField label="发行日期">
-                <input
+              <BookFormField label="发行日期" error={feedback.fieldError('releaseDate')}>
+                <Input
                   type="date"
+                  name="releaseDate"
                   value={formData.releaseDate}
                   onChange={(e) =>
                     setFormData((prev) => ({ ...prev, releaseDate: e.target.value }))
@@ -612,11 +690,12 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                   className={bookCompactInputClass}
                 />
               </BookFormField>
-              <BookFormField label="时长（毫秒）">
-                <input
+              <BookFormField label="时长（毫秒）" error={feedback.fieldError('durationMs')}>
+                <Input
                   type="number"
                   min={0}
                   step={1}
+                  name="durationMs"
                   value={formData.durationMs}
                   onChange={(e) => setFormData((prev) => ({ ...prev, durationMs: e.target.value }))}
                   placeholder="例如 226000"
@@ -631,6 +710,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
           <div className="space-y-4">
             <BookFormField
               label="歌词"
+              error={feedback.fieldError('lyric')}
               counter={
                 <CharacterCount
                   current={(formData.lyric || '').length}
@@ -638,7 +718,8 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
                 />
               }
             >
-              <textarea
+              <Textarea
+                name="lyric"
                 value={formData.lyric || ''}
                 onChange={(e) => setFormData((prev) => ({ ...prev, lyric: e.target.value }))}
                 maxLength={CONTENT_LIMITS.music.lyric}
@@ -649,6 +730,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
             </BookFormField>
             <BookFormField
               label="歌曲描述"
+              error={feedback.fieldError('description')}
               counter={
                 <CharacterCount
                   current={(formData.description || '').length}
@@ -657,6 +739,7 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
               }
             >
               <MarkdownEditor
+                name="description"
                 value={formData.description || ''}
                 onChange={(value) => setFormData((prev) => ({ ...prev, description: value }))}
                 height="260px"
@@ -669,150 +752,161 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
           </div>
         </BookEditorSection>
 
-        <BookEditorSection title="平台链接">
-          <div className="space-y-4">
-            <button
-              type="button"
-              onClick={() => setPlatformExpanded((prev) => !prev)}
-              className="flex w-full items-center justify-between rounded border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] p-3 transition-colors hover:border-brand-gold/50 hover:text-brand-gold"
-            >
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-text-primary">关联平台</span>
-                {linkedPlatforms.length > 0 && (
-                  <span className="rounded-sm border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-1.5 py-0.5 text-xs font-medium text-brand-gold">
-                    已关联 {linkedPlatforms.length} 个
-                  </span>
-                )}
-              </div>
-              {platformExpanded ? (
-                <ChevronUp size={16} className="text-text-muted" />
-              ) : (
-                <ChevronDown size={16} className="text-text-muted" />
-              )}
-            </button>
-
-            {platformExpanded && (
-              <div className="grid grid-cols-1 gap-2">
-                {platformFields.map((platform) => {
-                  const currentId = platformSourceIds[platform.platform] || ''
-                  const isLinked = Boolean(currentId)
-                  return (
-                    <div
-                      key={platform.platform}
-                      className={`${bookPanelClass} grid grid-cols-1 gap-2 p-3 sm:grid-cols-[6rem_minmax(0,1fr)_auto_auto] sm:items-center`}
-                    >
-                      <span className="w-24 shrink-0 text-xs text-text-secondary">
-                        {platform.label}
-                      </span>
-                      <input
-                        type="text"
-                        value={currentId}
-                        onChange={(e) => handlePlatformIdChange(platform.platform, e.target.value)}
-                        maxLength={CONTENT_LIMITS.music.platformId}
-                        placeholder={isLinked ? '已关联' : '输入平台歌曲ID'}
-                        className={`${bookCompactInputClass} flex-1`}
-                      />
-                      {isLinked && (
-                        <IconButton asChild variant="ghost" aria-label={`打开${platform.label}`}>
-                          <a
-                            href={getPlatformExternalUrl(platform.platform, currentId) || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`打开${platform.label}`}
-                          >
-                            <ExternalLink size={14} />
-                          </a>
-                        </IconButton>
-                      )}
-                      <Button
-                        variant="secondary"
-                        type="button"
-                        onClick={() => setMatchingPlatform(platform.platform)}
-                      >
-                        <Search size={13} />
-                        匹配
-                      </Button>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-
-            <div className={`${bookPanelClass} space-y-3 p-3`}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium text-text-primary">自定义平台链接</p>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    例如哔哩哔哩、5sing 或其他发布平台
-                  </p>
+        <FieldGroup
+          name="customPlatformLinks"
+          aria-label="平台链接"
+          error={feedback.fieldError('customPlatformLinks')}
+        >
+          <BookEditorSection title="平台链接">
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setPlatformExpanded((prev) => !prev)}
+                className="flex w-full items-center justify-between rounded border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] p-3 transition-colors hover:border-brand-gold/50 hover:text-brand-gold"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-text-primary">关联平台</span>
+                  {linkedPlatforms.length > 0 && (
+                    <span className="rounded-sm border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-1.5 py-0.5 text-xs font-medium text-brand-gold">
+                      已关联 {linkedPlatforms.length} 个
+                    </span>
+                  )}
                 </div>
-                <Button variant="primary" type="button" onClick={handleAddCustomPlatformLink}>
-                  <Plus size={13} /> 添加链接
-                </Button>
-              </div>
+                {platformExpanded ? (
+                  <ChevronUp size={16} className="text-text-muted" />
+                ) : (
+                  <ChevronDown size={16} className="text-text-muted" />
+                )}
+              </button>
 
-              {customPlatformLinks.length > 0 ? (
-                <div className="space-y-2">
-                  {customPlatformLinks.map((link, index) => {
-                    const previewUrl = normalizeCustomPlatformLinkUrl(link.url)
+              {platformExpanded && (
+                <div className="grid grid-cols-1 gap-2">
+                  {platformFields.map((platform) => {
+                    const currentId = platformSourceIds[platform.platform] || ''
+                    const isLinked = Boolean(currentId)
                     return (
-                      <div key={`custom-link-${index}`} className={`${bookPanelClass} p-3`}>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_minmax(0,1fr)_auto_auto] sm:items-center">
-                          <input
-                            type="text"
-                            value={link.label}
-                            onChange={(e) =>
-                              handleCustomPlatformLinkChange(index, 'label', e.target.value)
-                            }
-                            maxLength={CONTENT_LIMITS.music.customPlatformLabel}
-                            placeholder="平台名称，例如 Bilibili"
-                            className={bookCompactInputClass}
-                          />
-                          <input
-                            type="text"
-                            value={link.url}
-                            onChange={(e) =>
-                              handleCustomPlatformLinkChange(index, 'url', e.target.value)
-                            }
-                            maxLength={CONTENT_LIMITS.music.customPlatformUrl}
-                            placeholder="链接地址"
-                            className={bookCompactInputClass}
-                          />
-                          {previewUrl ? (
-                            <IconButton asChild variant="ghost" aria-label="打开自定义平台链接">
-                              <a
-                                href={previewUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="打开自定义平台链接"
-                              >
-                                <ExternalLink size={14} />
-                              </a>
-                            </IconButton>
-                          ) : (
-                            <span aria-hidden="true" className="hidden h-9 w-9 sm:block" />
-                          )}
-                          <IconButton
-                            variant="ghost"
-                            type="button"
-                            onClick={() => handleRemoveCustomPlatformLink(index)}
-                            aria-label="删除自定义平台链接"
-                          >
-                            <Trash2 size={14} />
+                      <div
+                        key={platform.platform}
+                        className={`${bookPanelClass} grid grid-cols-1 gap-2 p-3 sm:grid-cols-[6rem_minmax(0,1fr)_auto_auto] sm:items-center`}
+                      >
+                        <span className="w-24 shrink-0 text-xs text-text-secondary">
+                          {platform.label}
+                        </span>
+                        <Input
+                          type="text"
+                          value={currentId}
+                          onChange={(e) =>
+                            handlePlatformIdChange(platform.platform, e.target.value)
+                          }
+                          maxLength={CONTENT_LIMITS.music.platformId}
+                          placeholder={isLinked ? '已关联' : '输入平台歌曲ID'}
+                          className={`${bookCompactInputClass} flex-1`}
+                        />
+                        {isLinked && (
+                          <IconButton asChild variant="ghost" aria-label={`打开${platform.label}`}>
+                            <a
+                              href={getPlatformExternalUrl(platform.platform, currentId) || '#'}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`打开${platform.label}`}
+                            >
+                              <ExternalLink size={14} />
+                            </a>
                           </IconButton>
-                        </div>
+                        )}
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          onClick={() => {
+                            setMatchingPlatform(platform.platform)
+                            match.setOpen(true)
+                          }}
+                        >
+                          <Search size={13} />
+                          匹配
+                        </Button>
                       </div>
                     )
                   })}
                 </div>
-              ) : (
-                <div className="rounded border border-dashed border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-3 py-4 text-center text-xs text-text-muted">
-                  暂无自定义平台链接
-                </div>
               )}
+
+              <div className={`${bookPanelClass} space-y-3 p-3`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-text-primary">自定义平台链接</p>
+                    <p className="mt-0.5 text-xs text-text-muted">
+                      例如哔哩哔哩、5sing 或其他发布平台
+                    </p>
+                  </div>
+                  <Button variant="primary" type="button" onClick={handleAddCustomPlatformLink}>
+                    <Plus size={13} /> 添加链接
+                  </Button>
+                </div>
+
+                {customPlatformLinks.length > 0 ? (
+                  <div className="space-y-2">
+                    {customPlatformLinks.map((link, index) => {
+                      const previewUrl = normalizeCustomPlatformLinkUrl(link.url)
+                      return (
+                        <div key={`custom-link-${index}`} className={`${bookPanelClass} p-3`}>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[9rem_minmax(0,1fr)_auto_auto] sm:items-center">
+                            <Input
+                              type="text"
+                              value={link.label}
+                              onChange={(e) =>
+                                handleCustomPlatformLinkChange(index, 'label', e.target.value)
+                              }
+                              maxLength={CONTENT_LIMITS.music.customPlatformLabel}
+                              placeholder="平台名称，例如 Bilibili"
+                              className={bookCompactInputClass}
+                            />
+                            <Input
+                              type="text"
+                              value={link.url}
+                              onChange={(e) =>
+                                handleCustomPlatformLinkChange(index, 'url', e.target.value)
+                              }
+                              maxLength={CONTENT_LIMITS.music.customPlatformUrl}
+                              placeholder="链接地址"
+                              className={bookCompactInputClass}
+                            />
+                            {previewUrl ? (
+                              <IconButton asChild variant="ghost" aria-label="打开自定义平台链接">
+                                <a
+                                  href={previewUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label="打开自定义平台链接"
+                                >
+                                  <ExternalLink size={14} />
+                                </a>
+                              </IconButton>
+                            ) : (
+                              <span aria-hidden="true" className="hidden h-9 w-9 sm:block" />
+                            )}
+                            <IconButton
+                              variant="ghost"
+                              type="button"
+                              onClick={() => handleRemoveCustomPlatformLink(index)}
+                              aria-label="删除自定义平台链接"
+                            >
+                              <Trash2 size={14} />
+                            </IconButton>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded border border-dashed border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-3 py-4 text-center text-xs text-text-muted">
+                    暂无自定义平台链接
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </BookEditorSection>
+          </BookEditorSection>
+        </FieldGroup>
 
         {isEdit && song && (
           <div className={`${bookPanelClass} p-3`}>
@@ -833,12 +927,17 @@ export const SongFormModal = ({ open, onClose, onSuccess, mode, song }: SongForm
             </div>
           </div>
         )}
+        {feedback.message && (
+          <p role="alert" className="theme-text-error">
+            {feedback.message}
+          </p>
+        )}
       </FormModal>
 
-      {matchingPlatform && (
+      {match.open && matchingPlatform && (
         <MatchSuggestionModal
           open={true}
-          onClose={() => setMatchingPlatform(null)}
+          onClose={() => match.setOpen(false)}
           title={formData.title}
           artist={formatMusicCredits(normalizeStringListInput(formData.artists), '未知歌手')}
           targetPlatform={matchingPlatform}

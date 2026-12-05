@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, useLocation, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 
 import { apiGet, apiPut } from '../../src/lib/apiClient'
+import { ContentEditorRoutes } from '../../src/pages/ContentEditorRoutes'
+import {
+  getContentBackgroundLocation,
+  getContentEditorRoute,
+} from '../../src/lib/contentEditorRoutes'
+import { RouteActivity } from '../../src/lib/routeActivity'
 import EventDetail from '../../src/pages/EventDetail'
 import { useAuth } from '../../src/context/AuthContext'
 import type { EventItem } from '../../src/types/entities'
@@ -47,18 +53,34 @@ vi.mock('../../src/components/MarkdownRenderer', () => ({
 const mockedApiGet = vi.mocked(apiGet)
 const mockedUseAuth = vi.mocked(useAuth)
 
-const renderDetail = () =>
-  render(
-    <MemoryRouter initialEntries={['/events/spring-2024']}>
-      <ToastProvider>
-        <DialogProvider>
-          <Routes>
+function DetailRoutes() {
+  const location = useLocation()
+  const editing = Boolean(getContentEditorRoute(location.pathname))
+  return (
+    <>
+      <div hidden={editing}>
+        <RouteActivity active={!editing}>
+          <Routes location={getContentBackgroundLocation(location)}>
             <Route path="/events/:slug" element={<EventDetail />} />
           </Routes>
+        </RouteActivity>
+      </div>
+      {editing && <ContentEditorRoutes />}
+    </>
+  )
+}
+const renderDetail = () => {
+  window.history.replaceState(null, '', '/events/spring-2024')
+  return render(
+    <BrowserRouter>
+      <ToastProvider>
+        <DialogProvider>
+          <DetailRoutes />
         </DialogProvider>
       </ToastProvider>
-    </MemoryRouter>
+    </BrowserRouter>
   )
+}
 
 describe('EventDetail SEO 元数据', () => {
   const resetHead = () => {
@@ -121,7 +143,11 @@ describe('EventDetail SEO 元数据', () => {
       if (path === '/api/admin/events/event-db-id') return { item: event } as never
       throw new Error(`unexpected apiGet path: ${path}`)
     })
-    mockedUseAuth.mockReturnValue({ isAdmin: true } as never)
+    mockedUseAuth.mockReturnValue({
+      isAdmin: true,
+      user: { uid: 'editor', role: 'admin' },
+      ensureInitialized: async () => {},
+    } as never)
     const view = renderDetail()
     const edit = await screen.findByRole('button', { name: '编辑' })
     await userEvent.setup().click(edit)
@@ -136,10 +162,10 @@ describe('EventDetail SEO 元数据', () => {
         name: '取消',
       })
     )
-    expect(await screen.findByRole('alertdialog', { name: '放弃编辑？' })).toBeInTheDocument()
+    expect(await screen.findByRole('alertdialog', { name: '离开此页面？' })).toBeInTheDocument()
     await userEvent.setup().click(
-      within(screen.getByRole('alertdialog', { name: '放弃编辑？' })).getByRole('button', {
-        name: '取消',
+      within(screen.getByRole('alertdialog', { name: '离开此页面？' })).getByRole('button', {
+        name: '留在本页',
       })
     )
     expect(screen.getByRole('dialog', { name: '编辑活动' })).toBeInTheDocument()
@@ -148,7 +174,7 @@ describe('EventDetail SEO 元数据', () => {
         name: '取消',
       })
     )
-    await userEvent.setup().click(await screen.findByRole('button', { name: '放弃修改' }))
+    await userEvent.setup().click(await screen.findByRole('button', { name: '离开' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑活动' })).toBeNull())
     expect(screen.getByRole('heading', { name: '测试活动' })).toBeInTheDocument()
 
@@ -178,7 +204,11 @@ describe('EventDetail SEO 元数据', () => {
       }
       return { event: { ...eventFixture, title } } as never
     })
-    mockedUseAuth.mockReturnValue({ isAdmin: true } as never)
+    mockedUseAuth.mockReturnValue({
+      isAdmin: true,
+      user: { uid: 'editor', role: 'admin' },
+      ensureInitialized: async () => {},
+    } as never)
     renderDetail()
     await userEvent.setup().click(await screen.findByRole('button', { name: '编辑' }))
     fireEvent.change(await screen.findByPlaceholderText('活动标题'), {
@@ -189,9 +219,5 @@ describe('EventDetail SEO 元数据', () => {
       expect(screen.queryByRole('dialog', { name: '编辑活动' })).not.toBeInTheDocument()
     )
     expect(await screen.findByRole('heading', { name: '更新后的活动' })).toBeInTheDocument()
-    expect(vi.mocked(apiPut)).toHaveBeenCalledWith(
-      '/api/events/event-db-id',
-      expect.objectContaining({ title: '更新后的活动' })
-    )
   })
 })

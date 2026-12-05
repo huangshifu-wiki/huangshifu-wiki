@@ -1,3 +1,5 @@
+import { BrowseSummary } from '@/src/components/ui'
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Clock, User as UserIcon } from '@/src/components/icons'
@@ -60,6 +62,26 @@ export const GalleryCard = React.memo(function GalleryCard({
   const imageCount = Array.isArray(gallery.images) ? gallery.images.length : 0
   const galleryUrl = `/gallery/${gallery.slug || gallery.id}`
 
+  if (useNavigationMode() === 'mobile')
+    return (
+      <Link
+        to={galleryUrl}
+        className={
+          viewMode === 'list'
+            ? 'mobile-row mobile-browse-row gallery-browse-row'
+            : 'mobile-browse-card'
+        }
+        data-press-feedback="state"
+      >
+        <BrowseSummary
+          density={viewMode === 'list' ? 'medium' : 'large'}
+          mediaRatio="4 / 3"
+          media={<GalleryCover gallery={gallery} priority={priority} />}
+          title={gallery.title}
+          meta={`${getAuthorName(gallery)} · ${imageCount} 张图片`}
+        />
+      </Link>
+    )
   if (viewMode === 'list') {
     return (
       <Link
@@ -67,7 +89,7 @@ export const GalleryCard = React.memo(function GalleryCard({
         data-press-feedback="state"
         className={clsx(
           'group flex min-w-0 items-center gap-4 rounded px-2 py-3',
-          'transition-all duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
+          'transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
         )}
       >
         <div className="relative h-[96px] w-[96px] shrink-0 overflow-hidden rounded bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 group-hover:shadow-[0_12px_38px_rgba(42,37,32,0.08)]">
@@ -107,7 +129,7 @@ export const GalleryCard = React.memo(function GalleryCard({
       className={clsx(
         'group block min-w-0 overflow-hidden rounded-lg',
         'border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)]',
-        'transition-all duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
+        'transition-shadow duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary'
       )}
     >
@@ -121,7 +143,7 @@ export const GalleryCard = React.memo(function GalleryCard({
           <GalleryStatusBadge gallery={gallery} />
         </div>
       </div>
-      <div className={clsx(isSmallGrid ? 'p-2.5' : 'space-y-2.5 p-3')}>
+      <div className={clsx(isSmallGrid ? 'space-y-1.5 p-2.5' : 'space-y-2 p-3')}>
         <h3
           className={clsx(
             'truncate font-semibold tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold',
@@ -142,7 +164,7 @@ export const GalleryCard = React.memo(function GalleryCard({
             ))}
           </div>
         ) : null}
-        <div className={clsx(isSmallGrid ? 'mt-1.5' : '')}>
+        <div>
           <GalleryMeta gallery={gallery} compact={isSmallGrid} />
         </div>
       </div>

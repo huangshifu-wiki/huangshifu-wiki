@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { formatVideoDateTime, isValidVideoTimeString } from '../../src/lib/videoFormat'
+import {
+  formatVideoDate,
+  formatVideoDateTime,
+  isValidVideoTimeString,
+} from '../../src/lib/videoFormat'
 import { videoWriteSchema } from '../../src/server/schemas/video.schema'
 
 describe('videoWriteSchema', () => {
@@ -102,15 +106,50 @@ describe('videoWriteSchema', () => {
 
 describe('videoFormat 日期时间工具', () => {
   it.each([
-    { input: '2025-05-01', expectedValid: true, expectedText: '2025-05-01（周四）' },
-    { input: '2025-05-01T19:30', expectedValid: true, expectedText: '2025-05-01（周四）19:30' },
-    { input: '0001-01-01', expectedValid: true, expectedText: '0001-01-01（周一）' },
-    { input: null, expectedValid: false, expectedText: '' },
-    { input: '   ', expectedValid: false, expectedText: '' },
-  ])('格式化与校验 $input', ({ input, expectedValid, expectedText }) => {
-    if (input !== null) {
-      expect(isValidVideoTimeString(input)).toBe(expectedValid)
+    {
+      input: '2025-05-01',
+      expectedValid: true,
+      expectedText: '2025-05-01（周四）',
+      expectedNoWeekday: '2025-05-01',
+      expectedDate: '2025-05-01',
+    },
+    {
+      input: '2025-05-01T19:30',
+      expectedValid: true,
+      expectedText: '2025-05-01（周四）19:30',
+      expectedNoWeekday: '2025-05-01 19:30',
+      expectedDate: '2025-05-01',
+    },
+    {
+      input: '0001-01-01',
+      expectedValid: true,
+      expectedText: '0001-01-01（周一）',
+      expectedNoWeekday: '0001-01-01',
+      expectedDate: '0001-01-01',
+    },
+    {
+      input: null,
+      expectedValid: false,
+      expectedText: '',
+      expectedNoWeekday: '',
+      expectedDate: '',
+    },
+    {
+      input: '   ',
+      expectedValid: false,
+      expectedText: '',
+      expectedNoWeekday: '',
+      expectedDate: '',
+    },
+  ])(
+    '格式化与校验 $input',
+    ({ input, expectedValid, expectedText, expectedNoWeekday, expectedDate }) => {
+      if (input !== null) {
+        expect(isValidVideoTimeString(input)).toBe(expectedValid)
+      }
+      expect(formatVideoDateTime(input)).toBe(expectedText)
+      expect(formatVideoDateTime(input, { includeWeekday: false })).toBe(expectedNoWeekday)
+      expect(formatVideoDate(input)).toBe(expectedDate)
     }
-    expect(formatVideoDateTime(input)).toBe(expectedText)
-  })
+  )
 })

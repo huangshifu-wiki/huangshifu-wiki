@@ -188,6 +188,39 @@ describe('Wiki API', () => {
     expect(visitorDetailResponse.status).toBe(404)
   })
 
+  it.each([
+    ['匿名', null, false],
+    ['普通读者', 'user', false],
+    ['最近编辑者', 'editor', true],
+    ['管理员', 'admin', true],
+  ] as const)('历史列表与版本预览返回%s的回滚权限', async (_label, role, allowed) => {
+    const editor = role === 'editor' || role === 'admin' ? normalUser.user : adminUser.user
+    const page = await createTestWikiPage({
+      slug: await nextTestNumericSlug(),
+      title: `${WIKI_TITLE_PREFIX} Rollback Permission`,
+      authorUid: editor.uid,
+    })
+    const revision = await prisma.wikiRevision.create({
+      data: {
+        pageSlug: page.slug,
+        title: page.title,
+        content: page.content,
+        editorUid: editor.uid,
+        editorName: editor.displayName,
+      },
+    })
+    const account = role === 'admin' ? adminUser : normalUser
+    const client = role
+      ? (await createAuthenticatedAgent(account.user.email, account.plainPassword)).agent
+      : request(app)
+    const base = `/api/wiki/${page.slug}`
+    for (const path of ['/history', `/revisions/${revision.id}`]) {
+      const response = await client.get(base + path)
+      expect(response.status).toBe(200)
+      expect(response.body.canRollback).toBe(allowed)
+    }
+  })
+
   it('creates pages with review-aware defaults and rejects anonymous writes', async () => {
     const { agent: userAgent, xsrfToken: userXsrfToken } = await createAuthenticatedAgent(
       normalUser.user.email,

@@ -1,229 +1,105 @@
 // @vitest-environment jsdom
-import React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AlbumFormModal } from '../../../src/components/AlbumFormModal'
-import { ToastProvider } from '../../../src/components/Toast'
-import { DialogProvider } from '../../../src/components/Dialog'
-import type { AdminDataItem } from '../../../src/types/entities'
-import { apiPatch, apiPost } from '../../../src/lib/apiClient'
-
-vi.mock('../../../src/lib/apiClient', () => ({
-  apiGet: vi.fn().mockResolvedValue({ tags: [] }),
-  apiPatch: vi.fn(),
-  apiPost: vi.fn(),
-  invalidateMusicApiCaches: vi.fn(),
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { createAppApi, closeAppApi, renderAppAt, readBody } from '../../setup/localApp'
+import type { LocalApi } from '../../setup/localApi'
+let api: LocalApi
+const sources = ['123', '456'].map((id, index) => ({
+  resourceType: 'album',
+  platform: 'netease',
+  sourceId: id,
+  sourceUrl: `https://custom.example/${id}`,
+  isPrimary: index === 0,
 }))
-
-const mockedApiPost = vi.mocked(apiPost)
-const mockedApiPatch = vi.mocked(apiPatch)
-
-const renderModal = (overrides: Partial<React.ComponentProps<typeof AlbumFormModal>> = {}) =>
-  render(
-    <ToastProvider>
-      <DialogProvider>
-        <AlbumFormModal
-          open
-          mode="create"
-          album={null}
-          onClose={vi.fn()}
-          onSuccess={vi.fn()}
-          {...overrides}
-        />
-      </DialogProvider>
-    </ToastProvider>
+let record: {
+  docId: string
+  slug: string
+  title: string
+  artist: string
+  description: string
+  releaseDate: string | null
+  sources: typeof sources
+}
+let duplicates: unknown[]
+beforeEach(async () => {
+  api = await createAppApi()
+  duplicates = []
+  record = {
+    docId: 'album-1',
+    slug: '17',
+    title: '旧专辑',
+    artist: '黄诗扶',
+    description: '',
+    releaseDate: null,
+    sources,
+  }
+  api.json('/api/admin/music', { data: [], total: 0 })
+  api.json('/api/albums/tags', { tags: [] })
+  api.handlers.set('/api/admin/albums', (_req, res) =>
+    res.end(JSON.stringify({ data: [record], total: 1 }))
   )
-
-describe('AlbumFormModal', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockedApiPost.mockResolvedValue({})
-  })
-
-  it('标题或艺术家为空时不发创建请求', async () => {
-    const user = userEvent.setup()
-    renderModal()
-
-    await user.click(screen.getByRole('button', { name: '创建' }))
-    expect(mockedApiPost).not.toHaveBeenCalled()
-
-    await user.type(screen.getByLabelText('专辑标题 *'), '手动专辑')
-    await user.click(screen.getByRole('button', { name: '创建' }))
-    expect(mockedApiPost).not.toHaveBeenCalled()
-  })
-
-  it('成功提交专辑信息并触发成功回调', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    renderModal({ onClose, onSuccess })
-
-    await user.type(screen.getByLabelText('专辑标题 *'), '  手动测试专辑  ')
-    await user.type(screen.getByLabelText('艺术家 *'), '  黄诗扶  ')
-    await user.type(screen.getByLabelText('专辑简介'), '  简介  ')
-    await user.type(screen.getByLabelText('发行日期'), '2026-07-30')
-    await user.click(screen.getByRole('button', { name: '创建' }))
-
-    await waitFor(() => expect(mockedApiPost).toHaveBeenCalledOnce())
-    expect(mockedApiPost).toHaveBeenCalledWith('/api/albums', {
-      title: '手动测试专辑',
-      artist: '黄诗扶',
-      description: '简介',
-      releaseDate: '2026-07-30',
-      tags: [],
-      sources: [],
+  for (const path of ['/api/albums', '/api/albums/album-1'])
+    api.handlers.set(path, async (req, res) => {
+      Object.assign(record, await readBody(req))
+      res.end(JSON.stringify({ album: record, duplicates }))
     })
-    expect(onSuccess).toHaveBeenCalledOnce()
-    expect(onClose).toHaveBeenCalledOnce()
+})
+afterEach(async () => closeAppApi(api))
+const open = async (edit = false) => {
+  renderAppAt('/admin/music?musicTab=albums')
+  fireEvent.click(
+    await screen.findByRole('button', { name: edit ? '编辑' : '添加专辑' }, { timeout: 5000 })
+  )
+  return screen.findByRole('textbox', { name: '专辑标题' }, { timeout: 5000 })
+}
+const fill = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
+it('必填错误归于字段，更正后持久化去除首尾空白的信息并返回专辑列表', async () => {
+  const title = await open()
+  const create = screen.getByRole('button', { name: '创建' })
+  fireEvent.click(create)
+  expect(title).toHaveFocus()
+  expect(title).toHaveAccessibleDescription('请输入专辑标题')
+  fill(title, '  手动专辑  ')
+  fireEvent.click(create)
+  const artist = screen.getByRole('textbox', { name: '艺术家' })
+  expect(artist).toHaveFocus()
+  expect(artist).toHaveAccessibleDescription('请输入艺术家名称')
+  expect(api.requests).not.toContain('/api/albums')
+  fill(artist, ' 黄诗扶 ')
+  fill(screen.getByLabelText('专辑简介'), ' 简介 ')
+  fill(screen.getByLabelText('发行日期'), '2026-07-30')
+  fireEvent.click(create)
+  await waitFor(() => expect(screen.getByRole('link', { name: '手动专辑' })).toBeVisible())
+  expect(window.location.search).toBe('?musicTab=albums')
+  expect(record).toMatchObject({
+    artist: '黄诗扶',
+    description: '简介',
+    releaseDate: '2026-07-30',
+    sources: [],
   })
-
-  it('重复来源时弹窗提醒，确认后才触发成功回调', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    mockedApiPost.mockResolvedValue({
-      duplicates: [
-        {
-          platform: 'netease',
-          sourceId: '123456',
-          album: { docId: 'album-x', title: '已有专辑' },
-        },
-      ],
-    })
-    renderModal({ onClose, onSuccess })
-
-    await user.type(screen.getByLabelText('专辑标题 *'), '共享来源专辑')
-    await user.type(screen.getByLabelText('艺术家 *'), '黄诗扶')
-    await user.click(screen.getByRole('button', { name: '创建' }))
-
-    await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('平台ID重复提醒'))
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('已被专辑「已有专辑」使用')
-    expect(onSuccess).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
-
-    await user.click(screen.getByRole('button', { name: '知道了' }))
-    expect(onSuccess).toHaveBeenCalledOnce()
-    expect(onClose).toHaveBeenCalledOnce()
-  })
-
-  it('编辑模式更新时同样处理重复提醒', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    mockedApiPatch.mockResolvedValue({
-      duplicates: [
-        {
-          platform: 'tencent',
-          sourceId: '8888',
-          album: { docId: 'album-y', title: '另一专辑' },
-        },
-      ],
-    })
-    renderModal({
-      mode: 'edit',
-      album: {
-        docId: 'album-1',
-        title: '旧专辑',
-        artist: '黄诗扶',
-        sources: [],
-      } as unknown as AdminDataItem,
-      onClose,
-      onSuccess,
-    })
-
-    await user.click(screen.getByRole('button', { name: '保存' }))
-
-    await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('平台ID重复提醒'))
-    expect(onSuccess).not.toHaveBeenCalled()
-
-    await user.click(screen.getByRole('button', { name: '知道了' }))
-    expect(onSuccess).toHaveBeenCalledOnce()
-    expect(onClose).toHaveBeenCalledOnce()
-  })
-  it('编辑基本信息时保留全部来源元数据', async () => {
-    const user = userEvent.setup()
-    mockedApiPatch.mockResolvedValue({})
-    renderModal({
-      mode: 'edit',
-      album: {
-        docId: 'album-1',
-        title: '旧专辑',
-        artist: '黄诗扶',
-        sources: [
-          {
-            id: 'source-1',
-            resourceType: 'album',
-            platform: 'netease',
-            sourceId: '123',
-            sourceUrl: 'https://custom.example/123',
-            isPrimary: true,
-          },
-          {
-            id: 'source-2',
-            resourceType: 'album',
-            platform: 'netease',
-            sourceId: '456',
-            sourceUrl: 'https://custom.example/456',
-            isPrimary: false,
-          },
-        ],
-      } as unknown as AdminDataItem,
-    })
-
-    await user.type(screen.getByLabelText('专辑简介'), '新增简介')
-    await user.click(screen.getByRole('button', { name: '保存' }))
-
-    await waitFor(() => expect(mockedApiPatch).toHaveBeenCalledOnce())
-    expect(mockedApiPatch).toHaveBeenCalledWith('/api/albums/album-1', {
-      title: '旧专辑',
-      artist: '黄诗扶',
-      description: '新增简介',
-      releaseDate: null,
-      tags: [],
-      sources: [
-        {
-          resourceType: 'album',
-          platform: 'netease',
-          sourceId: '123',
-          sourceUrl: 'https://custom.example/123',
-          isPrimary: true,
-        },
-        {
-          resourceType: 'album',
-          platform: 'netease',
-          sourceId: '456',
-          sourceUrl: 'https://custom.example/456',
-          isPrimary: false,
-        },
-      ],
-    })
-  })
-
-  it('Esc 关闭提醒弹窗时保存流程继续并给出成功反馈', async () => {
-    const user = userEvent.setup()
-    const onClose = vi.fn()
-    const onSuccess = vi.fn()
-    mockedApiPost.mockResolvedValue({
-      duplicates: [
-        {
-          platform: 'netease',
-          sourceId: '123456',
-          album: { docId: 'album-x', title: '已有专辑' },
-        },
-      ],
-    })
-    renderModal({ onClose, onSuccess })
-
-    await user.type(screen.getByLabelText('专辑标题 *'), '共享来源专辑')
-    await user.type(screen.getByLabelText('艺术家 *'), '黄诗扶')
-    await user.click(screen.getByRole('button', { name: '创建' }))
-
-    await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('平台ID重复提醒'))
-    await user.keyboard('{Escape}')
-
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(screen.getByText('专辑已创建')).toBeInTheDocument()
-  })
+})
+it.each([
+  ['new', '知道了'],
+  ['edit', 'Escape'],
+] as const)('专辑 %s 的重复来源提示经 %s 返回；保留原有来源元数据', async (mode, exit) => {
+  duplicates = [
+    { platform: 'netease', sourceId: '123', album: { docId: 'other', title: '已有专辑' } },
+  ]
+  const edit = mode === 'edit'
+  const title = await open(edit)
+  fill(title, '共享来源专辑')
+  if (!edit) fill(screen.getByRole('textbox', { name: '艺术家' }), '黄诗扶')
+  fireEvent.click(screen.getByRole('button', { name: edit ? '保存' : '创建' }))
+  const alert = await screen.findByRole('alertdialog', { name: '平台ID重复提醒' })
+  expect(alert).toHaveTextContent('已被专辑「已有专辑」使用')
+  expect(window.location.pathname + window.location.search).toBe('/admin/music?musicTab=albums')
+  if (exit === '知道了') fireEvent.click(within(alert).getByRole('button', { name: '知道了' }))
+  else {
+    await waitFor(() => expect(within(alert).getByRole('button', { name: '知道了' })).toHaveFocus())
+    await userEvent.keyboard('{Escape}')
+  }
+  await waitFor(() => expect(screen.getByRole('link', { name: '共享来源专辑' })).toBeVisible())
+  expect(window.location.pathname + window.location.search).toBe('/admin/music?musicTab=albums')
+  expect(record.sources).toEqual(edit ? sources : [])
 })

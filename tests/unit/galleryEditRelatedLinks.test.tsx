@@ -1,45 +1,11 @@
 // @vitest-environment jsdom
-import React from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-import GalleryEdit from '../../src/pages/GalleryEdit'
-import { apiGet, apiPatch } from '../../src/lib/apiClient'
+import { fireEvent, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createAppApi, closeAppApi, renderAppAt, readBody } from '../setup/localApp'
+import type { LocalApi } from '../setup/localApi'
 import type { GalleryItem } from '../../src/types/entities'
-
-const toastShow = vi.hoisted(() => vi.fn())
-
-vi.mock('../../src/lib/apiClient', () => ({
-  apiGet: vi.fn(),
-  apiPost: vi.fn(),
-  apiPatch: vi.fn(),
-  apiDelete: vi.fn(),
-  invalidateApiCacheByPrefix: vi.fn(),
-}))
-vi.mock('../../src/hooks/useTagSuggestions', () => ({ useTagSuggestions: () => [] }))
-vi.mock('../../src/components/Toast', () => ({ useToast: () => ({ show: toastShow }) }))
-vi.mock('../../src/components/Dialog', () => ({ useDialog: () => ({ confirm: vi.fn() }) }))
-vi.mock('../../src/components/LocationTagInput', () => ({ LocationTagInput: () => null }))
-vi.mock('../../src/components/MarkdownEditor', () => ({
-  default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea aria-label="图集描述" value={value} onChange={(e) => onChange(e.target.value)} />
-  ),
-}))
-vi.mock('../../src/components/SmartImage', () => ({
-  SmartImage: ({ src, alt }: { src?: string | null; alt?: string }) => (
-    <img src={src || undefined} alt={alt} />
-  ),
-}))
-vi.mock('../../src/context/AuthContext', () => ({
-  useAuth: () => ({
-    user: { uid: 'user-1', role: 'user' },
-    isAdmin: false,
-    isBanned: false,
-    loading: false,
-  }),
-}))
-
+let api: LocalApi
+let saved: GalleryItem
 const galleryFixture = {
   id: 'gallery-1',
   slug: '1024',
@@ -77,31 +43,26 @@ const labelInputs = () => screen.getAllByLabelText('相关链接名称')
 const urlInputs = () => screen.getAllByLabelText('相关链接地址')
 
 describe('GalleryEdit 相关链接', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(apiGet).mockImplementation((path: string) => {
-      if (path === '/api/config/gallery-access') {
-        return Promise.resolve({ adminOnly: false }) as never
-      }
-      if (path === '/api/galleries/gallery-1') {
-        return Promise.resolve({ gallery: galleryFixture }) as never
-      }
-      return Promise.resolve({}) as never
-    })
-    vi.mocked(apiPatch).mockResolvedValue({ gallery: galleryFixture } as never)
-  })
-
-  const renderPage = async () => {
-    render(
-      <MemoryRouter initialEntries={['/gallery/gallery-1/edit']}>
-        <Routes>
-          <Route path="/gallery/:galleryId/edit" element={<GalleryEdit />} />
-        </Routes>
-      </MemoryRouter>
+  beforeEach(async () => {
+    api = await createAppApi('user')
+    saved = { ...galleryFixture, authorUid: 'editor-1' }
+    api.json('/api/config/gallery-access', { adminOnly: false })
+    api.json('/api/galleries/tags', { tags: [] })
+    api.json('/api/galleries', { galleries: [] })
+    api.json('/api/galleries/gallery-1/comments', { comments: [] })
+    api.handlers.set('/api/galleries/1024', (_req, res) =>
+      res.end(JSON.stringify({ gallery: saved }))
     )
-    await screen.findByDisplayValue('春日图集')
+    api.handlers.set('/api/galleries/gallery-1', async (req, res) => {
+      saved = { ...saved, ...(await readBody(req)) }
+      res.end(JSON.stringify({ gallery: saved }))
+    })
+  })
+  afterEach(async () => closeAppApi(api))
+  const renderPage = async () => {
+    renderAppAt('/gallery/1024/edit')
+    await screen.findByDisplayValue('春日图集', {}, { timeout: 5000 })
   }
-
   it('回填已有链接，新增空白行并在保存时丢弃', async () => {
     await renderPage()
     expect(labelInputs()[0]).toHaveValue('配套游记')
@@ -116,9 +77,11 @@ describe('GalleryEdit 相关链接', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
 
-    await waitFor(() => expect(apiPatch).toHaveBeenCalledTimes(1))
-    const body = vi.mocked(apiPatch).mock.calls[0][1] as { relatedLinks: unknown }
-    expect(body.relatedLinks).toEqual([
+    expect(await screen.findByRole('link', { name: '新图集' })).toHaveAttribute(
+      'href',
+      '/gallery/2048'
+    )
+    expect(saved.relatedLinks).toEqual([
       { label: '配套游记', url: '/events/259' },
       { label: '新图集', url: '/gallery/2048' },
     ])
@@ -133,8 +96,9 @@ describe('GalleryEdit 相关链接', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
 
-    await waitFor(() => expect(toastShow).toHaveBeenCalled())
-    expect(vi.mocked(toastShow).mock.calls.at(-1)?.[0]).toMatch(/相关链接地址必须是/)
-    expect(apiPatch).not.toHaveBeenCalled()
+    const group = screen.getByRole('group', { name: '相关链接' })
+    expect(within(group).getByRole('alert')).toHaveTextContent(/相关链接地址必须是/)
+    expect(group).toHaveAccessibleDescription(/相关链接地址必须是/)
+    expect(api.requests).not.toContain('/api/galleries/gallery-1')
   })
 })

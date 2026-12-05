@@ -333,11 +333,12 @@ const toUploadProgress = (progress: number) => {
 
 type AdminEventEditProps = {
   eventId?: string
+  presentation?: 'short' | 'task'
   onClose?: () => void
   onSaved?: () => void
 }
 
-const AdminEventEdit = ({ eventId, onClose, onSaved }: AdminEventEditProps) => {
+const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventEditProps) => {
   const isCreating = !eventId
   const { closeEditor: closeRouteEditor, navigateAfterSave } = useContentEditorNavigation()
   const { show } = useToast()
@@ -1428,6 +1429,7 @@ const AdminEventEdit = ({ eventId, onClose, onSaved }: AdminEventEditProps) => {
   return (
     <FormModal
       open
+      presentation={presentation}
       onClose={() => void closeEditor()}
       title={isCreating ? '新增活动' : '编辑活动'}
       subtitle="维护活动正文、时间、票务、链接与图片资源。"

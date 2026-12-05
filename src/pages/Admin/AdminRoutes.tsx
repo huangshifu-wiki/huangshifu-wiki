@@ -79,11 +79,7 @@ const adminRoutes = (
 )
 
 export const AdminRoutes = () => (
-  <RouteGuard
-    requireAdmin
-    title="管理页面需要先登录"
-    description="登录管理员账号后才可以进入后台，处理内容审核、站务配置和系统任务。"
-  >
+  <RouteGuard requireAdmin>
     <AdminLayout>{adminRoutes}</AdminLayout>
   </RouteGuard>
 )

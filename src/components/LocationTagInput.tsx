@@ -1,7 +1,11 @@
+import { useMobileLayer } from '../hooks/useMobileLayer'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { MapPin, X, Loader2 } from '@/src/components/icons'
 import { clsx } from 'clsx'
-import { MapPickerModal, type PickedLocation } from './MapPickerModal'
+import type { PickedLocation } from './MapPickerModal'
+const MapPickerModal = React.lazy(() =>
+  import('./MapPickerModal').then((module) => ({ default: module.MapPickerModal }))
+)
 import { apiGet, apiPost } from '../lib/apiClient'
 import { resolveLocationTagInputEnterSelectionIndex } from '../lib/locationTagInput'
 import { Input, Popover, PopoverAnchor, PopoverContent } from '@/src/components/ui'
@@ -16,6 +20,8 @@ interface RegionSuggestion {
 }
 
 interface LocationTagInputProps {
+  name?: string
+  id?: string
   value: string | null
   locationCode: string | null
   onChange: (fullName: string, code: string) => void
@@ -25,11 +31,13 @@ interface LocationTagInputProps {
 
 export const LocationTagInput = ({
   value,
+  id,
+  name,
   onChange,
   onClear,
   variant = 'default',
 }: LocationTagInputProps) => {
-  const [mapPickerOpen, setMapPickerOpen] = useState(false)
+  const { open: mapPickerOpen, setOpen: setMapPickerOpen } = useMobileLayer('map')
   const [inputValue, setInputValue] = useState(value || '')
   const [suggestions, setSuggestions] = useState<RegionSuggestion[]>([])
   const [loading, setLoading] = useState(false)
@@ -217,6 +225,8 @@ export const LocationTagInput = ({
             />
             <Input
               ref={inputRef}
+              id={id}
+              name={name}
               type="text"
               autoComplete="off"
               value={inputValue}
@@ -323,11 +333,15 @@ export const LocationTagInput = ({
         </PopoverContent>
       )}
 
-      <MapPickerModal
-        open={mapPickerOpen}
-        onClose={() => setMapPickerOpen(false)}
-        onConfirm={handleMapConfirm}
-      />
+      {mapPickerOpen && (
+        <React.Suspense fallback={<p role="status">正在读取地图…</p>}>
+          <MapPickerModal
+            open={mapPickerOpen}
+            onClose={() => setMapPickerOpen(false)}
+            onConfirm={handleMapConfirm}
+          />
+        </React.Suspense>
+      )}
     </Popover>
   )
 }

@@ -1,3 +1,5 @@
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
+import { Button, Field, LoadErrorState, Select, Skeleton } from '@/src/components/ui'
 import React from 'react'
 import { clsx } from 'clsx'
 import { AnimatePresence } from 'motion/react'
@@ -35,7 +37,6 @@ import {
 } from '../../lib/searchPagination'
 import { SearchResultSection } from './SearchResultSection'
 import { getFirstGalleryImage, shouldWaitForGalleryThumbnail } from '../../lib/galleryThumbnails'
-import { Button, LoadErrorState, Skeleton } from '@/src/components/ui'
 
 interface SearchResultsProps {
   state: SearchState
@@ -132,13 +133,16 @@ function videoToConfig(video: VideoItem): SearchResultCardConfig {
 
 export const SearchResults: React.FC<SearchResultsProps> = ({
   state,
-  viewMode,
+  viewMode: storedViewMode,
   tabItems,
   onTabChange,
   onRetry,
   onCategoryPageChange,
   onMixedPageChange,
 }) => {
+  const mobile = useNavigationMode() === 'mobile'
+  const viewMode = mobile && storedViewMode !== 'list' ? 'large' : storedViewMode
+
   const { loading, error, activeTab, isMixedSearch, results, filters } = state
   const hasSearched = state.query.trim().length > 0
   const hasFilters =
@@ -163,7 +167,7 @@ export const SearchResults: React.FC<SearchResultsProps> = ({
     viewMode === 'list'
       ? 'shared-ink-list'
       : clsx(
-          'mobile-grid grid items-start',
+          'mobile-grid mobile-browse-cards grid items-start',
           viewMode === 'large' && 'search-large-grid',
           VIEW_MODE_CONFIG[viewMode].gridCols,
           VIEW_MODE_CONFIG[viewMode].gap
@@ -297,29 +301,41 @@ export const SearchResults: React.FC<SearchResultsProps> = ({
   return (
     <div className="space-y-8">
       <div className="mobile-filterbar">
-        <div className="mobile-filter-tabs">
-          {tabItems.map((tab) => (
-            <Button
-              type="button"
-              variant="ghost"
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              aria-pressed={effectiveTab === tab.id}
-              className={clsx(
-                'relative min-h-0 cursor-pointer rounded-none border-0 px-0 pb-2 text-[1.0625rem] tracking-[0.06em]',
-                effectiveTab === tab.id
-                  ? 'font-semibold text-text-primary'
-                  : 'text-text-muted hover:text-text-secondary'
-              )}
-            >
-              {tab.label}
-              <span className="ml-1.5 text-[0.8125rem] text-text-muted">{tab.count}</span>
-              {effectiveTab === tab.id && (
-                <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-brand-gold" />
-              )}
-            </Button>
-          ))}
-        </div>
+        {mobile ? (
+          <Field label="结果类型">
+            <Select value={effectiveTab} onChange={(e) => onTabChange(e.target.value)}>
+              {tabItems.map((tab) => (
+                <option key={tab.id} value={tab.id}>
+                  {tab.label}（{tab.count}）
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : (
+          <div className="mobile-filter-tabs">
+            {tabItems.map((tab) => (
+              <Button
+                type="button"
+                variant="ghost"
+                key={tab.id}
+                onClick={() => onTabChange(tab.id)}
+                aria-pressed={effectiveTab === tab.id}
+                className={clsx(
+                  'relative min-h-0 cursor-pointer rounded-none border-0 px-0 pb-2 text-[1.0625rem] tracking-[0.06em]',
+                  effectiveTab === tab.id
+                    ? 'font-semibold text-text-primary'
+                    : 'text-text-muted hover:text-text-secondary'
+                )}
+              >
+                {tab.label}
+                <span className="ml-1.5 text-[0.8125rem] text-text-muted">{tab.count}</span>
+                {effectiveTab === tab.id && (
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-brand-gold" />
+                )}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="mobile-filter-actions">
           {isMixedSearch ? `${mixedTotal} 个结果` : `${totalResults} 个结果`}
         </div>

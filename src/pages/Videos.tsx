@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { clsx } from 'clsx'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useSearchParams, useLocation, useNavigate } from 'react-router-dom'
 import { Video } from '@/src/components/icons'
 import { LoadErrorState, Spinner, useToast } from '@/src/components/ui'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
@@ -20,7 +19,7 @@ import { apiGet } from '../lib/apiClient'
 import { AppError } from '../lib/errorHandler'
 import { useRouteActive } from '../lib/routeActivity'
 import { getListLoadState } from '../lib/listLoadState'
-import { VIEW_MODE_CONFIG } from '../lib/viewModes'
+import { getBrowseListClassName } from '../lib/viewModes'
 import type { VideoDetailResponse, VideoListResponse } from '../types/api'
 import type { VideoItem } from '../types/entities'
 import type { ViewMode } from '../types/userPreferences'
@@ -31,6 +30,8 @@ const Videos = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { show } = useToast()
   const active = useRouteActive()
+  const navigate = useNavigate()
+  const location = useLocation()
   const tagFilter = useTagFilter({ tagParam: 'tag', modeParam: 'tagMode', pageParams: ['page'] })
   const { filter } = tagFilter
   const tags = useTagSuggestions('video', active)
@@ -120,6 +121,22 @@ const Videos = () => {
     }
   }, [active, page, retryNonce, filter, platform, sortOrder, scope])
 
+  const videoOrigin = location.state?.videoOrigin
+  const handleCloseModal = useCallback(() => {
+    if (videoOrigin) {
+      navigate(-1)
+      return
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('videoId')
+        return next
+      },
+      { replace: true }
+    )
+  }, [navigate, setSearchParams, videoOrigin])
+
   useLayoutEffect(() => {
     setVideoDetail(null)
     setDetailError(undefined)
@@ -144,18 +161,11 @@ const Videos = () => {
           return
         }
         show('视频不存在或已删除', { variant: 'error' })
-        setSearchParams(
-          (prev) => {
-            const next = new URLSearchParams(prev)
-            next.delete('videoId')
-            return next
-          },
-          { replace: true }
-        )
+        handleCloseModal()
       })
 
     return () => controller.abort()
-  }, [active, queryVideoId, detailRetry, setSearchParams, show])
+  }, [active, queryVideoId, detailRetry, handleCloseModal, show])
 
   const handlePlatformChange = (nextPlatform: string) => {
     setSearchParams(
@@ -193,19 +203,7 @@ const Videos = () => {
         next.set('videoId', video.id)
         return next
       },
-      { replace: true }
-    )
-  }
-
-  const handleCloseModal = () => {
-    setVideoDetail(null)
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.delete('videoId')
-        return next
-      },
-      { replace: true }
+      { state: { videoOrigin: location.key } }
     )
   }
 
@@ -229,10 +227,10 @@ const Videos = () => {
     <>
       <ListPageLoadingBoundary variant="videos" isInitialLoading={videosState.isInitialLoading}>
         <div className="mobile-page-shell">
-          <div className="mobile-page-container">
+          <div className="mobile-page-container mobile-page-container--grouped">
             <MoreBackLink />
 
-            <header className="mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
+            <header className="mobile-inset mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
               <div className="mobile-page-titlebar">
                 <h1 className="mobile-page-title mobile-page-icon-title">
                   <Video aria-hidden="true" />
@@ -268,17 +266,7 @@ const Videos = () => {
                   }
                 >
                   <>
-                    <div
-                      className={clsx(
-                        viewMode === 'list'
-                          ? 'flex flex-col gap-0.5'
-                          : clsx(
-                              'mobile-grid grid',
-                              VIEW_MODE_CONFIG[viewMode].gridCols,
-                              VIEW_MODE_CONFIG[viewMode].gap
-                            )
-                      )}
-                    >
+                    <div className={getBrowseListClassName(viewMode)}>
                       {videos.map((video) => (
                         <VideoCard
                           key={video.id}
@@ -305,13 +293,8 @@ const Videos = () => {
           </div>
         </div>
       </ListPageLoadingBoundary>
-      {active && detailError?.id === queryVideoId && (
-        <LoadErrorState
-          error={detailError.error}
-          onRetry={() => setDetailRetry((value) => value + 1)}
-        />
-      )}
       <VideoDetailModal
+        open={active && Boolean(queryVideoId)}
         video={selectedVideo}
         onClose={handleCloseModal}
         onCloseAutoFocus={(event) => {
@@ -321,7 +304,13 @@ const Videos = () => {
           event.preventDefault()
           trigger.focus()
         }}
-      />
+      >
+        {detailError?.id === queryVideoId ? (
+          <LoadErrorState error={detailError.error} onRetry={() => setDetailRetry((n) => n + 1)} />
+        ) : (
+          <p role="status">正在读取视频…</p>
+        )}
+      </VideoDetailModal>
     </>
   )
 }

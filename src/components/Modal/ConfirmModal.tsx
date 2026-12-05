@@ -72,36 +72,25 @@ export const ConfirmModal = ({
           confirmButtonRef.current?.focus({ preventScroll: true })
         }}
       >
-        <div
-          className={
-            variant === 'danger'
-              ? 'h-1 bg-[var(--color-error)]'
-              : variant === 'warning'
-                ? 'h-1 bg-[var(--color-warning)]'
-                : 'h-1 bg-[var(--color-theme-accent)]'
-          }
-        />
-        <div className="p-6">
-          {children && <div className="mt-4">{children}</div>}
-          <div className="mt-6 flex justify-end gap-3 pb-safe">
-            {cancelText !== null && (
-              <DialogClose asChild>
-                <Button ref={cancelButtonRef} variant="secondary" disabled={loading}>
-                  {cancelText}
-                </Button>
-              </DialogClose>
-            )}
-            <Button
-              ref={confirmButtonRef}
-              variant={variant === 'info' ? 'primary' : variant}
-              loading={loading}
-              loadingText="处理中..."
-              onClick={onConfirm}
-            >
-              {confirmText}
-            </Button>
-          </div>
-        </div>
+        {children && <div className="px-5 pt-4">{children}</div>}
+        <footer className="flex justify-end gap-3 px-5 py-4">
+          {cancelText !== null && (
+            <DialogClose asChild>
+              <Button ref={cancelButtonRef} variant="secondary" disabled={loading}>
+                {cancelText}
+              </Button>
+            </DialogClose>
+          )}
+          <Button
+            ref={confirmButtonRef}
+            variant={variant === 'info' ? 'primary' : variant}
+            loading={loading}
+            loadingText="处理中..."
+            onClick={onConfirm}
+          >
+            {confirmText}
+          </Button>
+        </footer>
       </DialogContent>
     </Dialog>
   )

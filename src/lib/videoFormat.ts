@@ -47,22 +47,40 @@ export function isValidVideoTimeString(value: string): boolean {
   return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
 }
 
-/** 格式化视频日期时间为「YYYY-MM-DD（周X）[ HH:mm]」，空值返回空串 */
-export function formatVideoDateTime(value: string | null | undefined): string {
+/** 格式化视频日期为「YYYY-MM-DD」（不含星期与具体时间），空值返回空串 */
+export function formatVideoDate(value: string | null | undefined): string {
   const trimmed = typeof value === 'string' ? value.trim() : ''
   if (!trimmed) return ''
 
   const dateTimeMatch = VIDEO_DATE_TIME_PATTERN.exec(trimmed)
   if (dateTimeMatch) {
+    const [, year, month, day] = dateTimeMatch
+    return `${year}-${month}-${day}`
+  }
+
+  return trimmed
+}
+
+/** 格式化视频日期时间，默认含星期；includeWeekday 为 false 时输出「YYYY-MM-DD[ HH:mm]」 */
+export function formatVideoDateTime(
+  value: string | null | undefined,
+  options: { includeWeekday?: boolean } = {}
+): string {
+  const trimmed = typeof value === 'string' ? value.trim() : ''
+  if (!trimmed) return ''
+  const includeWeekday = options.includeWeekday ?? true
+
+  const dateTimeMatch = VIDEO_DATE_TIME_PATTERN.exec(trimmed)
+  if (dateTimeMatch) {
     const [, year, month, day, hour, minute] = dateTimeMatch
     const datePart = `${year}-${month}-${day}`
-    const date = parseVideoDate(datePart)
+    const date = includeWeekday ? parseVideoDate(datePart) : null
     const weekday = date ? VIDEO_WEEKDAY.format(date) : ''
     return `${datePart}${weekday ? `（${weekday}）` : ' '}${hour}:${minute}`
   }
 
   if (VIDEO_DATE_ONLY_PATTERN.test(trimmed)) {
-    const date = parseVideoDate(trimmed)
+    const date = includeWeekday ? parseVideoDate(trimmed) : null
     const weekday = date ? VIDEO_WEEKDAY.format(date) : ''
     return `${trimmed}${weekday ? `（${weekday}）` : ''}`
   }

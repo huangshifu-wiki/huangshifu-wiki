@@ -224,7 +224,11 @@ const markdownComponents: Components = {
       return <div className="markdown-plain-text">{children}</div>
     }
 
-    return <pre {...props}>{children}</pre>
+    return (
+      <pre role="region" aria-label="代码，可横向滚动" tabIndex={0} {...props}>
+        {children}
+      </pre>
+    )
   },
   iframe: ({
     src,
@@ -285,7 +289,12 @@ const markdownComponents: Components = {
     )
   },
   table: ({ children, node: _node, ...props }) => (
-    <div className="overflow-x-auto my-8">
+    <div
+      role="region"
+      aria-label="表格，可横向滚动"
+      tabIndex={0}
+      className="min-w-0 max-w-full overflow-x-auto my-8"
+    >
       <table
         {...props}
         className="w-full border-collapse border border-[var(--book-ink-line)] rounded overflow-hidden"

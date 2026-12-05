@@ -168,6 +168,7 @@ export const MapPickerModal = ({
       }}
     >
       <DialogContent
+        presentation="task"
         title="选择地点"
         maxWidthClassName="max-w-4xl"
         onOpenAutoFocus={() => {

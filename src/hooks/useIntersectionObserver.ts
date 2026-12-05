@@ -54,6 +54,11 @@ export function useIntersectionObserver(
     const element = ref.current
     if (!element) return
 
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsIntersecting(true)
+      setHasIntersected(true)
+      return
+    }
     // 清理之前的 observer
     if (observerRef.current) {
       observerRef.current.disconnect()
@@ -118,6 +123,7 @@ export function useAboveTheFold(options: Omit<UseIntersectionObserverOptions, 'r
     // 初始检查
     checkAboveTheFold()
 
+    if (typeof IntersectionObserver === 'undefined') return
     // 使用 Intersection Observer 持续监测
     const observer = new IntersectionObserver(
       ([entry]) => {

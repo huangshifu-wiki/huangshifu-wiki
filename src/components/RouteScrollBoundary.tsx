@@ -4,10 +4,10 @@ import type { RetentionState, RouteEntry, RouteScroll } from '../lib/routeRetent
 
 export const RouteContentCommitContext = createContext<() => void>(() => {})
 const ENTER_SELECTORS =
-  '.mobile-page-container, .gufeng-fade-in, .gufeng-song-item, .mobile-grid > *, .space-y-3 > *, .space-y-4 > *, .home-hero-content, .home-hero-title, .home-hero-subtitle, .home-hero-actions'
+  '.mobile-page-container, .gufeng-fade-in, .gufeng-song-item, .home-hero-content, .home-hero-title, .home-hero-subtitle, .home-hero-actions'
 const activeAdmin = () =>
   document.querySelector<HTMLElement>(
-    '[data-route-shell="admin"][data-route-active="true"] [data-admin-scroll-container]'
+    '[data-route-shell="admin"][data-route-active="true"]:not([hidden]) [data-admin-scroll-container]'
   )
 
 function persist(key: string, scroll: RouteScroll) {
@@ -45,7 +45,7 @@ class ScrollBoundary extends Component<BoundaryProps> {
       .find((page) => page.id === props.state.activeId)
       ?.entries.get(props.state.key)
   }
-  private capture = (props = this.props) => {
+  private capture = (props = this.props, openingLayer = false) => {
     const entry = this.entry(props)
     if (!entry) return
     const root = props.roots.get(props.state.activeId)
@@ -58,6 +58,7 @@ class ScrollBoundary extends Component<BoundaryProps> {
     }
     if (document.activeElement instanceof HTMLElement && root?.contains(document.activeElement))
       entry.focus = document.activeElement
+    if (openingLayer) return
     root
       ?.querySelectorAll(ENTER_SELECTORS)
       .forEach((node) => node.setAttribute('data-route-entered', ''))
@@ -77,7 +78,15 @@ class ScrollBoundary extends Component<BoundaryProps> {
   }
   private onPageHide = () => this.capture()
   getSnapshotBeforeUpdate(previous: BoundaryProps) {
-    if (previous.state.key !== this.props.state.key) this.capture(previous)
+    if (previous.state.key !== this.props.state.key) {
+      const next = this.entry()?.location
+      const openingLayer =
+        next?.state?.mobileLayer?.ownerKey === previous.state.key &&
+        previous.state.activeId === this.props.state.activeId &&
+        next?.search === this.entry(previous)?.location.search
+      // 同一页面的浮层只需暂存滚动与焦点，关闭时从内存恢复。
+      this.capture(previous, openingLayer)
+    }
     return null
   }
   componentDidUpdate(previous: BoundaryProps) {
@@ -112,7 +121,21 @@ class ScrollBoundary extends Component<BoundaryProps> {
     }
     const focus = entry.focus
     const root = roots.get(page.id)
-    if (focus?.isConnected && root?.contains(focus)) focus.focus({ preventScroll: true })
+    if (focus && root) {
+      if (
+        root.contains(focus) &&
+        !focus.closest('[hidden],[inert]') &&
+        !focus.matches(':disabled')
+      ) {
+        focus.focus({ preventScroll: true })
+      } else {
+        const title = root.querySelector<HTMLElement>('h1,h2')
+        if (title) {
+          title.tabIndex = -1
+          title.focus({ preventScroll: true })
+        }
+      }
+    }
     if ((!cold && page.restored) || !saved) {
       apply()
       return

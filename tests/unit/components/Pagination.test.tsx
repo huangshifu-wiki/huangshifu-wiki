@@ -1,9 +1,10 @@
-import { createRef } from 'react'
+import { createRef, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import Pagination from '../../../src/components/Pagination'
+import { viewport } from '../../setup/viewport'
 
 const initialInnerHeight = window.innerHeight
 
@@ -16,43 +17,59 @@ afterEach(() => {
 })
 
 describe('Pagination', () => {
-  it('列表末尾尚未进入视口时固定导航并保留文档流空间', () => {
-    let anchorTop = 900
-    let scheduledFrame: FrameRequestCallback | null = null
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      scheduledFrame = callback
-      return 1
-    })
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
-      if (this.hasAttribute('data-pagination-anchor')) return new DOMRect(24, anchorTop, 600, 86)
-      if (this.getAttribute('aria-label') === '分页导航') {
-        return new DOMRect(24, anchorTop, 600, 86)
-      }
-      return new DOMRect()
-    })
+  it.each([
+    { device: '桌面', width: 1280, panelWidth: 600, bottom: 0, anchorY: 900 },
+    { device: '手机', width: 360, panelWidth: 328, bottom: 108, anchorY: 680 },
+  ])(
+    '$device分页在列表末尾被遮挡时停靠，到达后回到列表末尾',
+    ({ width, panelWidth, bottom, anchorY }) => {
+      viewport(width)
+      let anchorTop = anchorY
+      let scheduledFrame: FrameRequestCallback | null = null
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        scheduledFrame = callback
+        return 1
+      })
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+        if (this.hasAttribute('data-pagination-anchor')) {
+          return new DOMRect(16, anchorTop, panelWidth, 86)
+        }
+        if (this.getAttribute('aria-label') === '分页导航') {
+          return new DOMRect(16, anchorTop, panelWidth, 86)
+        }
+        return new DOMRect()
+      })
 
-    render(<Pagination page={3} totalPages={10} onPageChange={vi.fn()} />)
+      render(
+        <div data-bottom-navigation="visible">
+          <style>{`.pagination-panel { bottom: ${bottom}px; }`}</style>
+          <Pagination page={3} totalPages={10} onPageChange={vi.fn()} />
+        </div>
+      )
 
-    const navigation = screen.getByRole('navigation', { name: '分页导航' })
-    expect(navigation).toHaveClass('pagination-panel', 'fixed')
-    expect(navigation).toHaveAttribute('data-state', 'docked')
-    expect(navigation).toHaveStyle({ left: '24px', width: '600px' })
-    expect(navigation).toHaveClass('border-b-transparent', 'rounded-b-none')
-    expect(navigation).not.toHaveClass('border-b-0')
-    expect(navigation).toHaveClass('gap-2', 'py-1', 'sm:gap-3', 'sm:py-1.5')
-    expect(document.querySelector('[data-pagination-anchor]')).toHaveStyle({ height: '86px' })
+      const navigation = screen.getByRole('navigation', { name: '分页导航' })
+      expect(navigation).toHaveClass('pagination-panel', 'fixed')
+      expect(navigation).toHaveAttribute('data-state', 'docked')
+      expect(navigation).toHaveStyle({
+        left: '16px',
+        width: `${panelWidth}px`,
+        bottom: `${bottom}px`,
+      })
+      expect(navigation).toHaveClass('border-b-transparent', 'rounded-b-none')
+      expect(navigation).not.toHaveClass('border-b-0')
+      expect(document.querySelector('[data-pagination-anchor]')).toHaveStyle({ height: '86px' })
 
-    anchorTop = 600
-    fireEvent.scroll(window)
-    act(() => scheduledFrame?.(0))
+      anchorTop = 550
+      fireEvent.scroll(window)
+      act(() => scheduledFrame?.(0))
 
-    const inlineNavigation = screen.getByRole('navigation', { name: '分页导航' })
-    expect(inlineNavigation).toHaveClass('pagination-panel', 'static')
-    expect(inlineNavigation).not.toHaveClass('border-b-transparent', 'rounded-b-none')
-    expect(inlineNavigation).not.toHaveClass('gap-2', 'py-1', 'sm:gap-3', 'sm:py-1.5')
-    expect(inlineNavigation).toHaveAttribute('data-state', 'inline')
-  })
+      const inlineNavigation = screen.getByRole('navigation', { name: '分页导航' })
+      expect(inlineNavigation).toHaveClass('pagination-panel', 'static')
+      expect(inlineNavigation).not.toHaveClass('border-b-transparent', 'rounded-b-none')
+      expect(inlineNavigation).toHaveAttribute('data-state', 'inline')
+    }
+  )
   it('同一分组只停靠视口下方最近的分页', () => {
     let firstAnchorTop = 1100
     let secondAnchorTop = 900
@@ -327,7 +344,31 @@ describe('Pagination', () => {
     expect(screen.getByRole('button', { name: '末页' })).toBeDisabled()
   })
 
-  it('将每页条数作为数值传给回调', async () => {
+  it('手机可直接选择首末页，也可逐页翻页', async () => {
+    viewport(320)
+    const user = userEvent.setup()
+
+    function ListPagination() {
+      const [page, setPage] = useState(3)
+      return <Pagination page={page} totalPages={1200} onPageChange={setPage} />
+    }
+
+    render(<ListPagination />)
+    const jump = screen.getByRole('combobox', { name: '跳转页码' })
+    const previous = screen.getByRole('button', { name: '上一页' })
+    const next = screen.getByRole('button', { name: '下一页' })
+    expect(jump).toHaveDisplayValue('3 / 1200')
+    await user.selectOptions(jump, '1200')
+    expect(jump).toHaveDisplayValue('1200 / 1200')
+    expect(next).toBeDisabled()
+    await user.selectOptions(jump, '1')
+    expect(previous).toBeDisabled()
+    await user.click(next)
+    expect(jump).toHaveDisplayValue('2 / 1200')
+  })
+
+  it.each([320, 1280])('视口 %i 可选择每页条数', async (width) => {
+    viewport(width)
     const user = userEvent.setup()
     const onPageSizeChange = vi.fn()
 

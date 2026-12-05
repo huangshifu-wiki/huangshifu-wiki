@@ -1,34 +1,15 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import App from '../../../src/App'
 import { BottomNav } from '../../../src/components/BottomNav'
-import { DialogProvider } from '../../../src/components/Dialog'
 import { resetBackLinkOriginForTests } from '../../../src/components/SmartBackLink'
 import { ToastProvider } from '../../../src/components/Toast'
 import { clearApiCache } from '../../../src/lib/apiClient'
 import { resetAuthStateForTests } from '../../../src/lib/auth'
 import { createLocalApi } from '../../setup/localApi'
 
-function viewport(width: number) {
-  const query = '(min-width: 48rem)'
-  const media = Object.assign(new EventTarget(), { matches: width >= 768, media: query })
-  const matchMedia = window.matchMedia
-  const stub = vi
-    .spyOn(window, 'matchMedia')
-    .mockImplementation((value) =>
-      value === query ? (media as MediaQueryList) : matchMedia(value)
-    )
-  return {
-    resize(width: number) {
-      const matches = width >= 768
-      if (media.matches === matches) return
-      media.matches = matches
-      act(() => media.dispatchEvent(Object.assign(new Event('change'), { matches, media: query })))
-    },
-    restore: () => stub.mockRestore(),
-  }
-}
+import { viewport } from '../../setup/viewport'
 
 const desktopEntries = [
   ['公告', '/announcements'],
@@ -36,10 +17,8 @@ const desktopEntries = [
   ['视频', '/videos'],
 ]
 const mobileEntries = [['百科', '/wiki'], ['论坛', '/forum'], ...desktopEntries]
-const shortcuts = [
-  ['搜索', '/search'],
-  ['设置', '/settings/profile'],
-]
+const mobileShortcuts = [['搜索', '/search']]
+const desktopShortcuts = [...mobileShortcuts, ['设置', '/settings/profile']]
 
 function entries(group: string) {
   return within(screen.getByRole('navigation', { name: group }))
@@ -108,16 +87,18 @@ describe('移动端底部导航', () => {
     try {
       render(
         <ToastProvider>
-          <DialogProvider>
-            <App />
-          </DialogProvider>
+          <App />
         </ToastProvider>
       )
       await screen.findByRole('heading', { name: '更多', level: 1 })
-      for (const width of [1280, 900, 767]) {
+      for (const width of [1280, 900, 768, 767]) {
         screenSize.resize(width)
-        expect(entries('栏目入口')).toEqual(width < 768 ? mobileEntries : desktopEntries)
-        expect(entries('快捷入口')).toEqual(shortcuts)
+        expect(entries(width < 768 ? '站点栏目' : '栏目入口')).toEqual(
+          width < 768 ? mobileEntries : desktopEntries
+        )
+        expect(entries(width < 768 ? '工具与账户' : '快捷入口')).toEqual(
+          width < 768 ? mobileShortcuts : desktopShortcuts
+        )
         expect(window.location.pathname).toBe('/more')
         if (width >= 768) {
           expect(screen.queryByRole('navigation', { name: '底部导航' })).not.toBeInTheDocument()
@@ -125,20 +106,21 @@ describe('移动端底部导航', () => {
       }
       const bottomNav = screen.getByRole('navigation', { name: '底部导航' })
       expect(within(bottomNav).getByRole('link', { name: '更多', current: 'page' })).toBeVisible()
-      const sections = within(screen.getByRole('navigation', { name: '栏目入口' }))
+      const sections = within(screen.getByRole('navigation', { name: '站点栏目' }))
       fireEvent.click(sections.getByRole('link', { name: '公告' }))
       expect(await screen.findByRole('heading', { name: '公告', level: 1 })).toBeVisible()
       expect(await screen.findByText('公告正文')).toBeVisible()
       expect(bottomNav).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: '第 2 页' }))
-      fireEvent.click(screen.getByRole('button', { name: '第 3 页' }))
+      const jump = screen.getByRole('combobox', { name: '跳转页码' })
+      fireEvent.change(jump, { target: { value: '2' } })
+      fireEvent.change(jump, { target: { value: '3' } })
       expect(window.location.search).toBe('?page=3')
 
       fireEvent.click(screen.getByRole('link', { name: '返回更多' }))
       await screen.findByRole('heading', { name: '更多', level: 1 })
       expect(window.location.hash).toBe('#main-content')
-      expect(entries('栏目入口')).toEqual(mobileEntries)
-      expect(entries('快捷入口')).toEqual(shortcuts)
+      expect(entries('站点栏目')).toEqual(mobileEntries)
+      expect(entries('工具与账户')).toEqual(mobileShortcuts)
       const restoredNav = within(screen.getByRole('navigation', { name: '底部导航' }))
       expect(restoredNav.getByRole('link', { name: '更多', current: 'page' })).toBeVisible()
     } finally {
@@ -152,4 +134,35 @@ describe('移动端底部导航', () => {
       screenSize.restore()
     }
   })
+})
+
+it.each([true, false])('注册开关 %s：手机注册深链接只展示允许的表单', async (enabled) => {
+  const size = viewport(767)
+  clearApiCache()
+  resetAuthStateForTests()
+  const api = await createLocalApi()
+  vi.stubGlobal('fetch', api.fetch)
+  api.json('/api/auth/me', { user: null })
+  api.json('/api/config/features', { registrationEnabled: enabled })
+  api.json('/api/setup/status', { initialized: true, requiresSetup: false })
+  api.json('/api/announcements/latest', { announcement: null })
+  window.history.replaceState(null, '', '/login?mode=register&redirect=%2Fmusic')
+  try {
+    render(
+      <ToastProvider>
+        <App />
+      </ToastProvider>
+    )
+    const expected = enabled ? '注册' : '登录'
+    expect(await screen.findByRole('button', { name: expected }, { timeout: 5000 })).toBeVisible()
+    if (!enabled) expect(screen.queryByRole('button', { name: '注册' })).toBeNull()
+  } finally {
+    cleanup()
+    await api.close()
+    size.restore()
+    vi.unstubAllGlobals()
+    resetAuthStateForTests()
+    clearApiCache()
+    window.history.replaceState(null, '', '/')
+  }
 })

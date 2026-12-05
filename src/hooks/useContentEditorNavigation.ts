@@ -1,12 +1,14 @@
-import { useCallback } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { markEditorOrigin } from './useEditorOrigin'
+import { backFromEditor, replaceFromEditor } from './useUnsavedChangesGuard'
+import { useCallback, useRef } from 'react'
+import { useLocation, useNavigate, type Location } from 'react-router-dom'
 import { getContentBackgroundLocation, getContentEditorRoute } from '../lib/contentEditorRoutes'
-import type { Location } from 'react-router-dom'
 import { invalidateApiCacheByPrefix } from '../lib/apiClient'
 
 export const useContentEditorNavigation = () => {
   const location = useLocation()
   const navigate = useNavigate()
+  const fallbackChanged = useRef(location.state?.editorSaved === true)
   const editorRoute = getContentEditorRoute(location.pathname)
   const backgroundLocation = getContentBackgroundLocation(location)
   const state = location.state as { editorBackground?: Location } | null
@@ -15,46 +17,44 @@ export const useContentEditorNavigation = () => {
   const closeEditor = useCallback(() => {
     if (!editorRoute) return
     if (hasEditorBackground) {
-      navigate(-1)
+      backFromEditor(navigate)
       return
     }
-    navigate(editorRoute.fallbackPath, { replace: true })
+    return replaceFromEditor(
+      navigate,
+      editorRoute.fallbackPath,
+      fallbackChanged.current ? { editorSaved: true } : null
+    )
   }, [editorRoute, hasEditorBackground, navigate])
+
+  const markOriginChanged = useCallback(() => {
+    invalidateApiCacheByPrefix(`/api${backgroundLocation.pathname.replace(/\/$/, '')}`)
+    if (hasEditorBackground) markEditorOrigin(backgroundLocation.key)
+    else fallbackChanged.current = true
+  }, [backgroundLocation, hasEditorBackground])
 
   const navigateAfterSave = useCallback(
     (to: string) => {
       const targetRoute = getContentEditorRoute(to.split(/[?#]/, 1)[0])
       if (targetRoute) {
-        navigate(to, {
-          replace: true,
-          state: hasEditorBackground ? { editorBackground: backgroundLocation } : null,
-        })
-        return
+        markOriginChanged()
+        return replaceFromEditor(
+          navigate,
+          to,
+          hasEditorBackground ? { editorBackground: backgroundLocation } : { editorSaved: true }
+        )
       }
       if (
-        hasEditorBackground &&
-        /^\/admin\/(?:wiki|posts|galleries|ticket-listings|events)\/?$/.test(
-          backgroundLocation.pathname
-        )
+        editorRoute?.path.startsWith('/admin/') ||
+        (hasEditorBackground && backgroundLocation.pathname.startsWith('/admin/'))
       ) {
-        invalidateApiCacheByPrefix(`/api${backgroundLocation.pathname.replace(/\/$/, '')}`)
-        const backgroundState = backgroundLocation.state
-        const savedState = {
-          ...(backgroundState !== null &&
-          typeof backgroundState === 'object' &&
-          !Array.isArray(backgroundState)
-            ? backgroundState
-            : {}),
-          editorSaved: true,
-        }
-        delete savedState.editorBackground
-        navigate(backgroundLocation, { replace: true, state: savedState })
-        return
+        markOriginChanged()
+        return closeEditor()
       }
-      navigate(to, { replace: true, state: { editorSaved: true } })
+      return replaceFromEditor(navigate, to, { editorSaved: true })
     },
-    [backgroundLocation, hasEditorBackground, navigate]
+    [backgroundLocation, hasEditorBackground, navigate, closeEditor, editorRoute, markOriginChanged]
   )
 
-  return { closeEditor, navigateAfterSave }
+  return { closeEditor, navigateAfterSave, markOriginChanged }
 }

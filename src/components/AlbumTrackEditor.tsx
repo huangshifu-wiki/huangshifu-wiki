@@ -1,3 +1,4 @@
+import { useUnsavedChangesGuard } from '@/src/hooks/useUnsavedChangesGuard'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   DragDropContext,
@@ -159,18 +160,28 @@ const trackTitle = (track: EditorTrack) => track.song?.title || track.songDocId
 
 export interface AlbumTrackEditorProps {
   open: boolean
+  presentation?: 'short' | 'task'
+  initialDetail?: AlbumDetail
   album: AdminDataItem | null
   onClose: () => void
   onChanged: () => void
 }
 
-export const AlbumTrackEditor = ({ open, album, onClose, onChanged }: AlbumTrackEditorProps) => {
+export const AlbumTrackEditor = ({
+  open,
+  presentation,
+  album,
+  initialDetail,
+  onClose,
+  onChanged,
+}: AlbumTrackEditorProps) => {
   const [detail, setDetail] = useState<AlbumDetail | null>(null)
   const [detailError, setDetailError] = useState<unknown | null>(null)
   const [loading, setLoading] = useState(false)
   const [draftDiscs, setDraftDiscs] = useState<EditorDiscDraft[]>([])
   const [activeDiscNumber, setActiveDiscNumber] = useState<number | null>(null)
   const [orderDirty, setOrderDirty] = useState(false)
+  const { markClean } = useUnsavedChangesGuard(open && orderDirty)
   const [isBusy, setIsBusy] = useState(false)
   const [newDiscOpen, setNewDiscOpen] = useState(false)
   const [newDiscNumber, setNewDiscNumber] = useState('')
@@ -186,7 +197,7 @@ export const AlbumTrackEditor = ({ open, album, onClose, onChanged }: AlbumTrack
   const dialog = useDialog()
 
   const albumId = album?.docId || ''
-  const albumSlug = album?.slug || albumId
+  const albumSlug = album?.slug
 
   const activeDisc = useMemo(
     () => draftDiscs.find((disc) => disc.disc === activeDiscNumber) || null,
@@ -195,17 +206,19 @@ export const AlbumTrackEditor = ({ open, album, onClose, onChanged }: AlbumTrack
   const activeTracks = activeDisc?.tracks || []
   const discNumbers = useMemo(() => draftDiscs.map((disc) => disc.disc), [draftDiscs])
 
-  const fetchDetail = async (signal?: AbortSignal) => {
+  const fetchDetail = async (signal?: AbortSignal, initial?: AlbumDetail) => {
     if (!albumSlug) return
     setLoading(true)
     setDetailError(null)
     try {
-      const response = await apiGet<{ album: AlbumDetail }>(
-        `/api/albums/${albumSlug}`,
-        undefined,
-        undefined,
-        signal
-      )
+      const response = initial
+        ? { album: initial }
+        : await apiGet<{ album: AlbumDetail }>(
+            `/api/albums/${albumSlug}`,
+            undefined,
+            undefined,
+            signal
+          )
       if (signal?.aborted) return
       const nextDetail = { ...response.album, tracks: normalizeEditorTracks(response.album.tracks) }
       const nextDrafts = buildEditorDraft(nextDetail)
@@ -247,7 +260,7 @@ export const AlbumTrackEditor = ({ open, album, onClose, onChanged }: AlbumTrack
     setHighlightedIndex(-1)
     setLiveAnnouncement('')
     const controller = new AbortController()
-    void fetchDetail(controller.signal)
+    void fetchDetail(controller.signal, initialDetail)
     return () => controller.abort()
   }, [albumSlug, open])
 
@@ -296,18 +309,18 @@ export const AlbumTrackEditor = ({ open, album, onClose, onChanged }: AlbumTrack
 
   const requestClose = async () => {
     if (isBusy) return
-    if (!orderDirty) {
-      onClose()
-      return
+    if (presentation !== 'task' && orderDirty) {
+      const confirmed = await dialog.confirm({
+        title: '放弃未保存的曲目顺序？',
+        message: '你调整的曲目或分碟顺序尚未保存，关闭后将丢失这些修改。',
+        confirmText: '放弃并关闭',
+        cancelText: '继续编辑',
+        variant: 'warning',
+      })
+      if (!confirmed) return
+      markClean()
     }
-    const confirmed = await dialog.confirm({
-      title: '放弃未保存的编排？',
-      message: '有未保存的修改，关闭后将丢失这些调整。',
-      confirmText: '放弃并关闭',
-      cancelText: '继续编辑',
-      variant: 'warning',
-    })
-    if (confirmed) onClose()
+    onClose()
   }
 
   const moveTrack = (discNumber: number, fromIndex: number, toIndex: number) => {
@@ -526,6 +539,7 @@ export const AlbumTrackEditor = ({ open, album, onClose, onChanged }: AlbumTrack
       }}
     >
       <DialogContent
+        presentation={presentation}
         title="管理曲目"
         description={album ? `${album.title || '专辑'} 的曲目编排` : undefined}
         hideClose

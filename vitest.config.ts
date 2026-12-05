@@ -15,6 +15,13 @@ const testUploadsPath =
   process.env.UPLOADS_PATH || path.join(os.tmpdir(), 'huangshifu-wiki-test-uploads')
 process.env.UPLOADS_PATH = testUploadsPath
 
+const unitMaxWorkers = Math.min(
+  process.env.VERIFY_MAX_WORKERS
+    ? Number(process.env.VERIFY_MAX_WORKERS)
+    : os.availableParallelism(),
+  4
+)
+
 export default defineConfig({
   define: {
     'process.env.NODE_ENV': '"test"',
@@ -33,9 +40,7 @@ export default defineConfig({
         test: {
           name: 'unit-node',
           pool: 'threads',
-          maxWorkers: process.env.VERIFY_MAX_WORKERS
-            ? Number(process.env.VERIFY_MAX_WORKERS)
-            : undefined,
+          maxWorkers: unitMaxWorkers,
           alias: {
             '@': path.resolve(__dirname, '.'),
           },
@@ -61,9 +66,7 @@ export default defineConfig({
         test: {
           name: 'unit-jsdom',
           pool: 'vmThreads',
-          maxWorkers: process.env.VERIFY_MAX_WORKERS
-            ? Number(process.env.VERIFY_MAX_WORKERS)
-            : undefined,
+          maxWorkers: unitMaxWorkers,
           alias: {
             '@': path.resolve(__dirname, '.'),
           },

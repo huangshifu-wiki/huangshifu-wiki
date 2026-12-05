@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { clsx } from 'clsx'
 import { useI18n } from '../../lib/i18n'
 import { ViewModeSelector } from '../ViewModeSelector'
+import { useNavigationMode } from '../../hooks/useNavigationMode'
 import type { ViewMode } from '../../types/userPreferences'
 
 type ForumSort = 'latest' | 'hot' | 'recommended'
@@ -41,6 +42,7 @@ const ForumFilters = ({
   onViewModeChange,
 }: ForumFiltersProps) => {
   const { t } = useI18n()
+  const desktop = useNavigationMode() === 'desktop'
 
   return (
     <div className="mobile-filterbar">
@@ -75,8 +77,12 @@ const ForumFilters = ({
       </div>
 
       <div className="mobile-filter-actions">
-        <ViewModeSelector value={viewMode} onChange={onViewModeChange} size="sm" />
-        <span className="text-border/50">|</span>
+        {desktop && (
+          <>
+            <ViewModeSelector value={viewMode} onChange={onViewModeChange} size="sm" />
+            <span className="text-border/50">|</span>
+          </>
+        )}
         {(['latest', 'hot', 'recommended'] as ForumSort[]).map((sort) => (
           <Link
             key={sort}

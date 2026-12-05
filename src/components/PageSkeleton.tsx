@@ -1,3 +1,4 @@
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 
 export interface PageSkeletonProps {
@@ -5,6 +6,10 @@ export interface PageSkeletonProps {
 }
 
 export type PageSkeletonVariant =
+  | 'home'
+  | 'directory'
+  | 'detail'
+  | 'task'
   | 'default'
   | 'wiki'
   | 'gallery'
@@ -30,12 +35,56 @@ const SkeletonShell = ({
   children: React.ReactNode
   className?: string
 }) => (
-  <div className={className} role="status" aria-label="加载中">
+  <div className={`page-skeleton-enter ${className}`} role="status" aria-label="加载中">
     {children}
   </div>
 )
 
 export const PageSkeleton: React.FC<PageSkeletonProps> = ({ variant = 'default' }) => {
+  const mobile = useNavigationMode() === 'mobile'
+  if (mobile || ['home', 'directory', 'detail', 'task'].includes(variant))
+    return (
+      <SkeletonShell>
+        <div className="mobile-page-container space-y-4">
+          <SkeletonLine className="h-9 w-1/2" />
+          {variant === 'home' ? (
+            <>
+              <SkeletonLine className="h-5 w-40" />
+              <SkeletonLine className="mobile-hero-cover w-full" />
+              <SkeletonLine className="h-12 w-full" />
+            </>
+          ) : variant === 'detail' ? (
+            <>
+              <SkeletonLine className="aspect-video w-full" />
+              <SkeletonLine className="h-5 w-full" />
+              <SkeletonLine className="h-5 w-3/4" />
+            </>
+          ) : variant === 'task' ? (
+            <>
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="space-y-2">
+                  <SkeletonLine className="h-4 w-24" />
+                  <SkeletonLine className="h-12 w-full" />
+                </div>
+              ))}
+              <SkeletonLine className="h-12 w-full" />
+            </>
+          ) : (
+            <>
+              {variant !== 'directory' && <SkeletonLine className="h-11 w-full" />}
+              <div className="mobile-group">
+                {[1, 2, 3, 4].map((n) => (
+                  <div className="mobile-row flex gap-3 py-3" key={n}>
+                    {variant !== 'directory' && <SkeletonLine className="h-12 w-12 shrink-0" />}
+                    <SkeletonLine className="h-5 w-2/3" />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </SkeletonShell>
+    )
   if (variant === 'wiki') {
     return (
       <SkeletonShell>

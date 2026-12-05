@@ -546,9 +546,14 @@ const AdminBackups = () => {
             if (isBackdropClick(event)) closeDialog()
           }}
         >
-          <div className="floating-panel w-full max-w-md mx-4 p-6 space-y-5">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-backups-dialog-title"
+            className="floating-panel w-full max-w-md mx-4 p-6 space-y-5"
+          >
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-text-primary">
+              <h3 id="admin-backups-dialog-title" className="text-lg font-bold text-text-primary">
                 {visibleDialog === 'create' && '创建备份'}
                 {visibleDialog === 'restore' && '上传备份恢复'}
                 {visibleDialog === 'restore-existing' && '从站内备份恢复'}
@@ -556,6 +561,8 @@ const AdminBackups = () => {
                 {visibleDialog === 'note' && '编辑备注'}
               </h3>
               <button
+                type="button"
+                aria-label="关闭"
                 onClick={closeDialog}
                 className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-alt"
               >

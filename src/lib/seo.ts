@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useId } from 'react'
 import { toAbsoluteInternalUrl } from './copyLink'
 import { isPrivateSeoPath } from './seoPrivatePaths'
 import { useRouteActive } from './routeActivity'
@@ -148,14 +148,28 @@ export const applySeoMetadata = (metadata: SeoMetadata): void => {
   }
 }
 
-export const useSeo = (metadata: SeoMetadata): void => {
+// 当前页面与临时任务分别持有元数据；子页关闭时立即恢复仍在显示的父页。
+let pageMetadata: SeoMetadata | undefined
+const taskMetadata = new Map<string, SeoMetadata>()
+const displayCurrentMetadata = () => {
+  const current = Array.from(taskMetadata.values()).at(-1) ?? pageMetadata
+  if (current) applySeoMetadata(current)
+}
+
+export const useSeo = (metadata: SeoMetadata, task = false): void => {
+  const id = useId()
   const active = useRouteActive()
   // 依赖使用原始字段与序列化后的 JSON-LD，避免页面普通状态更新时重复改写 head
   const serializedJsonLd = metadata.jsonLd ? JSON.stringify(metadata.jsonLd) : ''
   useEffect(() => {
-    if (active) applySeoMetadata(metadata)
+    if (!active) return
+    if (task) taskMetadata.set(id, metadata)
+    else pageMetadata = metadata
+    displayCurrentMetadata()
   }, [
     active,
+    task,
+    id,
     metadata.title,
     metadata.description,
     metadata.canonicalPath,
@@ -165,6 +179,13 @@ export const useSeo = (metadata: SeoMetadata): void => {
     metadata.ogImageAlt,
     serializedJsonLd,
   ])
+  useEffect(() => {
+    if (task && active)
+      return () => {
+        taskMetadata.delete(id)
+        displayCurrentMetadata()
+      }
+  }, [active, task, id])
 }
 
 // 详情页加载中/失败/空数据的通用元数据：不可索引但允许跟随链接
@@ -218,6 +239,10 @@ const SECONDARY_NOINDEX_ROUTES: Record<string, { label: string; description: str
   '/more': {
     label: '更多',
     description: '黄诗扶 Wiki 的站点功能与信息入口。',
+  },
+  '/discover': {
+    label: '音乐导览',
+    description: '从最新专辑开始，探索黄诗扶的曲目、活动和图集。',
   },
 }
 

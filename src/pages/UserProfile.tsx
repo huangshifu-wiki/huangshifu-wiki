@@ -1,3 +1,5 @@
+import { useNavigationMode } from '@/src/hooks/useNavigationMode'
+import { MoreBackLink, SmartBackLink } from '@/src/components/SmartBackLink'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import {
@@ -11,7 +13,14 @@ import {
 import { clsx } from 'clsx'
 import { format } from 'date-fns'
 
-import { LinkButton, LoadErrorState, Skeleton, Spinner } from '@/src/components/ui'
+import {
+  Button,
+  DirectoryLink,
+  LinkButton,
+  LoadErrorState,
+  Skeleton,
+  Spinner,
+} from '@/src/components/ui'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import Pagination from '../components/Pagination'
 import { useToast } from '../components/Toast'
@@ -139,6 +148,7 @@ export default function UserProfile() {
   const active = useRouteActive()
   const { user: authUser, refreshAuth } = useAuth()
   const toast = useToast()
+  const mobile = useNavigationMode() === 'mobile'
   const { userId, tab } = useParams<{ userId?: string; tab?: string }>()
   const activeTab = resolveTab(tab)
   const [profile, setProfile] = useState<PublicUser | null>(null)
@@ -167,8 +177,10 @@ export default function UserProfile() {
   const [error, setError] = useState('')
   const [signatureDraft, setSignatureDraft] = useState('')
   const [signatureEditing, setSignatureEditing] = useState(false)
+  const [signatureError, setSignatureError] = useState('')
   const [signatureSaving, setSignatureSaving] = useState(false)
   const signatureInputRef = useRef<HTMLDivElement | null>(null)
+  const cancelSignature = useRef(false)
   const signatureComposingRef = useRef(false)
   const signatureClickPointRef = useRef<{ x: number; y: number } | null>(null)
   const profileLoaded = Boolean(profile)
@@ -300,7 +312,13 @@ export default function UserProfile() {
       input.textContent = nextValue
       setSignatureCaretToEnd(input)
     }
+    setSignatureError('')
     setSignatureDraft(nextValue)
+  }
+  const closeSignatureEditor = () => {
+    cancelSignature.current = false
+    setSignatureEditing(false)
+    setSignatureError('')
   }
 
   const saveSignature = async () => {
@@ -309,12 +327,11 @@ export default function UserProfile() {
     const nextSignature = signatureDraft.trim()
     const currentSignature = profile.signature || ''
     if (nextSignature.length > PROFILE_SIGNATURE_MAX_LENGTH) {
-      toast.show(`签名不能超过${PROFILE_SIGNATURE_MAX_LENGTH}个字符`, { variant: 'error' })
+      setSignatureError(`签名不能超过${PROFILE_SIGNATURE_MAX_LENGTH}个字符`)
       return
     }
-    setSignatureEditing(false)
-
     if (nextSignature === currentSignature) {
+      closeSignatureEditor()
       return
     }
 
@@ -322,12 +339,12 @@ export default function UserProfile() {
     try {
       await apiPatch('/api/users/me', { signature: nextSignature })
       setProfile((current) => (current ? { ...current, signature: nextSignature } : current))
+      closeSignatureEditor()
       await refreshAuth()
       toast.show('签名已保存')
     } catch (err) {
       console.error('Error updating signature:', err)
-      setSignatureDraft(currentSignature)
-      toast.show(err instanceof Error ? err.message : '签名保存失败', { variant: 'error' })
+      setSignatureError(err instanceof Error ? err.message : '签名保存失败')
     } finally {
       setSignatureSaving(false)
     }
@@ -548,9 +565,12 @@ export default function UserProfile() {
 
   if (!profile) {
     return (
-      <div className="mobile-page-shell px-6">
+      <div className="mobile-page-shell px-6 pt-6">
+        <div className="mx-auto max-w-[900px]">
+          <MoreBackLink />
+        </div>
         <LoadErrorState
-          className="min-h-[60vh] pt-24"
+          className="min-h-[60vh] pt-16"
           title={error || '用户不存在或暂不可见'}
           onRetry={() => setProfileRetry((current) => current + 1)}
         />
@@ -565,114 +585,173 @@ export default function UserProfile() {
 
   return (
     <div className="mobile-page-shell">
-      <div className="mobile-page-container max-w-[900px]">
-        <section className="pb-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex min-w-0 flex-1 items-start gap-4">
-              <img
-                src={avatarSrc}
-                alt=""
-                className="h-20 w-20 shrink-0 rounded-full border border-border object-cover sm:h-24 sm:w-24"
-                referrerPolicy="no-referrer"
-                onError={handleAvatarError}
-              />
-              <div className="min-w-0">
-                <h1 className="truncate font-[var(--book-title-font)] text-3xl font-normal tracking-[0.08em] text-text-primary sm:text-4xl">
-                  {profile.displayName}
-                </h1>
-                {isSelf && signatureEditing ? (
-                  <div
-                    ref={signatureInputRef}
-                    contentEditable
-                    suppressContentEditableWarning
-                    aria-label="编辑签名"
-                    role="textbox"
-                    className={clsx(
-                      SIGNATURE_TEXT_CLASS,
-                      SIGNATURE_VISIBLE_FRAME_CLASS,
-                      'min-h-[1.75rem] cursor-text outline-none'
-                    )}
-                    data-placeholder={SIGNATURE_PLACEHOLDER}
-                    onInput={handleSignatureInput}
-                    onBlur={() => {
-                      void saveSignature()
-                    }}
-                    onCompositionStart={() => {
-                      signatureComposingRef.current = true
-                    }}
-                    onCompositionEnd={() => {
-                      signatureComposingRef.current = false
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter' || signatureComposingRef.current) {
-                        return
-                      }
-                      event.preventDefault()
-                      event.currentTarget.blur()
-                    }}
-                  />
-                ) : isSelf ? (
-                  <button
-                    type="button"
-                    className={clsx(
-                      SIGNATURE_TEXT_CLASS,
-                      SIGNATURE_HOVER_FRAME_CLASS,
-                      'cursor-text outline-none'
-                    )}
-                    onClick={(event) => {
-                      if (!signatureSaving) {
-                        signatureClickPointRef.current = {
-                          x: event.clientX,
-                          y: event.clientY,
-                        }
-                        setSignatureEditing(true)
-                      }
-                    }}
-                  >
-                    {displaySignature || SIGNATURE_PLACEHOLDER}
-                  </button>
-                ) : (
-                  <p className={SIGNATURE_TEXT_CLASS}>
-                    {displaySignature || SIGNATURE_PLACEHOLDER}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {isSelf ? (
-              <LinkButton
-                variant="secondary"
-                className="shrink-0 self-start"
-                to="/settings/profile"
-                data-pressable
-              >
-                <Settings size={14} /> 设置
-              </LinkButton>
-            ) : null}
+      <div
+        className={clsx(
+          'mobile-page-container max-w-[900px]',
+          activeTab === 'profile' && 'mobile-page-container--grouped'
+        )}
+      >
+        {mobile && activeTab === 'profile' && (
+          <div className="mobile-inset">
+            <MoreBackLink />
           </div>
-        </section>
+        )}
+        {(!mobile || activeTab === 'profile') && (
+          <section className="mobile-inset pb-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 flex-1 items-start gap-4">
+                <img
+                  src={avatarSrc}
+                  alt=""
+                  className="h-20 w-20 shrink-0 rounded-full border border-border object-cover sm:h-24 sm:w-24"
+                  referrerPolicy="no-referrer"
+                  onError={handleAvatarError}
+                />
+                <div className="min-w-0">
+                  <h1 className="break-words font-[var(--book-title-font)] text-3xl font-normal tracking-[0.08em] text-text-primary sm:text-4xl">
+                    {profile.displayName}
+                  </h1>
+                  {isSelf && signatureEditing ? (
+                    <>
+                      <div
+                        ref={signatureInputRef}
+                        contentEditable
+                        suppressContentEditableWarning
+                        aria-label="编辑签名"
+                        role="textbox"
+                        aria-invalid={!!signatureError}
+                        aria-describedby={signatureError ? 'profile-signature-error' : undefined}
+                        className={clsx(
+                          SIGNATURE_TEXT_CLASS,
+                          SIGNATURE_VISIBLE_FRAME_CLASS,
+                          'min-h-[1.75rem] cursor-text outline-none'
+                        )}
+                        data-placeholder={SIGNATURE_PLACEHOLDER}
+                        onInput={handleSignatureInput}
+                        onBlur={() => {
+                          if (cancelSignature.current) {
+                            cancelSignature.current = false
+                            return
+                          }
+                          if (!mobile) void saveSignature()
+                        }}
+                        onCompositionStart={() => {
+                          signatureComposingRef.current = true
+                        }}
+                        onCompositionEnd={() => {
+                          signatureComposingRef.current = false
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            cancelSignature.current = true
+                            event.currentTarget.blur()
+                            closeSignatureEditor()
+                            return
+                          }
+                          if (event.key !== 'Enter' || signatureComposingRef.current) {
+                            return
+                          }
+                          event.preventDefault()
+                          if (mobile) void saveSignature()
+                          else event.currentTarget.blur()
+                        }}
+                      />
+                      {signatureError && (
+                        <p id="profile-signature-error" role="alert" className="theme-text-error">
+                          {signatureError}
+                        </p>
+                      )}
+                      {(mobile || signatureError) && (
+                        <div className="flex gap-2">
+                          <Button loading={signatureSaving} onClick={() => void saveSignature()}>
+                            保存签名
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={signatureSaving}
+                            onClick={closeSignatureEditor}
+                          >
+                            取消
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  ) : isSelf ? (
+                    <button
+                      type="button"
+                      className={clsx(
+                        SIGNATURE_TEXT_CLASS,
+                        SIGNATURE_HOVER_FRAME_CLASS,
+                        'cursor-text outline-none'
+                      )}
+                      onClick={(event) => {
+                        if (!signatureSaving) {
+                          signatureClickPointRef.current = {
+                            x: event.clientX,
+                            y: event.clientY,
+                          }
+                          setSignatureEditing(true)
+                        }
+                      }}
+                    >
+                      {displaySignature || SIGNATURE_PLACEHOLDER}
+                    </button>
+                  ) : (
+                    <p className={SIGNATURE_TEXT_CLASS}>
+                      {displaySignature || SIGNATURE_PLACEHOLDER}
+                    </p>
+                  )}
+                </div>
+              </div>
 
-        <nav className="mt-4 flex flex-wrap items-center gap-1 border-b border-border">
-          {visibleTabs.map((item) => (
-            <Link
-              key={item.id}
-              to={item.path}
-              className={clsx(
-                'relative inline-flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-sm transition-colors',
-                activeTab === item.id
-                  ? 'text-brand-gold'
-                  : 'text-text-secondary hover:text-brand-gold'
-              )}
-            >
-              {item.icon}
-              {item.label}
-              {activeTab === item.id && (
-                <span className="absolute bottom-[-1px] left-3 right-3 h-px bg-[var(--color-theme-accent)]" />
-              )}
-            </Link>
-          ))}
-        </nav>
+              {isSelf ? (
+                <LinkButton
+                  variant="secondary"
+                  className="shrink-0 self-start"
+                  to="/settings/profile"
+                  data-pressable
+                >
+                  <Settings size={14} /> {mobile ? '编辑资料' : '设置'}
+                </LinkButton>
+              ) : null}
+            </div>
+          </section>
+        )}
 
+        {!mobile && (
+          <nav className="mt-4 flex flex-wrap items-center gap-1 border-b border-border">
+            {visibleTabs.map((item) => (
+              <Link
+                key={item.id}
+                to={item.path}
+                className={clsx(
+                  'relative inline-flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-sm transition-colors',
+                  activeTab === item.id
+                    ? 'text-brand-gold'
+                    : 'text-text-secondary hover:text-brand-gold'
+                )}
+              >
+                {item.icon}
+                {item.label}
+                {activeTab === item.id && (
+                  <span className="absolute bottom-[-1px] left-3 right-3 h-px bg-[var(--color-theme-accent)]" />
+                )}
+              </Link>
+            ))}
+          </nav>
+        )}
+        {mobile && activeTab !== 'profile' && (
+          <header className="mb-4">
+            <SmartBackLink
+              fallbackTo={`/users/${userId}`}
+              fallbackLabel="返回个人资料"
+              className="mobile-page-back-link"
+            />
+            <h1 className="mobile-page-title">
+              {visibleTabs.find((item) => item.id === activeTab)?.label}
+            </h1>
+          </header>
+        )}
         <div aria-busy={contentLoading}>
           {contentError && (
             <LoadErrorState
@@ -694,13 +773,24 @@ export default function UserProfile() {
           ) : contentError && !activeContentHasItems ? null : activeTab === 'profile' ? (
             <section className={TAB_PANEL_CLASS}>
               {bio ? (
-                <div className="prose max-w-none text-sm leading-8 text-text-secondary">
+                <div className="prose max-w-none mobile-inset text-base leading-relaxed text-text-secondary">
                   <MarkdownRenderer content={bio} />
                 </div>
               ) : (
-                <p className="max-w-[72ch] text-sm leading-8 text-text-secondary">
+                <p className="mobile-inset max-w-[72ch] text-sm leading-8 text-text-secondary">
                   这位粉丝很神秘，还没有写下任何简介...
                 </p>
+              )}
+              {mobile && (
+                <nav aria-label="资料目录" className="mobile-group">
+                  {visibleTabs
+                    .filter((item) => item.id !== 'profile')
+                    .map((item) => (
+                      <DirectoryLink key={item.id} to={item.path} icon={item.icon}>
+                        {item.label}
+                      </DirectoryLink>
+                    ))}
+                </nav>
               )}
             </section>
           ) : activeTab === 'posts' ? (

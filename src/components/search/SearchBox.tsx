@@ -4,9 +4,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Search as SearchIcon, Camera, Clock, Sparkles, Trash2, X } from '@/src/components/icons'
 import { clsx } from 'clsx'
 import { useFloatingPresence } from '../../hooks/useFloatingPresence'
+import { useNavigationMode } from '../../hooks/useNavigationMode'
 import type { SearchSuggestion } from '../../hooks/useSearch'
 import type { SearchHistoryItem } from '../../hooks/useSearchHistory'
 import { Button, IconButton, Input, Switch } from '@/src/components/ui'
+import styles from '../Navbar.module.css'
 import { getSuggestionUrl, suggestionClasses, suggestionLabels } from './searchSuggestions'
 
 interface SearchBoxProps {
@@ -50,6 +52,7 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
 }) => {
   const active = useRouteActive()
   const navigate = useNavigate()
+  const mobile = useNavigationMode() === 'mobile'
   const fileInputRef = useRef<HTMLInputElement>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const isComposingRef = useRef(false)
@@ -147,6 +150,7 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
 
   // 下拉列表键盘导航处理
   const handleListboxKeyDown = (e: React.KeyboardEvent) => {
+    if (isComposingRef.current || e.nativeEvent.isComposing) return
     if (!currentDropdown) return
 
     switch (e.key) {
@@ -182,41 +186,60 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
   }
 
   return (
-    <div ref={wrapperRef} className="mb-6 border-y border-[var(--book-ink-line)] py-4 sm:py-6">
+    <div
+      ref={wrapperRef}
+      className="mb-6 pb-4 md:border-y md:border-[var(--book-ink-line)] md:py-6"
+    >
       <form
         onSubmit={handleSubmit}
-        className="group relative mb-5"
+        className="relative flex items-center gap-2"
         role="search"
         onKeyDown={handleListboxKeyDown}
       >
-        <Input
-          type="text"
-          value={query}
-          onChange={(e) => {
-            setInputFocused(true)
-            onQueryChange(e.target.value)
-          }}
-          onFocus={() => {
-            setInputFocused(true)
-            if (query.length >= 2) onQueryChange(query)
-          }}
-          onCompositionStart={() => {
-            isComposingRef.current = true
-          }}
-          onCompositionEnd={() => {
-            isComposingRef.current = false
-          }}
-          placeholder="搜索百科、帖子、图集、音乐或专辑..."
-          aria-label="搜索百科、帖子、图集、音乐或专辑"
-          autoComplete="off"
-          aria-owns="search-suggestions"
-          aria-expanded={dropdownOpen}
-          className="min-h-11 py-2.5 pl-12 pr-14 text-base sm:text-base sm:pr-40"
-        />
-        <SearchIcon
-          className="absolute left-4 top-1/2 -translate-y-1/2 text-text-muted transition-colors group-focus-within:text-brand-gold"
-          size={20}
-        />
+        <div className="relative min-w-0 flex-1">
+          <Input
+            type="search"
+            enterKeyHint="search"
+            value={query}
+            onChange={(e) => {
+              setInputFocused(true)
+              onQueryChange(e.target.value)
+            }}
+            onFocus={() => {
+              setInputFocused(true)
+              if (query.length >= 2) onQueryChange(query)
+            }}
+            onCompositionStart={() => {
+              isComposingRef.current = true
+            }}
+            onCompositionEnd={() => {
+              isComposingRef.current = false
+            }}
+            placeholder={mobile ? '搜索' : '搜索百科、帖子、图集、音乐或专辑...'}
+            aria-label="搜索百科、帖子、图集、音乐或专辑"
+            autoComplete="off"
+            aria-owns="search-suggestions"
+            aria-expanded={dropdownOpen}
+            className={styles.siteSearchField}
+          />
+          {mobile ? (
+            <IconButton
+              type="submit"
+              variant="ghost"
+              size="lg"
+              className={styles.siteSearchSubmit}
+              aria-label="提交搜索"
+            >
+              <SearchIcon size={17} />
+            </IconButton>
+          ) : (
+            <SearchIcon
+              size={17}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted"
+            />
+          )}
+        </div>
 
         {dropdownPresence.mounted && visibleDropdown && visibleDropdown.items.length > 0 && (
           <div
@@ -396,38 +419,38 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
           </div>
         )}
 
-        <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-2">
-          {semanticSearchEnabled && (
+        {semanticSearchEnabled && (
+          <>
             <IconButton
               type="button"
-              variant="ghost"
-              size="sm"
+              variant="secondary"
+              size="lg"
               onClick={() => fileInputRef.current?.click()}
               disabled={aiSearching}
-              className="bg-surface-alt text-text-muted"
               title="AI 图片搜索"
               aria-label="AI 图片搜索"
             >
               {aiSearching ? <Sparkles className="animate-spin" size={18} /> : <Camera size={18} />}
             </IconButton>
-          )}
-          <Button type="submit" size="sm" className="hidden sm:inline-flex" aria-label="提交搜索">
+            <Input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              accept="image/*"
+              className="hidden"
+            />
+          </>
+        )}
+
+        {!mobile && (
+          <Button type="submit" size="lg" className="shrink-0">
             搜索
           </Button>
-        </div>
-        {semanticSearchEnabled && (
-          <Input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            accept="image/*"
-            className="hidden"
-          />
         )}
       </form>
 
       {/* 搜索模式工具栏：搜索详情开关恒可用，智能混合搜索仅在语义搜索启用时显示 */}
-      <div className="mt-4 flex flex-col gap-3 border-t border-[var(--book-ink-line)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Switch
             onCheckedChange={onToggleDetail}

@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
-import type { FocusEvent } from 'react'
+import { useRef, useState, type FocusEvent } from 'react'
+import { ActionSheet } from './ActionSheet'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 import { Copy, MoreVertical } from '@/src/components/icons'
 import { clsx } from 'clsx'
 import { useDismissableLayer } from '../hooks/useClickOutside'
@@ -20,6 +21,7 @@ export const CommentActionMenu = ({
   onCopyLink,
   visibleOnDesktop,
 }: CommentActionMenuProps) => {
+  const mobile = useNavigationMode() === 'mobile'
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
@@ -39,6 +41,32 @@ export const CommentActionMenu = ({
     closeMenu()
   }
 
+  if (mobile)
+    return (
+      <div className={clsx('ml-auto', alignClassName)}>
+        <ActionSheet
+          title={menuLabel}
+          trigger={
+            <IconButton variant="ghost" aria-label={menuLabel}>
+              <MoreVertical size={18} />
+            </IconButton>
+          }
+        >
+          {(close) => (
+            <Button
+              variant="ghost"
+              fullWidth
+              onClick={() => {
+                void onCopyLink()
+                close()
+              }}
+            >
+              {copyLabel}
+            </Button>
+          )}
+        </ActionSheet>
+      </div>
+    )
   return (
     <div
       ref={menuRef}

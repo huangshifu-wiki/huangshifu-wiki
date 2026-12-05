@@ -1,3 +1,5 @@
+import type { useFormFeedback } from '@/src/hooks/useFormFeedback'
+import { Input, Select, TagInput } from '@/src/components/ui'
 import React from 'react'
 import { BookEditorSection, BookFormField, bookInputClass } from '../../components/BookEditor'
 import { CharacterCount } from '../../components/CharacterCount'
@@ -6,7 +8,6 @@ import { LocationTagInput } from '../../components/LocationTagInput'
 import { CONTENT_LIMITS, WIKI_MAX_CONTENT_SIZE } from '../../lib/contentLimits'
 import type { WikiRelationRecord } from './types'
 import type { WikiCategoryItem } from '../../types/entities'
-import { TagInput } from '@/src/components/ui'
 import { splitTagsInput } from '../../lib/contentUtils'
 
 type FormData = {
@@ -22,6 +23,7 @@ type FormData = {
 }
 
 interface WikiEditorFormProps {
+  feedback: ReturnType<typeof useFormFeedback>
   formData: FormData
   categories: WikiCategoryItem[]
   tagSuggestions: readonly string[]
@@ -29,8 +31,9 @@ interface WikiEditorFormProps {
 }
 
 const WikiEditorForm = React.memo(
-  ({ formData, categories, tagSuggestions, onFormDataChange }: WikiEditorFormProps) => {
+  ({ feedback, formData, categories, tagSuggestions, onFormDataChange }: WikiEditorFormProps) => {
     const handleLocationChange = (locationName: string, locationCode: string) => {
+      feedback.correct('locationDetail')
       onFormDataChange({ locationName, locationCode })
     }
 
@@ -45,13 +48,15 @@ const WikiEditorForm = React.memo(
             <BookFormField
               label="标题"
               htmlFor="wiki-title"
+              error={feedback.fieldError('title')}
               required
               counter={
                 <CharacterCount current={formData.title.length} max={CONTENT_LIMITS.wiki.title} />
               }
             >
-              <input
+              <Input
                 id="wiki-title"
+                name="title"
                 type="text"
                 required
                 value={formData.title}
@@ -61,9 +66,15 @@ const WikiEditorForm = React.memo(
                 className={bookInputClass}
               />
             </BookFormField>
-            <BookFormField label="分类" htmlFor="wiki-category" required>
-              <select
+            <BookFormField
+              label="分类"
+              htmlFor="wiki-category"
+              error={feedback.fieldError('category')}
+              required
+            >
+              <Select
                 id="wiki-category"
+                name="category"
                 value={formData.category}
                 onChange={(e) => onFormDataChange({ category: e.target.value })}
                 className={`${bookInputClass} appearance-none`}
@@ -73,11 +84,12 @@ const WikiEditorForm = React.memo(
                     {category.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </BookFormField>
             <BookFormField
               label="事件日期 (可选)"
               htmlFor="wiki-event-date"
+              error={feedback.fieldError('eventDate')}
               counter={
                 <CharacterCount
                   current={formData.eventDate.length}
@@ -85,8 +97,9 @@ const WikiEditorForm = React.memo(
                 />
               }
             >
-              <input
+              <Input
                 id="wiki-event-date"
+                name="eventDate"
                 type="date"
                 value={formData.eventDate}
                 onChange={(e) => onFormDataChange({ eventDate: e.target.value })}
@@ -101,13 +114,16 @@ const WikiEditorForm = React.memo(
           <BookFormField
             label="内容 (Markdown)"
             htmlFor="wiki-content"
+            error={feedback.fieldError('content')}
             required
             counter={
               <CharacterCount current={formData.content.length} max={WIKI_MAX_CONTENT_SIZE} />
             }
           >
-            <div id="wiki-content">
+            <div>
               <MarkdownEditor
+                id="wiki-content"
+                name="content"
                 value={formData.content}
                 onChange={(content) =>
                   onFormDataChange((prev) =>
@@ -130,6 +146,7 @@ const WikiEditorForm = React.memo(
             <BookFormField
               label="标签"
               htmlFor="wiki-tags"
+              error={feedback.fieldError('tags')}
               counter={
                 <CharacterCount
                   current={formData.tags.length}
@@ -139,15 +156,25 @@ const WikiEditorForm = React.memo(
             >
               <TagInput
                 id="wiki-tags"
+                name="tags"
                 value={splitTagsInput(formData.tags)}
-                onChange={(tags) => onFormDataChange({ tags: tags.join(', ') })}
+                onChange={(tags) => {
+                  feedback.correct('tags')
+                  onFormDataChange({ tags: tags.join(', ') })
+                }}
                 suggestions={tagSuggestions}
                 placeholder="输入标签后按回车添加"
               />
             </BookFormField>
 
-            <BookFormField label="地点">
+            <BookFormField
+              htmlFor="wiki-location"
+              error={feedback.fieldError('locationDetail')}
+              label="地点"
+            >
               <LocationTagInput
+                id="wiki-location"
+                name="locationDetail"
                 value={formData.locationName || null}
                 locationCode={formData.locationCode || null}
                 onChange={handleLocationChange}

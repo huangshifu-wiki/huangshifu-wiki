@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Image as ImageIcon, Plus } from '@/src/components/icons'
-import { clsx } from 'clsx'
 import { GalleryCard } from '../components/Gallery/GalleryCard'
 import { IncrementalLoadFooter } from '../components/IncrementalLoadFooter'
 import Pagination from '../components/Pagination'
@@ -22,7 +21,8 @@ import {
   THUMBNAIL_POLL_INTERVAL_MS,
   THUMBNAIL_POLL_MAX_ATTEMPTS,
 } from '../lib/galleryThumbnails'
-import { VIEW_MODE_CONFIG } from '../lib/viewModes'
+import { getBrowseListClassName, normalizeViewMode } from '../lib/viewModes'
+import { useNavigationMode } from '../hooks/useNavigationMode'
 import type { GalleryListResponse } from '../types/api'
 import type { GalleryItem } from '../types/entities'
 
@@ -40,8 +40,9 @@ const GalleryList = () => {
   const [isGalleryAdminOnly, setIsGalleryAdminOnly] = useState(false)
   const [galleryAccessLoaded, setGalleryAccessLoaded] = useState(false)
   const [totalGalleries, setTotalGalleries] = useState<number>()
+  const mobile = useNavigationMode() === 'mobile'
   const { preferences, getScopedViewMode, setScopedViewMode } = useUserPreferences()
-  const viewMode = getScopedViewMode('gallery')
+  const viewMode = normalizeViewMode(getScopedViewMode('gallery'), mobile)
   const isIncrementalMode = preferences.listLoadMode === 'incremental'
 
   const galleryPagination = useRoutedPagination({
@@ -210,8 +211,8 @@ const GalleryList = () => {
   return (
     <ListPageLoadingBoundary variant="gallery" isInitialLoading={galleryState.isInitialLoading}>
       <div className="gufeng-gallery-page mobile-page-shell">
-        <div className="mobile-page-container gallery-page">
-          <header className="mobile-page-header">
+        <div className="mobile-page-container mobile-page-container--grouped gallery-page">
+          <header className="mobile-inset mobile-page-header">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <ImageIcon aria-hidden="true" />
@@ -253,18 +254,7 @@ const GalleryList = () => {
             }
           >
             <>
-              <div
-                className={clsx(
-                  viewMode === 'list'
-                    ? 'flex flex-col gap-0.5'
-                    : clsx(
-                        'mobile-grid grid',
-                        viewMode === 'large' && 'gallery-large-grid',
-                        VIEW_MODE_CONFIG[viewMode].gridCols,
-                        VIEW_MODE_CONFIG[viewMode].gap
-                      )
-                )}
-              >
+              <div className={getBrowseListClassName(viewMode, 'gallery-large-grid')}>
                 {visibleGalleries.map((gallery, index) => (
                   <GalleryCard
                     key={gallery.id}

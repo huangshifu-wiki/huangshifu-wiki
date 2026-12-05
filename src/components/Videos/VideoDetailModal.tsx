@@ -1,5 +1,6 @@
 import { Calendar, Video } from '@/src/components/icons'
 import { Dialog, DialogContent } from '@/src/components/ui'
+import type { ReactNode } from 'react'
 import { formatVideoDateTime, formatVideoPlatforms } from '../../lib/videoFormat'
 import { getCoverImageSrc } from '../../utils/imageFormat'
 import type { VideoItem } from '../../types/entities'
@@ -8,28 +9,37 @@ import { CoverPlaceholder } from '../CoverPlaceholder'
 import { SmartImage } from '../SmartImage'
 
 export interface VideoDetailModalProps {
+  open: boolean
+  children: ReactNode
   video: VideoItem | null
   onClose: () => void
   onCloseAutoFocus: (event: Event) => void
 }
 
-export const VideoDetailModal = ({ video, onClose, onCloseAutoFocus }: VideoDetailModalProps) => {
+export const VideoDetailModal = ({
+  open,
+  video,
+  children,
+  onClose,
+  onCloseAutoFocus,
+}: VideoDetailModalProps) => {
   const coverSrc = video ? getCoverImageSrc(video, true) : ''
-  const formattedTime = video ? formatVideoDateTime(video.videoTime) : ''
+  const formattedTime = video ? formatVideoDateTime(video.videoTime, { includeWeekday: false }) : ''
   const links = video?.platforms.filter(({ url }) => url)
 
   return (
     <Dialog
-      open={Boolean(video)}
+      open={open}
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
     >
-      {video && (
-        <DialogContent
-          onCloseAutoFocus={onCloseAutoFocus}
-          title={video.title}
-          description={
+      <DialogContent
+        presentation="task"
+        onCloseAutoFocus={onCloseAutoFocus}
+        title={video?.title ?? '视频详情'}
+        description={
+          video && (
             <span className="inline-flex flex-wrap items-center gap-2">
               <span className="theme-tag rounded px-2 py-0.5 text-xs font-medium">
                 {formatVideoPlatforms(video.platforms)}
@@ -41,9 +51,11 @@ export const VideoDetailModal = ({ video, onClose, onCloseAutoFocus }: VideoDeta
                 </span>
               )}
             </span>
-          }
-          maxWidthClassName="max-w-2xl"
-        >
+          )
+        }
+        maxWidthClassName="max-w-2xl"
+      >
+        {video ? (
           <div className="space-y-5 p-5">
             <div className="aspect-video w-full overflow-hidden rounded border border-[var(--book-ink-line)]/60 bg-surface-alt">
               {coverSrc ? (
@@ -88,6 +100,7 @@ export const VideoDetailModal = ({ video, onClose, onCloseAutoFocus }: VideoDeta
               </section>
             )}
 
+            {!links?.length && <p className="text-text-muted">暂无可用平台链接</p>}
             {!!links?.length && (
               <ContentLinkList
                 title={<h3 className="text-sm font-semibold text-text-primary">相关平台</h3>}
@@ -95,8 +108,10 @@ export const VideoDetailModal = ({ video, onClose, onCloseAutoFocus }: VideoDeta
               />
             )}
           </div>
-        </DialogContent>
-      )}
+        ) : (
+          <div className="px-5 py-4">{children}</div>
+        )}
+      </DialogContent>
     </Dialog>
   )
 }

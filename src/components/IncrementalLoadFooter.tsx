@@ -26,7 +26,7 @@ export function IncrementalLoadFooter({
 }: IncrementalLoadFooterProps) {
   if (loaded <= 0 || total <= pageSize) return null
   return (
-    <footer className="mt-8 flex flex-col items-center gap-3 text-sm">
+    <footer className="incremental-load-footer mt-8 flex flex-col items-center gap-3 text-sm">
       <div ref={sentinelRef} className="h-1 w-full" aria-hidden="true" />
       <p className="text-[0.8125rem] text-text-muted" aria-live="polite">
         已加载 {loaded} / {total} 条
