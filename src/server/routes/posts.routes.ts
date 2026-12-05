@@ -9,6 +9,9 @@ import {
   postUpdateSchema,
   postDeleteSchema,
   postCommentSchema,
+  type PostCreateInput,
+  type PostUpdateInput,
+  type PostCommentInput,
 } from '../schemas'
 import {
   prisma,
@@ -17,7 +20,6 @@ import {
   buildPostVisibilityWhere,
   calculatePostHotScore,
   normalizePostWriteStatus,
-  normalizeOptionalDocId,
   canViewPost,
   createNotification,
   notifyCommentReply,
@@ -44,6 +46,33 @@ import { CONTENT_LIMITS } from '../../lib/contentLimits'
 
 const router = createRouter()
 const MUSIC_SECTION_ID = 'music'
+
+// 解析帖子写入时的目标版块：关联音乐或专辑时强制归属音乐版块，并校验版块存在
+async function resolveWritablePostSection(
+  section: string,
+  musicDocId: string | null | undefined,
+  albumDocId: string | null | undefined
+): Promise<{ ok: true; section: string } | { ok: false; status: number; error: string }> {
+  if (musicDocId || albumDocId) {
+    const musicSection = await prisma.section.findUnique({
+      where: { id: MUSIC_SECTION_ID },
+      select: { id: true },
+    })
+    if (!musicSection) {
+      return { ok: false, status: 500, error: '音乐版块不存在，请先在后台创建' }
+    }
+    return { ok: true, section: MUSIC_SECTION_ID }
+  }
+
+  const sectionExists = await prisma.section.findUnique({
+    where: { id: section },
+    select: { id: true },
+  })
+  if (!sectionExists) {
+    return { ok: false, status: 400, error: '版块不存在' }
+  }
+  return { ok: true, section }
+}
 
 // Post list routes
 router.get('/', async (req: AuthenticatedRequest, res) => {
@@ -236,47 +265,19 @@ router.post(
         albumDocId,
         locationCode,
         locationDetail,
-      } = req.body as {
-        title?: string
-        section?: string
-        content?: string
-        tags?: string[]
-        status?: ContentStatus
-        musicDocId?: string
-        albumDocId?: string
-        locationCode?: string
-        locationDetail?: string
-      }
+      } = req.body as PostCreateInput
 
       if (!title || !section || !content) {
         res.status(400).json({ error: '缺少必要字段' })
         return
       }
 
-      const normalizedMusicDocId = normalizeOptionalDocId(musicDocId)
-      const normalizedAlbumDocId = normalizeOptionalDocId(albumDocId)
-
-      let finalSection = section
-      if (normalizedMusicDocId || normalizedAlbumDocId) {
-        const musicSection = await prisma.section.findUnique({
-          where: { id: MUSIC_SECTION_ID },
-          select: { id: true },
-        })
-        if (!musicSection) {
-          res.status(500).json({ error: '音乐版块不存在，请先在后台创建' })
-          return
-        }
-        finalSection = MUSIC_SECTION_ID
-      }
-
-      const sectionExists = await prisma.section.findUnique({
-        where: { id: finalSection },
-        select: { id: true },
-      })
-      if (!sectionExists) {
-        res.status(400).json({ error: '版块不存在' })
+      const sectionResult = await resolveWritablePostSection(section, musicDocId, albumDocId)
+      if ('error' in sectionResult) {
+        res.status(sectionResult.status).json({ error: sectionResult.error })
         return
       }
+      const finalSection = sectionResult.section
 
       const nextStatus = normalizePostWriteStatus(status, req.authUser!)
 
@@ -294,10 +295,10 @@ router.post(
             reviewedBy: null,
             reviewedAt: null,
             authorUid: req.authUser!.uid,
-            musicDocId: normalizedMusicDocId,
-            albumDocId: normalizedAlbumDocId,
-            locationCode,
-            locationDetail: locationDetail || null,
+            musicDocId: musicDocId ?? null,
+            albumDocId: albumDocId ?? null,
+            locationCode: locationCode ?? null,
+            locationDetail: locationDetail ?? null,
           },
         })
       })
@@ -441,25 +442,12 @@ router.put(
         albumDocId,
         locationCode,
         locationDetail,
-      } = req.body as {
-        title?: string
-        section?: string
-        content?: string
-        tags?: string[]
-        status?: ContentStatus
-        musicDocId?: string
-        albumDocId?: string
-        locationCode?: string
-        locationDetail?: string
-      }
+      } = req.body as PostUpdateInput
 
       if (!title || !section || !content) {
         res.status(400).json({ error: '缺少必要字段' })
         return
       }
-
-      const normalizedMusicDocId = normalizeOptionalDocId(musicDocId)
-      const normalizedAlbumDocId = normalizeOptionalDocId(albumDocId)
 
       const existingPost = await prisma.post.findUnique({
         where: { id: req.params.id },
@@ -469,6 +457,8 @@ router.put(
           status: true,
           content: true,
           pendingReviewBaseContent: true,
+          musicDocId: true,
+          albumDocId: true,
         },
       })
 
@@ -484,27 +474,19 @@ router.put(
         return
       }
 
-      let finalSection = section
-      if (normalizedMusicDocId || normalizedAlbumDocId) {
-        const musicSection = await prisma.section.findUnique({
-          where: { id: MUSIC_SECTION_ID },
-          select: { id: true },
-        })
-        if (!musicSection) {
-          res.status(500).json({ error: '音乐版块不存在，请先在后台创建' })
-          return
-        }
-        finalSection = MUSIC_SECTION_ID
-      }
-
-      const sectionExists = await prisma.section.findUnique({
-        where: { id: finalSection },
-        select: { id: true },
-      })
-      if (!sectionExists) {
-        res.status(400).json({ error: '版块不存在' })
+      // 未传（undefined）保留原值，显式传 null 或空白串（已在 Schema 归一化为 null）则清空
+      const nextMusicDocId = musicDocId !== undefined ? musicDocId : existingPost.musicDocId
+      const nextAlbumDocId = albumDocId !== undefined ? albumDocId : existingPost.albumDocId
+      const sectionResult = await resolveWritablePostSection(
+        section,
+        nextMusicDocId,
+        nextAlbumDocId
+      )
+      if ('error' in sectionResult) {
+        res.status(sectionResult.status).json({ error: sectionResult.error })
         return
       }
+      const finalSection = sectionResult.section
 
       let nextStatus: ContentStatus
       if (isAdmin) {
@@ -539,10 +521,10 @@ router.put(
           reviewedBy: null,
           reviewedAt: null,
           pendingReviewBaseContent: nextPendingReviewBaseContent,
-          musicDocId: normalizedMusicDocId,
-          albumDocId: normalizedAlbumDocId,
+          musicDocId: nextMusicDocId,
+          albumDocId: nextAlbumDocId,
           locationCode,
-          locationDetail: locationDetail || null,
+          locationDetail,
         },
       })
 
@@ -703,10 +685,7 @@ router.post(
   validateBody(postCommentSchema),
   async (req: AuthenticatedRequest, res) => {
     try {
-      const { content, parentId } = req.body as {
-        content?: string
-        parentId?: string | null
-      }
+      const { content, parentId } = req.body as PostCommentInput
 
       if (!content || !content.trim()) {
         res.status(400).json({ error: '评论内容不能为空' })

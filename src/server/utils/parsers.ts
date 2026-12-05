@@ -179,14 +179,6 @@ export function normalizeWikiSlug(value: unknown) {
   return value.trim().toLowerCase()
 }
 
-export function normalizeOptionalDocId(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null
-  }
-  const normalized = value.trim()
-  return normalized ? normalized : null
-}
-
 export function normalizeKeyword(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 64)
 }

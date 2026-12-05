@@ -536,6 +536,28 @@ export interface UserResponse {
 // Wiki 相关类型
 // ============================================================================
 
+export interface WikiWritePayload {
+  title: string
+  category?: string
+  content: string
+  tags?: string[]
+  relations?: unknown[]
+  eventDate?: string | null
+  locationCode?: string | null
+  locationDetail?: string | null
+  status?: 'draft' | 'pending' | 'published'
+}
+
+export interface WikiRevisionWritePayload {
+  title: string
+  category: string
+  content: string
+  tags?: string[]
+  relations?: unknown[]
+  eventDate?: string | null
+  isAutoSave?: boolean
+}
+
 export interface WikiDetailResponse {
   wiki: {
     id: string
@@ -561,6 +583,18 @@ export interface WikiListResponse extends PaginatedResponse<WikiDetailResponse['
 // ============================================================================
 // 帖子相关类型
 // ============================================================================
+
+export interface PostWritePayload {
+  title: string
+  section: string
+  content: string
+  tags?: string[]
+  status?: 'draft' | 'pending' | 'published'
+  musicDocId?: string | null
+  albumDocId?: string | null
+  locationCode?: string | null
+  locationDetail?: string | null
+}
 
 export interface PostDetailResponse {
   post: {

@@ -12,7 +12,6 @@ import {
   serializeTags,
   hasTag,
   normalizeWikiSlug,
-  normalizeOptionalDocId,
   normalizeKeyword,
   parseAssetIdList,
   parseContentStatus,
@@ -332,22 +331,6 @@ describe('parsers', () => {
 
     it('preserves unicode characters', () => {
       expect(normalizeWikiSlug('黄诗扶 Wiki')).toBe('黄诗扶 wiki')
-    })
-  })
-
-  describe('normalizeOptionalDocId', () => {
-    it('returns null for non-string', () => {
-      expect(normalizeOptionalDocId(null)).toBeNull()
-      expect(normalizeOptionalDocId(123)).toBeNull()
-      expect(normalizeOptionalDocId(undefined)).toBeNull()
-    })
-
-    it('returns trimmed string', () => {
-      expect(normalizeOptionalDocId('  abc  ')).toBe('abc')
-    })
-
-    it('returns null for whitespace-only string', () => {
-      expect(normalizeOptionalDocId('   ')).toBeNull()
     })
   })
 

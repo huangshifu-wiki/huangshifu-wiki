@@ -17,12 +17,20 @@ export {
   wikiUpdateSchema,
   wikiDeleteSchema,
   wikiRevisionSchema,
+  type WikiCreateInput,
+  type WikiUpdateInput,
+  type WikiDeleteInput,
+  type WikiRevisionInput,
 } from './wiki.schema'
 export {
   postCreateSchema,
   postUpdateSchema,
   postDeleteSchema,
   postCommentSchema,
+  type PostCreateInput,
+  type PostUpdateInput,
+  type PostDeleteInput,
+  type PostCommentInput,
 } from './post.schema'
 export { galleryDeleteSchema, galleryRelatedLinksSchema } from './gallery.schema'
 export { eventWriteSchema } from './event.schema'

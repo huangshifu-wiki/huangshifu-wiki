@@ -7,6 +7,9 @@ import {
   wikiUpdateSchema,
   wikiDeleteSchema,
   wikiRevisionSchema,
+  type WikiCreateInput,
+  type WikiUpdateInput,
+  type WikiRevisionInput,
 } from '../schemas'
 import {
   prisma,
@@ -1168,17 +1171,7 @@ router.post(
         status,
         locationCode,
         locationDetail,
-      } = req.body as {
-        title?: string
-        category?: string
-        content?: string
-        tags?: string[]
-        relations?: unknown
-        eventDate?: string
-        status?: ContentStatus
-        locationCode?: string
-        locationDetail?: string
-      }
+      } = req.body as WikiCreateInput
 
       const titleKey = typeof title === 'string' ? normalizeWikiTitleKey(title) : ''
 
@@ -1216,14 +1209,14 @@ router.post(
             content,
             tags: normalizedTags,
             relations: normalizedRelations,
-            eventDate: eventDate || null,
+            eventDate: eventDate ?? null,
             status: nextStatus,
             reviewNote: null,
             reviewedBy: null,
             reviewedAt: null,
             lastEditorUid: req.authUser!.uid,
-            locationCode: locationCode || null,
-            locationDetail: locationDetail || null,
+            locationCode: locationCode ?? null,
+            locationDetail: locationDetail ?? null,
           },
         })
 
@@ -1236,7 +1229,7 @@ router.post(
             category,
             tags: normalizedTags,
             relations: normalizedRelations,
-            eventDate: eventDate || null,
+            eventDate: eventDate ?? null,
             editorUid: req.authUser!.uid,
             editorName: req.authUser!.displayName,
           },
@@ -1306,17 +1299,7 @@ router.put(
         status,
         locationCode,
         locationDetail,
-      } = req.body as {
-        title?: string
-        category?: string
-        content?: string
-        tags?: string[]
-        relations?: unknown
-        eventDate?: string
-        status?: ContentStatus
-        locationCode?: string
-        locationDetail?: string
-      }
+      } = req.body as WikiUpdateInput
 
       if (!title || !category || !content) {
         res.status(400).json({ error: '缺少必要字段' })
@@ -1339,6 +1322,9 @@ router.put(
           legacyDuplicateTitle: true,
           relations: true,
           tags: true,
+          eventDate: true,
+          locationCode: true,
+          locationDetail: true,
           lastEditorUid: true,
         },
       })
@@ -1384,6 +1370,10 @@ router.put(
           ? tags
           : []
         : serializeTags(page.tags)
+      // 未传（undefined）保留原值，显式传 null 或空白串（已在 Schema 归一化为 null）则清空
+      const nextEventDate = eventDate !== undefined ? eventDate : page.eventDate
+      const nextLocationCode = locationCode !== undefined ? locationCode : page.locationCode
+      const nextLocationDetail = locationDetail !== undefined ? locationDetail : page.locationDetail
       const updated = await prisma.$transaction(async (tx) => {
         const updatedPage = await tx.wikiPage.update({
           where: { slug: req.params.slug },
@@ -1402,14 +1392,14 @@ router.put(
             content,
             tags: normalizedTags,
             relations: normalizedRelations,
-            eventDate: eventDate || null,
+            eventDate: nextEventDate,
             status: nextStatus,
             reviewNote: null,
             reviewedBy: null,
             reviewedAt: null,
             lastEditorUid: req.authUser!.uid,
-            locationCode: locationCode || null,
-            locationDetail: locationDetail || null,
+            locationCode: nextLocationCode,
+            locationDetail: nextLocationDetail,
           },
         })
 
@@ -1422,7 +1412,7 @@ router.put(
             category,
             tags: normalizedTags,
             relations: normalizedRelations,
-            eventDate: eventDate || null,
+            eventDate: nextEventDate,
             editorUid: req.authUser!.uid,
             editorName: req.authUser!.displayName,
           },
@@ -1772,15 +1762,8 @@ router.post(
       const hasTagsInPayload = Object.prototype.hasOwnProperty.call(req.body, 'tags')
       const hasRelationsInPayload = Object.prototype.hasOwnProperty.call(req.body, 'relations')
 
-      const { title, content, category, tags, relations, eventDate, isAutoSave } = req.body as {
-        title?: string
-        content?: string
-        category?: string
-        tags?: string[]
-        relations?: unknown
-        eventDate?: string | null
-        isAutoSave?: boolean
-      }
+      const { title, content, category, tags, relations, eventDate, isAutoSave } =
+        req.body as WikiRevisionInput
 
       if (!title || !content || !category) {
         res.status(400).json({ error: '缺少必要字段' })
@@ -1818,7 +1801,7 @@ router.post(
           category,
           tags: normalizedTags,
           relations: normalizedRelations,
-          eventDate: eventDate || null,
+          eventDate: eventDate ?? null,
           editorUid: req.authUser!.uid,
           editorName: req.authUser!.displayName,
           isAutoSave: Boolean(isAutoSave),
@@ -2406,14 +2389,7 @@ router.post(
         return
       }
 
-      const payload = req.body as {
-        title?: string
-        content?: string
-        category?: string
-        tags?: string[]
-        relations?: unknown
-        eventDate?: string | null
-      }
+      const payload = req.body as Omit<WikiRevisionInput, 'isAutoSave'>
       if (!payload.title || !payload.content || !payload.category) {
         res.status(400).json({ error: '缺少必要字段' })
         return
@@ -2454,7 +2430,7 @@ router.post(
           category: payload.category,
           tags: normalizedTags,
           relations: normalizedRelations,
-          eventDate: payload.eventDate || null,
+          eventDate: payload.eventDate ?? null,
           editorUid: req.authUser!.uid,
           editorName: req.authUser!.displayName,
         },

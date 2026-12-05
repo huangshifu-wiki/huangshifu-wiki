@@ -32,7 +32,6 @@ export {
   hasTag,
   normalizeWikiSlug,
   normalizeKeyword,
-  normalizeOptionalDocId,
   parseAssetIdList,
   parseContentStatus,
   normalizeWikiWriteStatus,
@@ -52,6 +51,7 @@ export {
   limitedString,
   optionalLimitedString,
   nullableLimitedString,
+  defaultEmptyLimitedString,
   limitedStringArray,
   ensureTextLimit,
 } from './textLimits'

@@ -26,6 +26,7 @@ import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { hasFormChanges } from '../../utils/formDirty'
 import { useI18n } from '../../lib/i18n'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
+import type { PostWritePayload } from '../../types/api'
 import { validateMaxLength, validateRequiredText, validateTags } from '../../lib/clientValidation'
 import {
   BookDangerZone,
@@ -205,7 +206,7 @@ const PostEditor = () => {
     let redirectTarget: string | null = null
 
     try {
-      const payload: Record<string, unknown> = {
+      const payload: PostWritePayload = {
         title,
         section,
         content,

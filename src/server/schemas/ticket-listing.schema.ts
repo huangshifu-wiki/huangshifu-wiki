@@ -1,12 +1,6 @@
 import { z } from 'zod'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
-
-const trimmedOptionalString = (label: string, max: number) =>
-  z
-    .string({ error: `${label}不能为空` })
-    .trim()
-    .max(max, `${label}不能超过${max}个字符`)
-    .optional()
+import { defaultEmptyLimitedString } from '../utils/textLimits'
 
 const trimmedRequiredString = (label: string, max: number) =>
   z
@@ -24,10 +18,10 @@ export const ticketListingWriteSchema = z
       .min(1, '数量必须至少为 1')
       .max(CONTENT_LIMITS.ticketListing.quantity, '数量不能超过10000'),
     ticketTier: trimmedRequiredString('票档', CONTENT_LIMITS.ticketListing.ticketTier),
-    seat: trimmedOptionalString('座位', CONTENT_LIMITS.ticketListing.seat).default(''),
-    description: trimmedOptionalString('描述', CONTENT_LIMITS.ticketListing.description).default(
-      ''
-    ),
+    seat: defaultEmptyLimitedString('座位', CONTENT_LIMITS.ticketListing.seat, { trim: true }),
+    description: defaultEmptyLimitedString('描述', CONTENT_LIMITS.ticketListing.description, {
+      trim: true,
+    }),
     contact: trimmedRequiredString('联系方式', CONTENT_LIMITS.ticketListing.contact),
     eventId: z.string({ error: '活动 ID 格式不正确' }).trim().min(1, '活动 ID 不能为空').optional(),
     customEventName: trimmedRequiredString(

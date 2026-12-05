@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { normalizeStringListInput } from '../../lib/musicCredits'
 import { isValidVideoTimeString, VIDEO_PLATFORM_LINK_RULES } from '../../lib/videoFormat'
-import { limitedString, limitedStringArray } from '../utils/textLimits'
+import { defaultEmptyLimitedString, limitedString, limitedStringArray } from '../utils/textLimits'
 import { createContentLinkListSchema } from './contentLink.schema'
 
 export const videoWriteSchema = z.object({
@@ -18,8 +18,8 @@ export const videoWriteSchema = z.object({
     .refine((value) => !value || isValidVideoTimeString(value), {
       message: '日期时间格式无效，请使用 YYYY-MM-DD 或 YYYY-MM-DDTHH:mm',
     }),
-  description: limitedString('视频简介', CONTENT_LIMITS.video.description).optional().default(''),
-  note: limitedString('备注', CONTENT_LIMITS.video.note).optional().default(''),
+  description: defaultEmptyLimitedString('视频简介', CONTENT_LIMITS.video.description),
+  note: defaultEmptyLimitedString('备注', CONTENT_LIMITS.video.note),
   tags: limitedStringArray('标签', CONTENT_LIMITS.video.tag, CONTENT_LIMITS.video.tags)
     .default([])
     .transform((tags) => normalizeStringListInput(tags)),

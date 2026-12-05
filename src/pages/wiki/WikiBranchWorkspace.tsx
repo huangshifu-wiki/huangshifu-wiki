@@ -15,6 +15,7 @@ import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { validateMaxLength, validateRequiredText, validateTags } from '../../lib/clientValidation'
 import { formatDate } from '../../lib/dateUtils'
 import type { WikiItem, WikiBranchItem, WikiRevisionItem, WikiPullRequestItem } from './types'
+import type { WikiRevisionWritePayload } from '../../types/api'
 import { getBranchStatusText } from './types'
 import { useWikiCategories } from '../../hooks/useWikiCategories'
 import {
@@ -291,13 +292,14 @@ const WikiBranchWorkspace = () => {
 
     try {
       setSavingRevision(true)
-      await apiPost(`/api/wiki/branches/${branch.id}/revisions`, {
+      const revisionPayload: WikiRevisionWritePayload = {
         title: title.trim(),
         content: content.trim(),
         category: category.trim(),
         eventDate: eventDate.trim() || null,
         tags: splitTagsInput(tags),
-      })
+      }
+      await apiPost(`/api/wiki/branches/${branch.id}/revisions`, revisionPayload)
       invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
       changed()
       invalidateApiCacheByPrefix(`/api/wiki/branches/${branch.id}`)
@@ -372,13 +374,14 @@ const WikiBranchWorkspace = () => {
     }
     try {
       setResolvingConflict(true)
-      await apiPost(`/api/wiki/branches/${branch.id}/resolve-conflict`, {
+      const resolvePayload: Omit<WikiRevisionWritePayload, 'isAutoSave'> = {
         title: title.trim(),
         content: content.trim(),
         category: category.trim(),
         eventDate: eventDate.trim() || null,
         tags: splitTagsInput(tags),
-      })
+      }
+      await apiPost(`/api/wiki/branches/${branch.id}/resolve-conflict`, resolvePayload)
       invalidateApiCacheByPrefix(`/api/wiki/${slug}`)
       invalidateApiCacheByPrefix('/api/wiki/pull-requests')
       changed()

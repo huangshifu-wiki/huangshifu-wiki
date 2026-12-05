@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
-import { limitedString, limitedStringArray, optionalLimitedString } from '../utils/textLimits'
+import {
+  defaultEmptyLimitedString,
+  limitedString,
+  limitedStringArray,
+  optionalLimitedString,
+} from '../utils/textLimits'
 import { createContentLinkListSchema } from './contentLink.schema'
 
 const localDatePattern = /^\d{4}-\d{2}-\d{2}$/
@@ -81,11 +86,8 @@ const imageInstructionSchema = z.union([
 export const eventWriteSchema = z
   .object({
     title: limitedString('活动标题', CONTENT_LIMITS.event.title).trim().min(1, '活动标题不能为空'),
-    location: limitedString('活动地点', CONTENT_LIMITS.event.location)
-      .trim()
-      .optional()
-      .default(''),
-    content: limitedString('活动内容', CONTENT_LIMITS.event.content).optional().default(''),
+    location: defaultEmptyLimitedString('活动地点', CONTENT_LIMITS.event.location, { trim: true }),
+    content: defaultEmptyLimitedString('活动内容', CONTENT_LIMITS.event.content),
     timeSlots: z.array(timeSlotSchema).max(CONTENT_LIMITS.event.timeSlots).optional().default([]),
     timeStatus: z.enum(['pending', 'postponed']).nullable().optional().default(null),
     ticketPrices: z

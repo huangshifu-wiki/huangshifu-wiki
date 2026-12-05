@@ -487,4 +487,80 @@ describe('Wiki API', () => {
     expect(authenticatedResponse.body.tags).not.toContain('他人Wiki草稿标签')
     expect(authenticatedResponse.body.tags).not.toContain('删除Wiki标签')
   })
+
+  it('允许 Wiki 创建与更新时将可选事件日期提交为 null 或清空', async () => {
+    const { agent, xsrfToken } = await createAuthenticatedAgent(
+      adminUser.user.email,
+      adminUser.plainPassword
+    )
+
+    const createResponse = await agent
+      .post('/api/wiki')
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${WIKI_TITLE_PREFIX} Empty EventDate`,
+        category: 'general',
+        content: '# 内容',
+        tags: [],
+        eventDate: null,
+        locationCode: null,
+        locationDetail: null,
+        status: 'pending',
+      })
+
+    expect(createResponse.status).toBe(201)
+    expect(createResponse.body.page.eventDate).toBeNull()
+
+    const slug = createResponse.body.page.slug as string
+
+    const setDateResponse = await agent
+      .put(`/api/wiki/${slug}`)
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${WIKI_TITLE_PREFIX} Empty EventDate`,
+        category: 'general',
+        content: '# 更新内容',
+        tags: [],
+        eventDate: '2025-05-01',
+        locationCode: null,
+        locationDetail: null,
+        status: 'pending',
+      })
+
+    expect(setDateResponse.status).toBe(200)
+    expect(setDateResponse.body.page.eventDate).toBe('2025-05-01')
+
+    // PUT 省略 eventDate 时保留原值，不被误清空
+    const omittedDateResponse = await agent
+      .put(`/api/wiki/${slug}`)
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${WIKI_TITLE_PREFIX} Empty EventDate`,
+        category: 'general',
+        content: '# 省略事件日期时保留原值',
+        tags: [],
+        status: 'pending',
+      })
+
+    expect(omittedDateResponse.status).toBe(200)
+    expect(omittedDateResponse.body.page.eventDate).toBe('2025-05-01')
+
+    // 显式传 null 或空白串则清空
+    const clearDateResponse = await agent
+      .put(`/api/wiki/${slug}`)
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${WIKI_TITLE_PREFIX} Empty EventDate`,
+        category: 'general',
+        content: '# 清空事件日期',
+        tags: [],
+        eventDate: null,
+        locationCode: null,
+        locationDetail: null,
+        status: 'pending',
+      })
+
+    expect(clearDateResponse.status).toBe(200)
+    expect(clearDateResponse.body.page.eventDate).toBeNull()
+  })
 })

@@ -39,6 +39,12 @@ async function cleanupPostTestData() {
   await prisma.post.deleteMany({
     where: { title: { startsWith: POST_TITLE_PREFIX } },
   })
+  await prisma.musicTrack.deleteMany({
+    where: { docId: { startsWith: 'roi-post-song-' } },
+  })
+  await prisma.region.deleteMany({
+    where: { code: { startsWith: 'roi-post-region-' } },
+  })
   await prisma.gallery.deleteMany({
     where: { title: { startsWith: GALLERY_TITLE_PREFIX } },
   })
@@ -551,5 +557,110 @@ describe('Posts API', () => {
     expect(authenticatedResponse.body.tags).toContain('本人帖子草稿标签')
     expect(authenticatedResponse.body.tags).not.toContain('他人帖子草稿标签')
     expect(authenticatedResponse.body.tags).not.toContain('删除帖子标签')
+  })
+
+  it('帖子更新省略可空字段时保留原值并维持音乐版块约束，显式传 null 或空白串则清空', async () => {
+    const songDocId = 'roi-post-song-nullable'
+    const regionCode = 'roi-post-region-sh'
+
+    await Promise.all([
+      prisma.section.upsert({
+        where: { id: 'general' },
+        update: {},
+        create: { id: 'general', name: 'general' },
+      }),
+      prisma.section.upsert({
+        where: { id: 'music' },
+        update: {},
+        create: { id: 'music', name: 'music' },
+      }),
+      prisma.musicTrack.create({
+        data: {
+          docId: songDocId,
+          slug: songDocId,
+          title: 'ROI 测试歌曲',
+        },
+      }),
+      prisma.region.create({
+        data: {
+          code: regionCode,
+          name: '上海市',
+          fullName: '上海市',
+          level: 1,
+          year: 2025,
+        },
+      }),
+    ])
+
+    const { agent, xsrfToken } = await createAuthenticatedAgent(
+      adminUser.user.email,
+      adminUser.plainPassword
+    )
+
+    // 创建关联歌曲且带地点信息的帖子，强制归属 music 版块
+    const createResponse = await agent
+      .post('/api/posts')
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${POST_TITLE_PREFIX} Nullable Semantics`,
+        section: 'general',
+        content: '测试内容',
+        tags: [],
+        musicDocId: `  ${songDocId}  `,
+        albumDocId: null,
+        locationCode: regionCode,
+        locationDetail: '  上海市  ',
+        status: 'published',
+      })
+
+    expect(createResponse.status).toBe(201)
+    expect(createResponse.body.post.section).toBe('music')
+    expect(createResponse.body.post.musicDocId).toBe(songDocId)
+    expect(createResponse.body.post.albumDocId).toBeNull()
+    expect(createResponse.body.post.locationCode).toBe(regionCode)
+    expect(createResponse.body.post.locationDetail).toBe('上海市')
+
+    const postId = createResponse.body.post.id as string
+
+    // PUT 省略 musicDocId/location 字段并尝试切换版块：保留原关联与地点，且继续锁定在 music 版块
+    const omittedUpdateResponse = await agent
+      .put(`/api/posts/${postId}`)
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${POST_TITLE_PREFIX} Nullable Semantics Updated`,
+        section: 'general',
+        content: '省略可空字段更新',
+        tags: [],
+        status: 'published',
+      })
+
+    expect(omittedUpdateResponse.status).toBe(200)
+    expect(omittedUpdateResponse.body.post.musicDocId).toBe(songDocId)
+    expect(omittedUpdateResponse.body.post.section).toBe('music')
+    expect(omittedUpdateResponse.body.post.locationCode).toBe(regionCode)
+    expect(omittedUpdateResponse.body.post.locationDetail).toBe('上海市')
+
+    // PUT 显式传 null/空白串清空 musicDocId 与地点：清空后可正常切换回 general 版块
+    const clearedUpdateResponse = await agent
+      .put(`/api/posts/${postId}`)
+      .set('x-xsrf-token', xsrfToken)
+      .send({
+        title: `${POST_TITLE_PREFIX} Nullable Semantics Cleared`,
+        section: 'general',
+        content: '清空可空字段更新',
+        tags: [],
+        musicDocId: null,
+        albumDocId: '   ',
+        locationCode: null,
+        locationDetail: '   ',
+        status: 'published',
+      })
+
+    expect(clearedUpdateResponse.status).toBe(200)
+    expect(clearedUpdateResponse.body.post.musicDocId).toBeNull()
+    expect(clearedUpdateResponse.body.post.albumDocId).toBeNull()
+    expect(clearedUpdateResponse.body.post.section).toBe('general')
+    expect(clearedUpdateResponse.body.post.locationCode).toBeNull()
+    expect(clearedUpdateResponse.body.post.locationDetail).toBeNull()
   })
 })

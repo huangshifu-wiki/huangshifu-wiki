@@ -29,6 +29,7 @@ import WikiEditorForm from './WikiEditorForm'
 import WikiEditorRelationPanel from './WikiEditorRelationPanel'
 import WikiEditorMetaSidebar from './WikiEditorMetaSidebar'
 import type { WikiItemWithRelations, WikiRelationRecord } from './types'
+import type { WikiWritePayload } from '../../types/api'
 import type { WikiPageMetadata } from '../../lib/wikiLinkParser'
 import { useWikiCategories } from '../../hooks/useWikiCategories'
 import { Button, Field, FieldGroup, LoadErrorState, Textarea } from '@/src/components/ui'
@@ -194,7 +195,7 @@ const WikiEditor = () => {
 
     setSavingMode(status)
 
-    const pageData = {
+    const pageData: WikiWritePayload = {
       title: formData.title.trim(),
       category: formData.category.trim(),
       content: formData.content.trim(),

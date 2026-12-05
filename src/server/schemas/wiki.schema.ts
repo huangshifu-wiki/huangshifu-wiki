@@ -18,7 +18,7 @@ export const wikiCreateSchema = z.object({
     .array(z.any())
     .max(CONTENT_LIMITS.wiki.relations, `关系最多${CONTENT_LIMITS.wiki.relations}个`)
     .optional(),
-  eventDate: optionalLimitedString('事件日期', CONTENT_LIMITS.wiki.eventDate),
+  eventDate: nullableLimitedString('事件日期', CONTENT_LIMITS.wiki.eventDate),
   locationCode: nullableLimitedString('地点编码', CONTENT_LIMITS.wiki.locationCode),
   locationDetail: nullableLimitedString('地点详情', CONTENT_LIMITS.wiki.locationDetail),
   status: wikiContentStatusSchema.optional(),
@@ -44,3 +44,8 @@ export const wikiRevisionSchema = z.object({
   eventDate: nullableLimitedString('事件日期', CONTENT_LIMITS.wiki.eventDate),
   isAutoSave: z.boolean().optional(),
 })
+
+export type WikiCreateInput = z.infer<typeof wikiCreateSchema>
+export type WikiUpdateInput = z.infer<typeof wikiUpdateSchema>
+export type WikiDeleteInput = z.infer<typeof wikiDeleteSchema>
+export type WikiRevisionInput = z.infer<typeof wikiRevisionSchema>

@@ -59006,8 +59006,15 @@
             }
           },
           "eventDate": {
-            "type": "string",
-            "maxLength": 32
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "locationCode": {
             "anyOf": [
@@ -59071,8 +59078,15 @@
             }
           },
           "eventDate": {
-            "type": "string",
-            "maxLength": 32
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "locationCode": {
             "anyOf": [
@@ -61813,12 +61827,26 @@
             "enum": ["draft", "pending", "published"]
           },
           "musicDocId": {
-            "type": "string",
-            "maxLength": 100
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "albumDocId": {
-            "type": "string",
-            "maxLength": 120
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "locationCode": {
             "anyOf": [
