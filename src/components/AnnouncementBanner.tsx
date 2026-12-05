@@ -67,19 +67,36 @@ export default function AnnouncementBanner({
             className="ml-auto shrink-0 transition-transform group-open:rotate-180"
           />
         </summary>
-        <p>{announcement.content}</p>
-        {announcement.link && (
-          <a href={announcement.link} target="_blank" rel="noopener noreferrer">
-            立即查看
-          </a>
-        )}
-        <div className="flex flex-wrap gap-2 py-2">
-          <Button variant="secondary" onClick={onClose}>
-            关闭公告
-          </Button>
-          <Button variant="ghost" onClick={onDismiss}>
-            不再显示此公告
-          </Button>
+        <div className="space-y-2 pb-3 text-sm leading-relaxed">
+          <p>{announcement.content}</p>
+          {announcement.link && (
+            <a
+              href={announcement.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-bold underline underline-offset-4"
+            >
+              立即查看 <ChevronRight size={14} aria-hidden="true" />
+            </a>
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="border border-current/25 bg-[color-mix(in_srgb,currentColor_12%,transparent)] text-current hover:bg-[color-mix(in_srgb,currentColor_20%,transparent)] hover:text-current"
+              onClick={onClose}
+            >
+              关闭公告
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-current hover:bg-[color-mix(in_srgb,currentColor_15%,transparent)] hover:text-current"
+              onClick={onDismiss}
+            >
+              不再显示此公告
+            </Button>
+          </div>
         </div>
       </details>
     ) : null

@@ -105,7 +105,7 @@ function MobileDirectory({ entries }: { entries: readonly NavigationEntry[] }) {
       </div>
       <EntryGroup title="站点栏目" entries={entries} />
       <nav aria-label="工具与账户">
-        <h2 className="mobile-inset mb-3">工具与账户</h2>
+        <h2 className="mobile-inset mb-3 text-base font-medium text-text-primary">工具与账户</h2>
         <div className="mobile-group">
           <DirectoryLink to="/search" icon={<Search size={20} />}>
             搜索

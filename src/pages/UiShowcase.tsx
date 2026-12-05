@@ -56,7 +56,6 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-  cn,
   useToast,
 } from '@/src/components/ui'
 import MarkdownEditor from '@/src/components/MarkdownEditor'
@@ -386,8 +385,8 @@ const UiShowcase = () => {
                 data-press-feedback="state"
                 className={
                   density === 'list'
-                    ? cn('mobile-row mobile-browse-row', to === '/gallery' && 'gallery-browse-row')
-                    : 'mobile-browse-card'
+                    ? 'mobile-row'
+                    : 'block overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] [&_.browse-summary]:gap-0 [&_.browse-summary-text]:p-2.5'
                 }
               >
                 <BrowseSummary

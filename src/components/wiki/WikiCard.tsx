@@ -1,4 +1,3 @@
-import { BrowseSummary } from '@/src/components/ui'
 import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
@@ -19,15 +18,37 @@ const getWikiExcerpt = (content: string | undefined, length: number) =>
 
 const WikiCard = React.memo(({ page, viewMode, categoryLabel }: WikiCardProps) => {
   const updatedAt = formatDate(page.updatedAt, 'yyyy-MM-dd')
+  const badges = (
+    <>
+      {page.isPinned && (
+        <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
+          <Pin size={8} /> 已置顶
+        </span>
+      )}
+      <span className="max-w-full truncate rounded-sm bg-surface-alt px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] text-text-secondary">
+        {categoryLabel}
+      </span>
+    </>
+  )
 
   if (useNavigationMode() === 'mobile')
     return (
-      <Link className="mobile-row" to={`/wiki/${page.slug}`} data-press-feedback="state">
-        <BrowseSummary
-          density="list"
-          title={page.title}
-          meta={[categoryLabel, page.lastEditorName, updatedAt].filter(Boolean).join(' · ')}
-        />
+      <Link
+        className="block min-w-0 py-3 transition-[background-color] duration-200"
+        data-pinned={page.isPinned ? 'true' : undefined}
+        to={`/wiki/${page.slug}`}
+        data-press-feedback="state"
+      >
+        <div className="mb-1 flex min-w-0 items-center gap-2">{badges}</div>
+        <h3 className="truncate text-[0.95rem] font-semibold tracking-[0.03em] text-text-primary">
+          {page.title}
+        </h3>
+        <p className="mt-1 flex items-center gap-3 text-[0.75rem] text-text-muted">
+          {page.lastEditorName && <span className="truncate">{page.lastEditorName}</span>}
+          <span className="flex shrink-0 items-center gap-1 tabular-nums">
+            <Clock size={10} /> {updatedAt}
+          </span>
+        </p>
       </Link>
     )
   const isListMode = viewMode === 'list'
@@ -56,16 +77,7 @@ const WikiCard = React.memo(({ page, viewMode, categoryLabel }: WikiCardProps) =
               <Book size={24} className="text-brand-gold/60" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="mb-1 flex min-w-0 items-center gap-2">
-                {page.isPinned && (
-                  <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
-                    <Pin size={8} /> 已置顶
-                  </span>
-                )}
-                <span className="max-w-full truncate rounded-sm bg-surface-alt px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] text-text-secondary">
-                  {categoryLabel}
-                </span>
-              </div>
+              <div className="mb-1 flex min-w-0 items-center gap-2">{badges}</div>
               <h3 className="mb-1 truncate text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold">
                 {page.title}
               </h3>
@@ -84,16 +96,7 @@ const WikiCard = React.memo(({ page, viewMode, categoryLabel }: WikiCardProps) =
           </>
         ) : (
           <>
-            <div className="mb-3 flex min-w-0 items-center gap-2">
-              {page.isPinned && (
-                <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
-                  <Pin size={8} /> 已置顶
-                </span>
-              )}
-              <span className="max-w-full truncate rounded-sm bg-surface-alt px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] text-text-secondary">
-                {categoryLabel}
-              </span>
-            </div>
+            <div className="mb-3 flex min-w-0 items-center gap-2">{badges}</div>
             <h3 className="mb-1.5 line-clamp-2 min-w-0 max-w-full text-wrap-anywhere text-[1.0625rem] font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold">
               {page.title}
             </h3>

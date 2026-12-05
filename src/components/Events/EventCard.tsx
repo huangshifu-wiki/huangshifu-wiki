@@ -1,5 +1,3 @@
-import { BrowseSummary } from '@/src/components/ui'
-import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Calendar, MapPin } from '@/src/components/icons'
@@ -25,8 +23,8 @@ const EventMeta = ({ event, compact = false }: { event: EventItem; compact?: boo
   return (
     <div
       className={clsx(
-        'min-w-0 space-y-1.5 text-text-muted',
-        compact ? 'text-[0.72rem]' : 'text-[0.78rem]'
+        'min-w-0 space-y-1 text-text-muted md:space-y-1.5',
+        compact ? 'text-[0.72rem]' : 'text-[0.72rem] md:text-[0.78rem]'
       )}
     >
       <p className="flex min-w-0 items-center gap-1.5">
@@ -41,8 +39,8 @@ const EventMeta = ({ event, compact = false }: { event: EventItem; compact?: boo
   )
 }
 
-const EventTags = ({ tags, compact = false }: { tags: string[]; compact?: boolean }) =>
-  tags.length ? (
+const EventTags = ({ tags, compact = false }: { tags?: string[]; compact?: boolean }) =>
+  tags?.length ? (
     <div className="flex min-w-0 flex-wrap gap-1.5">
       {tags.slice(0, 3).map((tag) => (
         <span
@@ -61,30 +59,6 @@ const EventTags = ({ tags, compact = false }: { tags: string[]; compact?: boolea
 const EventCard = React.memo(function EventCard({ event, viewMode }: EventCardProps) {
   const eventUrl = `/events/${event.slug}`
   const isList = viewMode === 'list'
-
-  if (useNavigationMode() === 'mobile')
-    return (
-      <Link
-        to={eventUrl}
-        className={isList ? 'mobile-row mobile-browse-row event-browse-row' : 'mobile-browse-card'}
-        data-press-feedback="state"
-      >
-        <BrowseSummary
-          density={isList ? 'medium' : 'large'}
-          mediaRatio="3 / 4"
-          title={event.title}
-          meta={
-            <span className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
-              <span className={isList ? undefined : 'truncate'}>
-                {formatEventListDate(event.timeSlots, event.timeStatus) || '时间待定'}
-              </span>
-              <span className="truncate">{event.location || '地点待定'}</span>
-            </span>
-          }
-          media={<EventCover event={event} />}
-        />
-      </Link>
-    )
   const dayOffset = getEventListDayOffset(event.timeSlots)
   const ticketPriceRange = formatEventTicketPriceRange(event.ticketPrices)
   if (isList) {
@@ -97,25 +71,25 @@ const EventCard = React.memo(function EventCard({ event, viewMode }: EventCardPr
           'transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
         )}
       >
-        <div className="relative h-[100px] w-[75px] shrink-0 overflow-hidden rounded bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)]">
+        <div className="relative h-[88px] w-[66px] shrink-0 overflow-hidden rounded bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] md:h-[100px] md:w-[75px]">
           <EventCover
             event={event}
-            imageClassName="transition-transform duration-500 group-hover:scale-[1.06]"
+            imageClassName="transition-transform duration-500 md:group-hover:scale-[1.06]"
           />
         </div>
 
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex min-w-0 items-center gap-2">
             <EventDateOffset dayOffset={dayOffset} compact />
-            <h2 className="truncate text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold">
+            <h2 className="truncate text-[0.9375rem] font-semibold tracking-[0.03em] text-text-primary transition-colors group-hover:text-brand-gold md:text-[0.975rem] md:tracking-[0.04em]">
               {event.title}
             </h2>
-            <span className="ml-auto shrink-0 text-[0.75rem] font-medium tabular-nums text-text-muted">
+            <span className="ml-auto hidden shrink-0 text-[0.75rem] font-medium tabular-nums text-text-muted sm:inline">
               {ticketPriceRange || '票价待定'}
             </span>
           </div>
           <EventTags tags={event.tags} compact />
-          <div className="mt-2">
+          <div className="mt-1.5 md:mt-2">
             <EventMeta event={event} compact />
           </div>
         </div>
@@ -130,25 +104,25 @@ const EventCard = React.memo(function EventCard({ event, viewMode }: EventCardPr
       className={clsx(
         'group block min-w-0 overflow-hidden rounded-lg',
         'border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)]',
-        'transition-shadow duration-300 hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
+        'transition-shadow duration-300 md:hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary'
       )}
     >
-      <div className="relative aspect-[16/10] overflow-hidden bg-surface-alt">
+      <div className="relative aspect-[4/3] overflow-hidden bg-surface-alt md:aspect-[16/10]">
         <EventCover
           event={event}
-          imageClassName="transition-transform duration-500 group-hover:scale-[1.06]"
+          imageClassName="transition-transform duration-500 md:group-hover:scale-[1.06]"
         />
       </div>
 
-      <div className="space-y-2 p-3">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="space-y-1.5 p-2.5 md:space-y-2 md:p-3">
+        <div className="flex min-w-0 items-center gap-1.5 md:gap-2">
           <EventDateOffset dayOffset={dayOffset} />
-          <h2 className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold">
+          <h2 className="min-w-0 flex-1 truncate text-[0.875rem] font-semibold tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold md:text-[0.9375rem]">
             {event.title}
           </h2>
         </div>
-        <div className="flex items-center justify-between gap-3 text-[0.78rem]">
+        <div className="hidden items-center justify-between gap-3 text-[0.78rem] md:flex">
           <EventTags tags={event.tags} compact />
           <span className="shrink-0 font-medium tabular-nums text-text-muted">
             {ticketPriceRange || '票价待定'}

@@ -502,67 +502,88 @@ export const GlobalMusicPlayer = ({ hidden = false }: { hidden?: boolean }) => {
 
   if (!currentSong) return null
 
+  const progressPercent =
+    contextDuration > 0
+      ? Math.min(100, Math.max(0, (contextCurrentTime / contextDuration) * 100))
+      : 0
+
   return (
     <div
       hidden={hidden}
       className="global-music-player fixed left-0 right-0 z-[200] border-t border-[var(--book-ink-line)] bg-[var(--book-panel-bg-strong)] shadow-[0_-14px_36px_rgba(72,53,25,0.08)] backdrop-blur-[16px]"
     >
       {mobile ? (
-        <div className="mobile-player-bar mobile-inset">
-          <SmartImage
-            src={currentSong.coverThumbnail || currentSong.cover}
-            alt=""
-            className="size-9 shrink-0"
-            fallback={<Music size={20} />}
-          />
-          <div className="min-w-0 flex-1">
-            <strong className="block truncate">{currentSong.title}</strong>
-            <span
-              className={`block truncate text-xs ${
-                statusError ? 'text-[var(--color-error)]' : 'text-text-muted'
-              }`}
-              role={statusError ? 'alert' : 'status'}
-            >
-              {statusText}
-            </span>
+        <>
+          <div className="absolute top-[-1px] left-0 right-0 h-[2px] overflow-hidden bg-[var(--book-ink-line)]">
+            <div
+              className="h-full bg-brand-gold transition-all duration-100"
+              style={{ width: `${progressPercent}%` }}
+            />
           </div>
-          <IconButton variant="ghost" aria-label={isPlaying ? '暂停' : '播放'} onClick={togglePlay}>
-            {showSpinner ? (
-              <Spinner size="sm" />
-            ) : isPlaying ? (
-              <Pause size={18} />
-            ) : (
-              <Play size={18} />
-            )}
-          </IconButton>
-          <MobilePlayerControls
-            songTitle={currentSong.title}
-            currentTime={contextCurrentTime}
-            duration={contextDuration}
-            isPlaying={isPlaying}
-            isMuted={contextIsMuted}
-            volume={contextVolume}
-            progressDisabled={!contextDuration || resolvingPlayUrl}
-            onProgressChange={handleProgressChange}
-            onPrevious={handlePlayPrevious}
-            onTogglePlay={togglePlay}
-            onNext={handlePlayNext}
-            onVolumeChange={contextSetVolume}
-            onToggleMute={contextToggleMute}
-            onClosePlayer={() => setCurrentSong(null)}
-          />
-        </div>
+          <div className="mobile-player-bar mobile-inset">
+            <div className="size-9 shrink-0 overflow-hidden rounded border border-[var(--book-ink-line)] bg-surface-alt shadow-sm">
+              <SmartImage
+                src={currentSong.coverThumbnail || currentSong.cover}
+                alt=""
+                className="h-full w-full object-cover"
+                fallback={<CoverPlaceholder icon={<Music size={16} />} />}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <strong className="block truncate text-sm font-medium text-text-primary">
+                {currentSong.title}
+              </strong>
+              <span
+                className={`block truncate text-xs ${
+                  statusError ? 'text-[var(--color-error)]' : 'text-text-muted'
+                }`}
+                role={statusError ? 'alert' : 'status'}
+              >
+                {statusText}
+              </span>
+            </div>
+            <IconButton
+              variant="ghost"
+              size="md"
+              className="song-play-btn song-play-btn--active"
+              aria-label={isPlaying ? '暂停' : '播放'}
+              onClick={togglePlay}
+            >
+              {showSpinner ? (
+                <Spinner size="sm" />
+              ) : isPlaying ? (
+                <Pause size={16} />
+              ) : (
+                <Play size={16} className="ml-0.5" />
+              )}
+            </IconButton>
+            <MobilePlayerControls
+              songTitle={currentSong.title}
+              currentTime={contextCurrentTime}
+              duration={contextDuration}
+              isPlaying={isPlaying}
+              isMuted={contextIsMuted}
+              volume={contextVolume}
+              progressDisabled={!contextDuration || resolvingPlayUrl}
+              onProgressChange={handleProgressChange}
+              onPrevious={handlePlayPrevious}
+              onTogglePlay={togglePlay}
+              onNext={handlePlayNext}
+              onVolumeChange={contextSetVolume}
+              onToggleMute={contextToggleMute}
+              onClosePlayer={() => setCurrentSong(null)}
+            />
+          </div>
+        </>
       ) : (
         <>
           {/* Progress bar */}
           <div
-            className="absolute top-[-1px] left-0 right-0 h-[2px] bg-[var(--book-ink-line)] cursor-pointer"
+            className="absolute top-[-1px] left-0 right-0 h-[2px] overflow-hidden bg-[var(--book-ink-line)] cursor-pointer"
             aria-label="播放进度"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={
-              contextDuration > 0 ? Math.round((contextCurrentTime / contextDuration) * 100) : 0
-            }
+            aria-valuenow={Math.round(progressPercent)}
           >
             <input
               type="range"
@@ -575,10 +596,7 @@ export const GlobalMusicPlayer = ({ hidden = false }: { hidden?: boolean }) => {
               className="absolute top-0 left-0 w-full h-[2px] appearance-none cursor-pointer bg-transparent accent-antique"
             />
             <div
-              ref={(el) => {
-                if (el)
-                  el.style.width = `${contextDuration > 0 ? (contextCurrentTime / contextDuration) * 100 : 0}%`
-              }}
+              style={{ width: `${progressPercent}%` }}
               className="h-full bg-[var(--color-accent-antique)] pointer-events-none progress-bar-fill"
             />
           </div>

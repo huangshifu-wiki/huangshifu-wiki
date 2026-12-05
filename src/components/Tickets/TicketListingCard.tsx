@@ -18,8 +18,7 @@ export const TicketListingCard = ({ listing, className }: TicketListingCardProps
   const status = (
     <span
       className={clsx(
-        'inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 font-semibold',
-        mobile ? 'text-xs' : 'text-[0.625rem] tracking-[0.08em]',
+        'inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em]',
         isOffer ? 'theme-status-success' : 'theme-status-warning'
       )}
     >
@@ -32,22 +31,27 @@ export const TicketListingCard = ({ listing, className }: TicketListingCardProps
       <Link
         to={`/tickets/${listing.slug}`}
         data-press-feedback="state"
-        className={clsx('mobile-inset block min-w-0 space-y-1 py-2.5', className)}
+        className={clsx('block min-w-0 space-y-1.5 py-3', className)}
       >
         <div className="flex min-w-0 items-center gap-2">
           {status}
-          <h2 className="truncate text-base font-semibold leading-snug text-text-primary">
-            {title}
-          </h2>
+          <span className="flex items-center gap-1 text-[0.7rem] tabular-nums text-text-muted">
+            <Clock size={11} aria-hidden="true" /> {updatedAt}
+          </span>
         </div>
-        <p className="truncate text-sm text-text-secondary">
-          {listing.quantity} 张 · {listing.ticketTier}
-          {listing.seat && ` · ${listing.seat}`}
-        </p>
-        <p className="flex min-w-0 items-center gap-2 text-xs text-text-muted">
-          <span className="truncate">{listing.authorName || '匿名'}</span>
-          <span className="shrink-0 tabular-nums">{updatedAt}</span>
-        </p>
+        <h2 className="truncate text-[0.95rem] font-semibold leading-snug tracking-[0.03em] text-text-primary">
+          {title}
+        </h2>
+        <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-text-secondary">
+          <p className="truncate">
+            {listing.quantity} 张 · {listing.ticketTier}
+            {listing.seat && ` · ${listing.seat}`}
+          </p>
+          <span className="inline-flex shrink-0 items-center gap-1 text-text-muted">
+            <UserIcon size={11} aria-hidden="true" />
+            <span className="max-w-24 truncate">{listing.authorName || '匿名'}</span>
+          </span>
+        </div>
       </Link>
     )
   }

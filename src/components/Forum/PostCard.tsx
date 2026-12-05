@@ -1,4 +1,3 @@
-import { BrowseSummary } from '@/src/components/ui'
 import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
@@ -43,18 +42,48 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
   const authorName =
     post.authorName || (post.authorPublicId ? `#${post.authorPublicId}` : t('forum.anonymous'))
   const postUrl = `/forum/${post.slug || post.id}`
+  const badges = (
+    <>
+      {post.isPinned && (
+        <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
+          <Pin size={10} /> {t('forum.pinned')}
+        </span>
+      )}
+      <span className="max-w-full truncate rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
+        {sectionName}
+      </span>
+    </>
+  )
+  const statusBadge =
+    post.status && post.status !== 'published' ? (
+      <span
+        className={clsx(
+          'rounded border px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em]',
+          getStatusClassName(post.status)
+        )}
+      >
+        {getStatusText(post.status)}
+      </span>
+    ) : null
 
   if (useNavigationMode() === 'mobile')
     return (
-      <Link className="mobile-row" to={postUrl} data-press-feedback="state">
-        <BrowseSummary
-          density={viewMode}
-          title={post.title}
-          leading={post.isPinned ? '已置顶' : undefined}
-          meta={`${sectionName} · ${authorName} · ${post.commentsCount} 回复`}
-        >
-          {formatDate(post.updatedAt, 'yyyy-MM-dd')}
-        </BrowseSummary>
+      <Link
+        className="block min-w-0 py-3 transition-[background-color] duration-200"
+        data-pinned={post.isPinned ? 'true' : undefined}
+        to={postUrl}
+        data-press-feedback="state"
+      >
+        <div className="mb-1 flex min-w-0 flex-wrap items-center gap-2">
+          {badges}
+          {statusBadge}
+        </div>
+        <h3 className="truncate text-[0.95rem] font-semibold tracking-[0.03em] text-text-primary">
+          {post.title}
+        </h3>
+        <p className="mt-1 truncate text-[0.75rem] text-text-muted">
+          {authorName} · {post.commentsCount} 回复
+        </p>
       </Link>
     )
   if (!isList) {
@@ -68,24 +97,8 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
       >
         <Link to={postUrl} data-press-feedback="state" className="flex h-full min-w-0 flex-col p-4">
           <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
-            {post.isPinned && (
-              <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
-                <Pin size={10} /> {t('forum.pinned')}
-              </span>
-            )}
-            <span className="max-w-full truncate rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
-              {sectionName}
-            </span>
-            {post.status && post.status !== 'published' && (
-              <span
-                className={clsx(
-                  'rounded border px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em]',
-                  getStatusClassName(post.status)
-                )}
-              >
-                {getStatusText(post.status)}
-              </span>
-            )}
+            {badges}
+            {statusBadge}
           </div>
 
           <h3
@@ -130,27 +143,11 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
     >
       <Link to={postUrl} data-press-feedback="state" className="block min-w-0 px-3 py-3">
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-          {post.isPinned && (
-            <span className="flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
-              <Pin size={10} /> {t('forum.pinned')}
-            </span>
-          )}
-          <span className="max-w-full truncate rounded-sm px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em] theme-tag">
-            {sectionName}
-          </span>
+          {badges}
           <span className="flex items-center gap-1 text-[0.75rem] text-text-muted">
             <Clock size={10} /> {formatDate(post.updatedAt, 'yyyy-MM-dd')}
           </span>
-          {post.status && post.status !== 'published' && (
-            <span
-              className={clsx(
-                'rounded border px-2 py-0.5 text-[0.625rem] font-semibold tracking-[0.08em]',
-                getStatusClassName(post.status)
-              )}
-            >
-              {getStatusText(post.status)}
-            </span>
-          )}
+          {statusBadge}
         </div>
 
         <h3 className="mb-2 min-w-0 truncate pr-10 text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold sm:pr-0">

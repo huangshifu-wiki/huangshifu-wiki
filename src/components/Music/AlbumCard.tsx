@@ -1,5 +1,3 @@
-import { BrowseSummary } from '@/src/components/ui'
-import { useNavigationMode } from '@/src/hooks/useNavigationMode'
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Disc3, List, ChevronRight } from '@/src/components/icons'
@@ -21,50 +19,27 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
   const trackCount = album.trackCount ?? album.tracks?.length ?? 0
   const coverSrc = album.coverThumbnail || album.cover
 
-  if (useNavigationMode() === 'mobile')
-    return (
-      <Link
-        to={`/album/${albumSlug}`}
-        className={viewMode === 'list' ? 'mobile-row' : 'mobile-browse-card'}
-        data-press-feedback="state"
-      >
-        <BrowseSummary
-          density={viewMode === 'list' ? 'small' : 'large'}
-          media={
-            <SmartImage
-              src={coverSrc}
-              alt=""
-              className="h-full w-full object-cover"
-              loading="lazy"
-              fallback={<CoverPlaceholder icon={<Disc3 size={18} />} label="无封面" />}
-            />
-          }
-          title={album.title}
-          meta={`${album.artist} · ${trackCount} 首`}
-        />
-      </Link>
-    )
   if (viewMode === 'list') {
     return (
       <Link
         to={`/album/${albumSlug}`}
         data-press-feedback="state"
-        className="group flex cursor-pointer items-center gap-4 rounded px-2 py-3 transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]"
+        className="group flex cursor-pointer items-center gap-3 rounded px-2 py-2.5 transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)] md:gap-4 md:py-3"
       >
-        <div className="relative h-[100px] w-[100px] flex-shrink-0 overflow-hidden rounded shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
+        <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 md:h-[100px] md:w-[100px] md:group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
           <SmartImage
             src={coverSrc}
             alt={album.title}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+            className="h-full w-full object-cover transition-transform duration-500 md:group-hover:scale-[1.06]"
             style={{ filter: COVER_FILTER }}
             fallback={<CoverPlaceholder icon={<Disc3 size={18} />} label="无封面" />}
           />
         </div>
         <div className="min-w-0 flex-1">
-          <span className="block truncate text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold">
+          <span className="block truncate text-[0.9375rem] font-semibold tracking-[0.03em] text-text-primary transition-colors group-hover:text-brand-gold md:text-[0.975rem] md:tracking-[0.04em]">
             {album.title}
           </span>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-text-muted">
+          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.78rem] text-text-muted md:text-[0.8125rem]">
             <span className="min-w-0 truncate">{album.artist}</span>
             {album.releaseDate && (
               <>
@@ -74,13 +49,13 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
             )}
           </p>
           {album.description && (
-            <p className="mt-1 line-clamp-2 text-[0.75rem] leading-relaxed text-text-muted/70">
+            <p className="mt-1 hidden line-clamp-2 text-[0.75rem] leading-relaxed text-text-muted/70 md:block">
               {album.description}
             </p>
           )}
         </div>
-        <div className="flex flex-shrink-0 items-center gap-3">
-          <span className="hidden text-[0.75rem] text-text-muted/60 sm:inline">
+        <div className="flex flex-shrink-0 items-center gap-2 md:gap-3">
+          <span className="text-[0.75rem] text-text-muted/60">
             {trackCount} {t('music.unit.song')}
           </span>
           <span
@@ -97,11 +72,11 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
   return (
     <div className="group flex h-full flex-col">
       <Link to={`/album/${albumSlug}`} data-press-feedback="state" className="block flex-1">
-        <div className="relative aspect-square overflow-hidden rounded-lg bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
+        <div className="relative aspect-square overflow-hidden rounded-lg bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 md:group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
           <SmartImage
             src={coverSrc}
             alt={album.title}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+            className="h-full w-full object-cover transition-transform duration-500 md:group-hover:scale-[1.06]"
             style={{ filter: COVER_FILTER }}
             fallback={<CoverPlaceholder icon={<Disc3 size={18} />} label="无封面" />}
           />
@@ -111,15 +86,19 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
             </div>
           )}
         </div>
-        <h3 className="mt-2.5 truncate text-[0.9375rem] font-semibold tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold">
+        <h3 className="mt-2 truncate text-[0.875rem] font-semibold tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold md:mt-2.5 md:text-[0.9375rem]">
           {album.title}
         </h3>
-        <p className="mt-0.5 truncate text-[0.78rem] text-text-muted">{album.artist}</p>
+        <p className="mt-0.5 truncate text-[0.75rem] text-text-muted md:text-[0.78rem]">
+          {album.artist}
+        </p>
         {album.releaseDate && (
-          <p className="mt-0.5 truncate text-[0.72rem] text-text-muted/60">{album.releaseDate}</p>
+          <p className="mt-0.5 truncate text-[0.7rem] text-text-muted/60 md:text-[0.72rem]">
+            {album.releaseDate}
+          </p>
         )}
       </Link>
-      <div className="mt-auto pt-2">
+      <div className="mt-auto hidden pt-2 md:block">
         <Link
           to={`/album/${albumSlug}`}
           data-press-feedback="inline"
