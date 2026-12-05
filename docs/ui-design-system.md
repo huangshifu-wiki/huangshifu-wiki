@@ -6,7 +6,7 @@
 
 ## 组件选型
 
-- 页面或领域卡片保留在对应业务目录；仅无业务语义的容器使用 `Panel`、`Badge`、`EmptyState`。
+- 页面或领域卡片保留在对应业务目录；无业务语义的容器使用 `Panel`、`Badge`、`EmptyState`，可点击卡片与列表行表面统一复用 `InteractiveCard`（`layout="card" | "list"`，通过 `asChild` 承载 `Link`、`a` 或 `button`），卡片内的只读标签组复用 `TagList`。
 - 页面跳转使用 `LinkButton`，提交和操作使用 `Button`，纯图标操作使用带可读 `aria-label` 的 `IconButton`。
 - 表单项使用 `Field` 包裹 Input、Textarea 或 Select，由 Field 统一生成 label、说明、错误与 `aria-describedby`。
 - 需要焦点管理、键盘导航或 Portal 的交互优先组合 Dialog、AlertDialog、DropdownMenu、Popover、Tooltip、Tabs 等组件，不自行实现行为内核。

@@ -9,6 +9,7 @@ import {
   Clock,
   Video,
 } from '@/src/components/icons'
+import { InteractiveCard } from '@/src/components/ui'
 import { SmartImage } from '../SmartImage'
 import type { ViewMode } from '../../types/userPreferences'
 
@@ -91,112 +92,109 @@ export const SearchResultCard: React.FC<SearchResultCardProps> = React.memo(
     )
 
     return (
-      <Link
-        to={config.link}
-        data-press-feedback="state"
-        className={clsx(
-          'group min-w-0 max-w-full duration-300',
-          isList
-            ? 'flex w-full gap-4 rounded px-3 py-3 transition-[background-color] hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
-            : 'block overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-shadow hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]'
-        )}
+      <InteractiveCard
+        asChild
+        layout={isList ? 'list' : 'card'}
+        className={clsx('max-w-full', isList ? 'w-full items-start gap-4 px-3 py-3' : 'block')}
       >
-        {isList ? (
-          <>
-            {config.image ? (
-              <div className="mobile-list-thumb h-20 w-20 flex-shrink-0 overflow-hidden rounded bg-surface-alt">
-                <SmartImage
-                  src={config.image}
-                  alt=""
-                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
-                />
-              </div>
-            ) : (
-              <div className="mobile-list-thumb flex h-20 w-20 flex-shrink-0 items-center justify-center overflow-hidden rounded bg-surface-alt">
-                {fallbackContent}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex min-w-0 flex-wrap items-center gap-2">{tagContent}</div>
-              <h3 className="truncate text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold">
-                {config.title}
-              </h3>
-              {config.chunkPreview && (
-                <p className="text-xs theme-text-warning-soft mt-0.5 line-clamp-2 leading-relaxed">
-                  {config.chunkPreview}
-                </p>
-              )}
-              {config.description && (
-                <p className="line-clamp-2 text-xs leading-relaxed text-text-muted/80">
-                  {config.description}
-                </p>
-              )}
-              {config.meta && (
-                <p className="mt-1 flex items-center gap-1 text-[0.6875rem] text-text-muted/70">
-                  <Clock size={10} />
-                  {config.meta}
-                </p>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            {hasMedia && (
-              <div
-                className={clsx(
-                  'overflow-hidden bg-surface-alt',
-                  config.type === 'music' || config.type === 'album'
-                    ? 'aspect-square'
-                    : 'aspect-[4/3]'
-                )}
-              >
-                {config.image ? (
+        <Link to={config.link}>
+          {isList ? (
+            <>
+              {config.image ? (
+                <div className="mobile-list-thumb h-20 w-20 flex-shrink-0 overflow-hidden rounded bg-surface-alt">
                   <SmartImage
                     src={config.image}
                     alt=""
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
                   />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center bg-surface-alt px-2 text-center text-xs text-text-muted">
-                    {config.imagePlaceholder}
+                </div>
+              ) : (
+                <div className="mobile-list-thumb flex h-20 w-20 flex-shrink-0 items-center justify-center overflow-hidden rounded bg-surface-alt">
+                  {fallbackContent}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex min-w-0 flex-wrap items-center gap-2">{tagContent}</div>
+                <h3 className="truncate text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold">
+                  {config.title}
+                </h3>
+                {config.chunkPreview && (
+                  <p className="text-xs theme-text-warning-soft mt-0.5 line-clamp-2 leading-relaxed">
+                    {config.chunkPreview}
+                  </p>
+                )}
+                {config.description && (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-text-muted/80">
+                    {config.description}
+                  </p>
+                )}
+                {config.meta && (
+                  <p className="mt-1 flex items-center gap-1 text-[0.6875rem] text-text-muted/70">
+                    <Clock size={10} />
+                    {config.meta}
+                  </p>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {hasMedia && (
+                <div
+                  className={clsx(
+                    'overflow-hidden bg-surface-alt',
+                    config.type === 'music' || config.type === 'album'
+                      ? 'aspect-square'
+                      : 'aspect-[4/3]'
+                  )}
+                >
+                  {config.image ? (
+                    <SmartImage
+                      src={config.image}
+                      alt=""
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-surface-alt px-2 text-center text-xs text-text-muted">
+                      {config.imagePlaceholder}
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className={clsx('p-3', !hasMedia && 'p-4')}>
+                <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">{tagContent}</div>
+                <h3
+                  className={clsx(
+                    titleClassName,
+                    'mb-2 line-clamp-2',
+                    isSmallGrid ? 'min-h-[2.25rem]' : 'min-h-[2.55rem]'
+                  )}
+                >
+                  {config.title}
+                </h3>
+                {config.chunkPreview && (
+                  <p className="mb-2 line-clamp-2 text-xs leading-relaxed theme-text-warning-soft">
+                    {config.chunkPreview}
+                  </p>
+                )}
+                {config.subtitle && (
+                  <p className="truncate text-xs text-text-muted">{config.subtitle}</p>
+                )}
+                {config.description && !hasMedia && (
+                  <p className="mb-3 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-text-muted/80">
+                    {config.description}
+                  </p>
+                )}
+                {config.meta && (
+                  <div className="mt-2 flex items-center gap-1 text-[0.6875rem] text-text-muted">
+                    <Clock size={10} />
+                    {config.meta}
                   </div>
                 )}
               </div>
-            )}
-            <div className={clsx('p-3', !hasMedia && 'p-4')}>
-              <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">{tagContent}</div>
-              <h3
-                className={clsx(
-                  titleClassName,
-                  'mb-2 line-clamp-2',
-                  isSmallGrid ? 'min-h-[2.25rem]' : 'min-h-[2.55rem]'
-                )}
-              >
-                {config.title}
-              </h3>
-              {config.chunkPreview && (
-                <p className="mb-2 line-clamp-2 text-xs leading-relaxed theme-text-warning-soft">
-                  {config.chunkPreview}
-                </p>
-              )}
-              {config.subtitle && (
-                <p className="truncate text-xs text-text-muted">{config.subtitle}</p>
-              )}
-              {config.description && !hasMedia && (
-                <p className="mb-3 line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed text-text-muted/80">
-                  {config.description}
-                </p>
-              )}
-              {config.meta && (
-                <div className="mt-2 flex items-center gap-1 text-[0.6875rem] text-text-muted">
-                  <Clock size={10} />
-                  {config.meta}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </Link>
+            </>
+          )}
+        </Link>
+      </InteractiveCard>
     )
   }
 )

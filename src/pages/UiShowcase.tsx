@@ -24,6 +24,7 @@ import {
   FullscreenSurface,
   IconButton,
   Input,
+  InteractiveCard,
   LinkButton,
   Panel,
   LoadErrorState,
@@ -52,6 +53,7 @@ import {
   TabsTrigger,
   Textarea,
   TagInput,
+  TagList,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -295,6 +297,24 @@ const UiShowcase = () => {
             <Badge variant="success">正常</Badge>
             <Badge variant="warning">注意</Badge>
             <Badge variant="danger">错误</Badge>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <InteractiveCard asChild className="flex flex-col gap-2 p-4 text-left">
+              <button type="button" onClick={() => show('点击了卡片表面')}>
+                <span className="text-sm font-semibold text-text-primary transition-colors group-hover:text-brand-gold">
+                  InteractiveCard（卡片态）
+                </span>
+                <TagList tags={['古风', '现场', '原创', '更多']} />
+              </button>
+            </InteractiveCard>
+            <InteractiveCard asChild layout="list" className="justify-between gap-3 px-3 py-3">
+              <Link to="/__ui">
+                <span className="text-sm font-medium text-text-primary transition-colors group-hover:text-brand-gold">
+                  InteractiveCard（列表态）
+                </span>
+                <TagList tags={['紧凑', '标签']} compact />
+              </Link>
+            </InteractiveCard>
           </div>
           <div className="grid gap-4 md:grid-cols-3">
             <Panel>无业务语义的纸面容器</Panel>

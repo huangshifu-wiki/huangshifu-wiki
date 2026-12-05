@@ -9,6 +9,7 @@ import {
   ThumbsDown,
   User as UserIcon,
 } from '@/src/components/icons'
+import { InteractiveCard } from '@/src/components/ui'
 import { clsx } from 'clsx'
 import { ContentStatus, getStatusClassName, getStatusText } from '../../lib/contentUtils'
 import { formatDate } from '../../lib/dateUtils'
@@ -88,34 +89,75 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
     )
   if (!isList) {
     return (
-      <article
-        className={clsx(
-          'group relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-shadow duration-300',
-          'hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
-          post.isPinned && 'border-l-[3px] border-l-brand-gold'
-        )}
+      <article className="relative flex min-w-0 max-w-full">
+        <InteractiveCard
+          asChild
+          className={clsx(
+            'flex h-full w-full flex-col p-4',
+            post.isPinned && 'border-l-[3px] border-l-brand-gold'
+          )}
+        >
+          <Link to={postUrl}>
+            <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
+              {badges}
+              {statusBadge}
+            </div>
+
+            <h3
+              className={clsx(
+                'mb-2 line-clamp-2 min-w-0 max-w-full text-wrap-anywhere font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold',
+                isSmallGrid ? 'text-[0.875rem]' : 'text-[1.0625rem]'
+              )}
+            >
+              {post.title}
+            </h3>
+
+            <div className="mb-2.5 flex items-center gap-1 text-[0.75rem] text-text-muted">
+              <Clock size={10} /> {formatDate(post.updatedAt, 'yyyy-MM-dd')}
+            </div>
+
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 text-[0.75rem] text-text-muted">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1">
+                  <Heart size={10} /> {post.likesCount || 0}
+                </span>
+                <span className="flex items-center gap-1">
+                  <ThumbsDown size={10} /> {post.dislikesCount || 0}
+                </span>
+                <span className="flex items-center gap-1">
+                  <MessageSquare size={10} /> {post.commentsCount || 0}
+                </span>
+              </div>
+              {!isSmallGrid && <span className="truncate">{authorName}</span>}
+            </div>
+          </Link>
+        </InteractiveCard>
+      </article>
+    )
+  }
+
+  return (
+    <article className="relative min-w-0">
+      <InteractiveCard
+        asChild
+        layout="list"
+        className={clsx('block px-3 py-3', post.isPinned && 'border-l-[3px] border-l-brand-gold')}
       >
-        <Link to={postUrl} data-press-feedback="state" className="flex h-full min-w-0 flex-col p-4">
-          <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
+        <Link to={postUrl}>
+          <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
             {badges}
+            <span className="flex items-center gap-1 text-[0.75rem] text-text-muted">
+              <Clock size={10} /> {formatDate(post.updatedAt, 'yyyy-MM-dd')}
+            </span>
             {statusBadge}
           </div>
 
-          <h3
-            className={clsx(
-              'mb-2 line-clamp-2 min-w-0 max-w-full text-wrap-anywhere font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold',
-              isSmallGrid ? 'text-[0.875rem]' : 'text-[1.0625rem]'
-            )}
-          >
+          <h3 className="mb-2 min-w-0 truncate pr-10 text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold sm:pr-0">
             {post.title}
           </h3>
 
-          <div className="mb-2.5 flex items-center gap-1 text-[0.75rem] text-text-muted">
-            <Clock size={10} /> {formatDate(post.updatedAt, 'yyyy-MM-dd')}
-          </div>
-
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 text-[0.75rem] text-text-muted">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-4 text-[0.75rem] text-text-muted">
               <span className="flex items-center gap-1">
                 <Heart size={10} /> {post.likesCount || 0}
               </span>
@@ -126,54 +168,15 @@ const PostCard = React.memo(function PostCard({ post, sectionName, viewMode }: P
                 <MessageSquare size={10} /> {post.commentsCount || 0}
               </span>
             </div>
-            {!isSmallGrid && <span className="truncate">{authorName}</span>}
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded bg-surface-alt">
+                <UserIcon size={10} className="text-text-muted" />
+              </div>
+              <span className="truncate text-[0.75rem] text-text-muted">{authorName}</span>
+            </div>
           </div>
         </Link>
-      </article>
-    )
-  }
-
-  return (
-    <article
-      className={clsx(
-        'group relative min-w-0 rounded transition-[background-color] duration-300',
-        'hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]',
-        post.isPinned && 'border-l-[3px] border-l-brand-gold'
-      )}
-    >
-      <Link to={postUrl} data-press-feedback="state" className="block min-w-0 px-3 py-3">
-        <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-          {badges}
-          <span className="flex items-center gap-1 text-[0.75rem] text-text-muted">
-            <Clock size={10} /> {formatDate(post.updatedAt, 'yyyy-MM-dd')}
-          </span>
-          {statusBadge}
-        </div>
-
-        <h3 className="mb-2 min-w-0 truncate pr-10 text-[0.975rem] font-semibold tracking-[0.04em] text-text-primary transition-colors group-hover:text-brand-gold sm:pr-0">
-          {post.title}
-        </h3>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4 text-[0.75rem] text-text-muted">
-            <span className="flex items-center gap-1">
-              <Heart size={10} /> {post.likesCount || 0}
-            </span>
-            <span className="flex items-center gap-1">
-              <ThumbsDown size={10} /> {post.dislikesCount || 0}
-            </span>
-            <span className="flex items-center gap-1">
-              <MessageSquare size={10} /> {post.commentsCount || 0}
-            </span>
-          </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded bg-surface-alt">
-              <UserIcon size={10} className="text-text-muted" />
-            </div>
-            <span className="truncate text-[0.75rem] text-text-muted">{authorName}</span>
-          </div>
-        </div>
-      </Link>
+      </InteractiveCard>
     </article>
   )
 })

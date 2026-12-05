@@ -32,6 +32,7 @@ import {
   FullscreenSurface,
   Input,
   IconButton,
+  InteractiveCard,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -50,6 +51,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  TagList,
   ToastProvider,
   Tooltip,
   TooltipContent,
@@ -576,6 +578,42 @@ describe('UI 设计系统', () => {
 
     expect(screen.getByRole('button', { name: '提交' })).toHaveClass('ui-primary-action')
     expect(screen.getByRole('button', { name: '当前筛选' })).not.toHaveClass('ui-primary-action')
+  })
+
+  it('InteractiveCard 通过 asChild 透传语义元素并响应交互，TagList 按上限截断', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    render(
+      <MemoryRouter>
+        <InteractiveCard asChild className="p-3">
+          <button type="button" onClick={onSelect}>
+            <span>视频条目</span>
+            <TagList tags={['古风', '现场', '原创', '隐藏']} />
+          </button>
+        </InteractiveCard>
+        <InteractiveCard asChild layout="list">
+          <Link to="/videos">列表条目</Link>
+        </InteractiveCard>
+        <TagList tags={[]} data-testid="empty-tags" />
+        <TagList tags={['古风']} max={0} data-testid="zero-max-tags" />
+      </MemoryRouter>
+    )
+
+    const button = screen.getByRole('button', { name: /视频条目/ })
+    expect(button).toHaveAttribute('data-press-feedback', 'state')
+    await user.click(button)
+    expect(onSelect).toHaveBeenCalledTimes(1)
+
+    expect(screen.getByText('古风')).toBeInTheDocument()
+    expect(screen.getByText('现场')).toBeInTheDocument()
+    expect(screen.getByText('原创')).toBeInTheDocument()
+    expect(screen.queryByText('隐藏')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('empty-tags')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('zero-max-tags')).not.toBeInTheDocument()
+
+    const link = screen.getByRole('link', { name: '列表条目' })
+    expect(link).toHaveAttribute('href', '/videos')
+    expect(link).toHaveAttribute('data-press-feedback', 'state')
   })
 })
 

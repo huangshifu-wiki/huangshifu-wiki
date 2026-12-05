@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Disc3, List, ChevronRight } from '@/src/components/icons'
+import { InteractiveCard } from '@/src/components/ui'
 import { useI18n } from '../../lib/i18n'
 import { SmartImage } from '../SmartImage'
 import { CoverPlaceholder } from '../CoverPlaceholder'
@@ -21,51 +22,53 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
 
   if (viewMode === 'list') {
     return (
-      <Link
-        to={`/album/${albumSlug}`}
-        data-press-feedback="state"
-        className="group flex cursor-pointer items-center gap-3 rounded px-2 py-2.5 transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)] md:gap-4 md:py-3"
+      <InteractiveCard
+        asChild
+        layout="list"
+        className="cursor-pointer gap-3 px-2 py-2.5 md:gap-4 md:py-3"
       >
-        <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 md:h-[100px] md:w-[100px] md:group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
-          <SmartImage
-            src={coverSrc}
-            alt={album.title}
-            className="h-full w-full object-cover transition-transform duration-500 md:group-hover:scale-[1.06]"
-            style={{ filter: COVER_FILTER }}
-            fallback={<CoverPlaceholder icon={<Disc3 size={18} />} label="无封面" />}
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <span className="block truncate text-[0.9375rem] font-semibold tracking-[0.03em] text-text-primary transition-colors group-hover:text-brand-gold md:text-[0.975rem] md:tracking-[0.04em]">
-            {album.title}
-          </span>
-          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.78rem] text-text-muted md:text-[0.8125rem]">
-            <span className="min-w-0 truncate">{album.artist}</span>
-            {album.releaseDate && (
-              <>
-                <span className="flex-shrink-0 text-text-muted/40">·</span>
-                <span className="flex-shrink-0 whitespace-nowrap">{album.releaseDate}</span>
-              </>
-            )}
-          </p>
-          {album.description && (
-            <p className="mt-1 hidden line-clamp-2 text-[0.75rem] leading-relaxed text-text-muted/70 md:block">
-              {album.description}
+        <Link to={`/album/${albumSlug}`}>
+          <div className="relative h-14 w-14 flex-shrink-0 overflow-hidden rounded shadow-[0_4px_20px_rgba(42,37,32,0.06)] transition-shadow duration-300 md:h-[100px] md:w-[100px] md:group-hover:shadow-[0_12px_48px_rgba(42,37,32,0.08)]">
+            <SmartImage
+              src={coverSrc}
+              alt={album.title}
+              className="h-full w-full object-cover transition-transform duration-500 md:group-hover:scale-[1.06]"
+              style={{ filter: COVER_FILTER }}
+              fallback={<CoverPlaceholder icon={<Disc3 size={18} />} label="无封面" />}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-[0.9375rem] font-semibold tracking-[0.03em] text-text-primary transition-colors group-hover:text-brand-gold md:text-[0.975rem] md:tracking-[0.04em]">
+              {album.title}
+            </span>
+            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.78rem] text-text-muted md:text-[0.8125rem]">
+              <span className="min-w-0 truncate">{album.artist}</span>
+              {album.releaseDate && (
+                <>
+                  <span className="flex-shrink-0 text-text-muted/40">·</span>
+                  <span className="flex-shrink-0 whitespace-nowrap">{album.releaseDate}</span>
+                </>
+              )}
             </p>
-          )}
-        </div>
-        <div className="flex flex-shrink-0 items-center gap-2 md:gap-3">
-          <span className="text-[0.75rem] text-text-muted/60">
-            {trackCount} {t('music.unit.song')}
-          </span>
-          <span
-            className="text-brand-gold/70 transition-colors hover:text-brand-gold"
-            aria-hidden="true"
-          >
-            <ChevronRight size={16} />
-          </span>
-        </div>
-      </Link>
+            {album.description && (
+              <p className="mt-1 hidden line-clamp-2 text-[0.75rem] leading-relaxed text-text-muted/70 md:block">
+                {album.description}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-shrink-0 items-center gap-2 md:gap-3">
+            <span className="text-[0.75rem] text-text-muted/60">
+              {trackCount} {t('music.unit.song')}
+            </span>
+            <span
+              className="text-brand-gold/70 transition-colors hover:text-brand-gold"
+              aria-hidden="true"
+            >
+              <ChevronRight size={16} />
+            </span>
+          </div>
+        </Link>
+      </InteractiveCard>
     )
   }
 

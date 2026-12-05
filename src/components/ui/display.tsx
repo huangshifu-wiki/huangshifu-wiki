@@ -1,3 +1,4 @@
+import * as SlotPrimitive from '@radix-ui/react-slot'
 import { Loader2 } from '@/src/components/icons'
 import React, { useId } from 'react'
 import { Button } from './actions'
@@ -17,6 +18,68 @@ export const Panel = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLD
   )
 )
 Panel.displayName = 'Panel'
+
+export type InteractiveCardLayout = 'card' | 'list'
+
+export interface InteractiveCardProps extends React.HTMLAttributes<HTMLDivElement> {
+  layout?: InteractiveCardLayout
+  asChild?: boolean
+}
+
+const interactiveCardLayoutClasses: Record<InteractiveCardLayout, string> = {
+  card: 'overflow-hidden rounded-lg border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)] transition-shadow duration-300 md:hover:shadow-[var(--book-panel-shadow)]',
+  list: 'flex items-center rounded transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]',
+}
+
+/** 列表项与卡片视图共用的交互表面；通过 asChild 承载 Link、a 或 button。 */
+export const InteractiveCard = React.forwardRef<HTMLDivElement, InteractiveCardProps>(
+  ({ layout = 'card', asChild = false, className, ...props }, ref) => {
+    const Component = asChild ? SlotPrimitive.Slot : 'div'
+    return (
+      <Component
+        ref={ref}
+        data-press-feedback="state"
+        className={cn(
+          'group min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary',
+          interactiveCardLayoutClasses[layout],
+          className
+        )}
+        {...props}
+      />
+    )
+  }
+)
+InteractiveCard.displayName = 'InteractiveCard'
+
+export interface TagListProps extends React.HTMLAttributes<HTMLDivElement> {
+  tags?: readonly string[]
+  max?: number
+  compact?: boolean
+}
+
+/** 卡片与列表共用的只读标签展示组。 */
+export const TagList = React.forwardRef<HTMLDivElement, TagListProps>(
+  ({ tags, max = 3, compact = false, className, ...props }, ref) => {
+    const visibleTags = tags?.slice(0, Math.max(0, max)) ?? []
+    if (!visibleTags.length) return null
+    return (
+      <div ref={ref} className={cn('flex min-w-0 flex-wrap gap-1.5', className)} {...props}>
+        {visibleTags.map((tag, index) => (
+          <span
+            key={`${tag}-${index}`}
+            className={cn(
+              'max-w-full truncate rounded-sm px-1.5 py-0.5 theme-tag',
+              compact ? 'text-[0.625rem]' : 'text-[0.6875rem]'
+            )}
+          >
+            {tag}
+          </span>
+        ))}
+      </div>
+    )
+  }
+)
+TagList.displayName = 'TagList'
 
 type BadgeVariant = 'neutral' | 'primary' | 'danger' | 'warning' | 'success'
 const badgeClasses: Record<BadgeVariant, string> = {
