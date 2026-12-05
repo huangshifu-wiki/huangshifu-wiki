@@ -257,7 +257,7 @@ const PostList = () => {
 
   return (
     <ListPageLoadingBoundary variant="forum" isInitialLoading={forumState.isInitialLoading}>
-      <div className="gufeng-forum-page mobile-page-shell">
+      <div className="mobile-page-shell">
         <div className="mobile-page-container mobile-page-container--grouped">
           {navigationMode === 'mobile' && <MoreBackLink />}
           <header className="mobile-inset mobile-page-header">

@@ -141,7 +141,7 @@ const WikiList = () => {
 
   return (
     <ListPageLoadingBoundary variant="wiki" isInitialLoading={wikiState.isInitialLoading}>
-      <div className="gufeng-wiki-page mobile-page-shell">
+      <div className="mobile-page-shell">
         <div className="mobile-page-container mobile-page-container--grouped">
           {navigationMode === 'mobile' && <MoreBackLink />}
           <header className="mobile-inset mobile-page-header">

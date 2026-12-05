@@ -374,7 +374,7 @@ const Music = () => {
 
   return (
     <ListPageLoadingBoundary variant="music" isInitialLoading={activeListState.isInitialLoading}>
-      <div className="gufeng-music-page mobile-page-shell">
+      <div className="mobile-page-shell">
         <div className="mobile-page-container mobile-page-container--grouped">
           {/* Header */}
           <header className="mobile-inset mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">

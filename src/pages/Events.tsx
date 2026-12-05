@@ -112,7 +112,7 @@ const Events = () => {
 
   return (
     <ListPageLoadingBoundary variant="events" isInitialLoading={eventsState.isInitialLoading}>
-      <div className="gufeng-events-page mobile-page-shell">
+      <div className="mobile-page-shell">
         <div className="mobile-page-container mobile-page-container--grouped">
           <header className="mobile-inset mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">

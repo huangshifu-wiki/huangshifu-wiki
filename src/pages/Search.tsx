@@ -45,7 +45,7 @@ const Search: React.FC = () => {
   }, [semanticSearchEnabled, state.filters.semanticImageSearch, updateFilters])
 
   return (
-    <div className="gufeng-search-page mobile-page-shell">
+    <div className="mobile-page-shell">
       <Seo metadata={SEARCH_SEO_METADATA} />
       <div className="mobile-page-container search-page">
         <MoreBackLink />

@@ -1,4 +1,3 @@
-import { Button } from '@/src/components/ui'
 import React from 'react'
 import { Calendar, Video } from '@/src/components/icons'
 import { clsx } from 'clsx'
@@ -14,6 +13,9 @@ export interface VideoCardProps {
   viewMode: ViewMode
   onSelect: (video: VideoItem) => void
 }
+
+const CARD_FOCUS_RING =
+  'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary'
 
 const VideoCover = ({ video, imageClassName }: { video: VideoItem; imageClassName?: string }) => {
   const src = getCoverImageSrc(video)
@@ -37,9 +39,9 @@ const VideoTags = ({ tags, className }: { tags?: string[]; className?: string })
       {tags.slice(0, 3).map((tag) => (
         <span
           key={tag}
-          className="inline-flex max-w-full items-center truncate rounded-full border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-2 py-0.5 text-[0.72rem] text-text-secondary"
+          className="max-w-full truncate rounded-sm px-1.5 py-0.5 text-[0.6875rem] theme-tag"
         >
-          #{tag}
+          {tag}
         </span>
       ))}
     </div>
@@ -56,15 +58,14 @@ export const VideoCard = React.memo(function VideoCard({
   const previewText = (video.description || video.note || '').trim()
   if (viewMode === 'list') {
     return (
-      <Button
+      <button
         type="button"
-        variant="ghost"
-        appearance="plain"
         data-press-feedback="state"
         onClick={() => onSelect(video)}
         className={clsx(
-          'group flex h-auto w-full min-w-0 items-center justify-start gap-3 rounded px-2.5 py-2.5 text-left font-normal whitespace-normal',
-          'transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]'
+          'group flex w-full min-w-0 cursor-pointer items-center gap-3 rounded px-2.5 py-2.5 text-left',
+          'transition-[background-color] duration-300 hover:bg-[color-mix(in_srgb,var(--color-surface-alt)_50%,transparent)]',
+          CARD_FOCUS_RING
         )}
       >
         <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded bg-surface-alt shadow-[0_4px_20px_rgba(42,37,32,0.06)] sm:w-36">
@@ -94,21 +95,22 @@ export const VideoCard = React.memo(function VideoCard({
           )}
           <VideoTags tags={video.tags} className="hidden md:flex" />
         </div>
-      </Button>
+      </button>
     )
   }
 
+  const isSmallGrid = viewMode === 'small'
+
   return (
-    <Button
+    <button
       type="button"
-      variant="ghost"
-      appearance="plain"
       data-press-feedback="state"
       onClick={() => onSelect(video)}
       className={clsx(
-        'group flex h-auto w-full min-w-0 flex-col items-stretch justify-start overflow-hidden rounded-lg p-0 text-left font-normal whitespace-normal',
+        'group flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg text-left',
         'border border-[var(--book-ink-line)]/50 bg-[var(--book-panel-bg)]',
-        'transition-shadow duration-300 md:hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]'
+        'transition-shadow duration-300 md:hover:shadow-[0_14px_36px_rgba(72,53,25,0.1)]',
+        CARD_FOCUS_RING
       )}
     >
       <div className="relative aspect-video w-full overflow-hidden bg-surface-alt">
@@ -121,8 +123,18 @@ export const VideoCard = React.memo(function VideoCard({
         </span>
       </div>
 
-      <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5 p-2.5 md:gap-2 md:p-3">
-        <h2 className="line-clamp-2 text-[0.875rem] font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold md:text-[0.9375rem]">
+      <div
+        className={clsx(
+          'flex w-full min-w-0 flex-1 flex-col',
+          isSmallGrid ? 'gap-1.5 p-2.5' : 'gap-1.5 p-2.5 md:gap-2 md:p-3'
+        )}
+      >
+        <h2
+          className={clsx(
+            'line-clamp-2 font-semibold leading-snug tracking-[0.02em] text-text-primary transition-colors group-hover:text-brand-gold',
+            isSmallGrid ? 'text-[0.8125rem]' : 'text-[0.875rem] md:text-[0.9375rem]'
+          )}
+        >
           {video.title}
         </h2>
 
@@ -133,14 +145,14 @@ export const VideoCard = React.memo(function VideoCard({
           </div>
         )}
 
-        {previewText && (
+        {!isSmallGrid && previewText && (
           <p className="hidden line-clamp-2 text-xs leading-relaxed text-text-secondary md:block">
             {previewText}
           </p>
         )}
 
-        <VideoTags tags={video.tags} className="hidden md:flex" />
+        {!isSmallGrid && <VideoTags tags={video.tags} className="hidden md:flex" />}
       </div>
-    </Button>
+    </button>
   )
 })

@@ -210,7 +210,7 @@ const GalleryList = () => {
 
   return (
     <ListPageLoadingBoundary variant="gallery" isInitialLoading={galleryState.isInitialLoading}>
-      <div className="gufeng-gallery-page mobile-page-shell">
+      <div className="mobile-page-shell">
         <div className="mobile-page-container mobile-page-container--grouped gallery-page">
           <header className="mobile-inset mobile-page-header">
             <div className="mobile-page-titlebar">

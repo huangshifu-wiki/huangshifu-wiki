@@ -134,7 +134,7 @@ export const PageSkeleton: React.FC<PageSkeletonProps> = ({ variant = 'default' 
 
   if (variant === 'music') {
     return (
-      <SkeletonShell className="gufeng-music-page mobile-page-shell">
+      <SkeletonShell className="mobile-page-shell">
         <div className="mobile-page-container">
           <SkeletonLine className="mb-3 h-10 w-48" />
           <div className="mb-6 h-px w-16 bg-surface-alt" />
