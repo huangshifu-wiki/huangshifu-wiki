@@ -3,7 +3,7 @@ import * as RadioGroupPrimitive from '@radix-ui/react-radio-group'
 import * as SwitchPrimitive from '@radix-ui/react-switch'
 import { Check, ChevronDown } from '@/src/components/icons'
 import React, { createContext, useContext, useId } from 'react'
-import { Button } from './actions'
+import { buttonSizeClasses } from './actions'
 import { cn } from './utils'
 
 type FieldContextValue = {
@@ -234,6 +234,7 @@ export const RadioGroup = RadioGroupPrimitive.Root
 export interface SegmentedControlOption {
   value: string
   label: React.ReactNode
+  disabled?: boolean
 }
 
 export interface SegmentedControlProps extends Omit<
@@ -243,30 +244,39 @@ export interface SegmentedControlProps extends Omit<
   value: string
   options: readonly SegmentedControlOption[]
   onValueChange: (value: string) => void
+  disabled?: boolean
 }
 
+// 分段选择器使用独立的轨道和选项样式，避免复用主按钮的悬停位移与阴影
 export const SegmentedControl = React.forwardRef<HTMLDivElement, SegmentedControlProps>(
-  ({ value, options, onValueChange, className, ...props }, ref) => (
+  ({ value, options, onValueChange, disabled = false, className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn('flex min-w-0 w-full rounded border border-border bg-surface p-1', className)}
+      className={cn('ui-segmented-control flex min-w-0 w-full gap-1 rounded p-1', className)}
       role="group"
       {...props}
     >
-      {options.map((option) => (
-        <Button
-          appearance="plain"
-          key={option.value}
-          type="button"
-          size="sm"
-          variant={value === option.value ? 'primary' : 'ghost'}
-          className="min-w-0 flex-1 whitespace-nowrap"
-          aria-pressed={value === option.value}
-          onClick={() => onValueChange(option.value)}
-        >
-          {option.label}
-        </Button>
-      ))}
+      {options.map((option) => {
+        const isSelected = value === option.value
+        const isDisabled = disabled || Boolean(option.disabled)
+        return (
+          <button
+            key={option.value}
+            type="button"
+            disabled={isDisabled}
+            aria-pressed={isSelected}
+            className={cn(
+              'ui-button ui-segmented-option inline-flex min-w-0 flex-1 select-none items-center justify-center whitespace-nowrap rounded font-medium',
+              buttonSizeClasses.sm,
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-surface',
+              'disabled:pointer-events-none disabled:opacity-50'
+            )}
+            onClick={() => onValueChange(option.value)}
+          >
+            {option.label}
+          </button>
+        )
+      })}
     </div>
   )
 )

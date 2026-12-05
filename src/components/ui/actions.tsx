@@ -11,10 +11,11 @@ export type ButtonSize = 'sm' | 'md' | 'lg'
 export type ButtonAppearance = 'action' | 'plain'
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'theme-button-primary border-transparent',
+  primary: 'theme-button-primary',
   secondary:
-    'border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] text-text-secondary hover:border-brand-gold/50 hover:text-brand-gold',
-  ghost: 'border-transparent text-text-secondary hover:bg-surface-alt hover:text-brand-gold',
+    'border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] text-text-secondary hover:border-[var(--ui-panel-hover-border)] hover:bg-[var(--ui-panel-hover-bg)] hover:text-text-primary',
+  ghost:
+    'border-transparent text-text-secondary hover:bg-[var(--ui-subtle-hover-bg)] hover:text-text-primary',
   danger: 'theme-button-danger border-transparent',
   warning: 'theme-button-warning border-transparent',
   success: 'theme-button-success border-transparent',
@@ -40,7 +41,7 @@ const SOFT_VARIANTS: ReadonlySet<ButtonVariant> = new Set([
 ])
 
 // 外观和语义只改变视觉，不改变同一 size 的几何尺寸。
-const sizeClasses: Record<ButtonSize, string> = {
+export const buttonSizeClasses: Record<ButtonSize, string> = {
   sm: 'min-h-8 px-2.5 py-[5px] text-xs leading-5',
   md: 'min-h-9 px-3.5 py-[7px] text-sm leading-5',
   lg: 'min-h-11 px-[18px] py-2.5 text-sm leading-5',
@@ -62,8 +63,8 @@ export const buttonVariants = ({
   className?: string
 } = {}) =>
   cn(
-    'ui-button inline-flex select-none items-center justify-center border transition-all',
-    variant === 'primary' && 'ui-primary-action',
+    'ui-button inline-flex select-none items-center justify-center border transition-[color,background-color,border-color,box-shadow]',
+    appearance === 'action' && variant === 'primary' && 'ui-primary-action',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-theme-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary',
     'disabled:pointer-events-none disabled:opacity-50',
     appearance === 'action'
@@ -76,7 +77,7 @@ export const buttonVariants = ({
         : soft
           ? softVariantClasses[variant]
           : variantClasses[variant],
-    sizeClasses[size],
+    buttonSizeClasses[size],
     soft &&
       SOFT_VARIANTS.has(variant) &&
       (appearance === 'action'

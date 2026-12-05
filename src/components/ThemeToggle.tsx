@@ -30,7 +30,7 @@ export function ThemeToggle({ fullWidth = false, compact = false }: ThemeToggleP
   return (
     <div
       className={clsx(
-        'inline-flex items-center border border-border bg-surface-alt',
+        'ui-theme-toggle inline-flex items-center gap-1',
         compact ? 'rounded-md p-0.5' : 'rounded-lg p-1',
         fullWidth && 'flex w-full'
       )}
@@ -53,12 +53,12 @@ export function ThemeToggle({ fullWidth = false, compact = false }: ThemeToggleP
             size="sm"
             onClick={() => void setTheme(mode)}
             className={clsx(
-              'border-0 gap-1.5 cursor-pointer',
+              'border-0 gap-1.5',
               compact ? 'min-h-8 rounded-[0.4rem] px-2 text-xs' : 'min-h-9 rounded-md px-3 text-sm',
               fullWidth && 'flex-1',
               isActive
-                ? 'bg-surface text-text-primary shadow-sm'
-                : 'text-text-muted hover:text-brand-gold'
+                ? 'bg-[var(--ui-theme-toggle-active-bg)] text-text-primary shadow-[var(--home-shadow-sm)] hover:bg-[var(--ui-theme-toggle-active-hover-bg)] hover:text-text-primary'
+                : 'text-text-muted'
             )}
             aria-pressed={isActive}
             aria-label={resolvedLabel}

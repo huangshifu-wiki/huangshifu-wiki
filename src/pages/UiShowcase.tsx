@@ -351,6 +351,7 @@ const UiShowcase = () => {
                     options={[
                       { value: 'pagination', label: '分页模式' },
                       { value: 'incremental', label: '分段加载' },
+                      { value: 'auto', label: '自动（禁用态）', disabled: true },
                     ]}
                     onValueChange={setLoadMode}
                     aria-label="示例列表加载方式"

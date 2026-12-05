@@ -63,7 +63,7 @@ Button 变体固定为 `primary`、`secondary`、`ghost`、`danger`、`warning`�
 
 桌面 `Button`、`LinkButton` 的 action、plain 和 soft 外观共用上述尺寸；变体、选中、禁用和加载状态不得改变尺寸档位。桌面 IconButton 对应为 32px、36px、44px 正方形。页头、详情主操作和普通表单操作使用默认 md；列表行内、筛选组和区块标题中的紧凑操作使用 sm。同一位置、同一操作组使用相同 size，加载失败后的重试也保持原操作尺寸。
 
-`appearance="plain"` 用于分段选择、页码、筛选组等专用交互，保留圆角与选中形态，不另设尺寸体系。管理面板列表行内的彩色操作按钮显式使用 `appearance="plain"` 配合 `soft`，保留圆角浅底样式，与直角 action 外观共存。ghost 默认 plain，其余变体默认 action；显式 appearance 优先。IconButton 固定 plain，导航、播放器、整卡点击面和编辑器工具栏保留专用形态。首页 hero 使用相同 LinkButton，保留展示用的宽间距，同组成员保持一致。
+`appearance="plain"` 用于页码、筛选组等专用按钮交互，保留圆角与选中形态，不另设尺寸体系，也不挂载主操作专属高度与悬停位移（悬停仅做同色系微调）。`SegmentedControl` 使用独立的轨道与选项样式（沿用 `sm` 几何尺寸，悬停仅做同色系微调、不位移且不叠加浮起阴影，支持单选项与整体 `disabled`）。管理面板列表行内的彩色操作按钮显式使用 `appearance="plain"` 配合 `soft`，保留圆角浅底样式，与直角 action 外观共存。ghost 默认 plain，其余变体默认 action；显式 appearance 优先。IconButton 固定 plain，导航、播放器、整卡点击面和编辑器工具栏保留专用形态。首页 hero 使用相同 LinkButton，保留展示用的宽间距，同组成员保持一致。
 
 桌面 Input、Select 最小高度 36px，Textarea 至少 112px。小于 48rem 或粗指针设备上，编辑控件字号至少 16px，独立按钮和选项点击面至少 44px；手机主操作和目录行至少 48px。复选框、开关由关联的标签扩大点击面。独立小操作间留 8px，正文链接不改变段落行距。
 

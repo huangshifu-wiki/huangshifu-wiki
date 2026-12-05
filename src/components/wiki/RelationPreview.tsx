@@ -58,7 +58,7 @@ const RelationPreview: React.FC<RelationPreviewProps> = ({
               {displayTitle}
             </h4>
             {isNew && (
-              <span className="flex-shrink-0 rounded px-2 py-0.5 text-[10px] font-medium theme-button-primary">
+              <span className="flex-shrink-0 rounded bg-[var(--color-theme-accent)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-theme-accent-contrast)]">
                 新建
               </span>
             )}

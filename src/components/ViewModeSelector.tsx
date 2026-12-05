@@ -95,8 +95,8 @@ export const ViewModeSelector: React.FC<ViewModeSelectorProps> = ({
             className={clsx(
               'rounded-none border-0',
               value === mode
-                ? 'bg-brand-gold text-white'
-                : 'bg-[var(--book-panel-bg)] text-text-muted hover:bg-[var(--book-panel-hover)] hover:text-text-secondary'
+                ? 'bg-[var(--color-theme-accent)] text-[var(--color-theme-accent-contrast)] hover:bg-[var(--color-theme-accent-hover)] hover:text-[var(--color-theme-accent-contrast)]'
+                : 'bg-[var(--book-panel-bg)] text-text-muted hover:bg-[var(--ui-panel-hover-bg)] hover:text-text-primary'
             )}
             title={label}
           >

@@ -516,6 +516,67 @@ describe('UI 设计系统', () => {
     expect(screen.getByRole('button', { name: '分段加载' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('当前加载方式')).toHaveTextContent('incremental')
   })
+
+  it('SegmentedControl 支持单选项禁用和整体禁用，且不挂载主按钮浮起样式', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    const { rerender } = render(
+      <SegmentedControl
+        value="missing"
+        options={[
+          { value: 'missing', label: '补全缺失' },
+          { value: 'failed', label: '重试失败', disabled: true },
+          { value: 'all', label: '强制全部重建' },
+        ]}
+        onValueChange={onValueChange}
+        aria-label="重建策略"
+      />
+    )
+
+    const activeOption = screen.getByRole('button', { name: '补全缺失' })
+    const disabledOption = screen.getByRole('button', { name: '重试失败' })
+    expect(activeOption).toHaveAttribute('aria-pressed', 'true')
+    expect(activeOption).not.toHaveClass('theme-button-primary')
+    expect(activeOption).not.toHaveClass('ui-primary-action')
+    expect(disabledOption).toBeDisabled()
+
+    await user.click(disabledOption)
+    expect(onValueChange).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: '强制全部重建' }))
+    expect(onValueChange).toHaveBeenCalledWith('all')
+
+    onValueChange.mockClear()
+    rerender(
+      <SegmentedControl
+        value="missing"
+        disabled
+        options={[
+          { value: 'missing', label: '补全缺失' },
+          { value: 'all', label: '强制全部重建' },
+        ]}
+        onValueChange={onValueChange}
+        aria-label="重建策略"
+      />
+    )
+    expect(screen.getByRole('button', { name: '强制全部重建' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '强制全部重建' }))
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
+
+  it('主操作样式仅挂载在 action 主按钮，plain 筛选/页码按钮与同组选项保持同级尺寸', () => {
+    render(
+      <>
+        <Button variant="primary">提交</Button>
+        <Button appearance="plain" variant="primary" size="sm">
+          当前筛选
+        </Button>
+      </>
+    )
+
+    expect(screen.getByRole('button', { name: '提交' })).toHaveClass('ui-primary-action')
+    expect(screen.getByRole('button', { name: '当前筛选' })).not.toHaveClass('ui-primary-action')
+  })
 })
 
 describe('FullscreenSurface', () => {
