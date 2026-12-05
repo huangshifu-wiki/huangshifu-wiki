@@ -216,4 +216,115 @@ describe('galleryImageSyncService thumbnail repair', () => {
     expect(client.imageMap.updateMany).toHaveBeenCalledTimes(1)
     expect(mockEnqueue).toHaveBeenCalledTimes(1)
   })
+
+  it('enqueues overwrite repair when thumbnailUrl points to a missing local variant file', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gallery-sync-missing-variant-'))
+    temporaryDirectories.push(directory)
+    const sourcePath = path.join(directory, 'source.jpg')
+    await fs.writeFile(sourcePath, 'source')
+
+    mockHasTask.mockReturnValue(false)
+    mockResolveUploadPathByStorageKey.mockImplementation((key: string, uploadRoot: string) =>
+      path.join(uploadRoot, key)
+    )
+    mockEnqueue.mockResolvedValue(true)
+
+    const client = createClient(
+      {
+        id: 'map-missing-file',
+        md5: 'md5-missing-file',
+        localUrl: '/uploads/source.jpg',
+        thumbnailUrl: '/uploads/variants/map-missing-file/1080h.webp',
+        variantStatus: 'completed',
+        deletedAt: null,
+      },
+      []
+    )
+
+    const dryRunResult = await enqueueMissingImageMapThumbnail('map-missing-file', {
+      client: client as never,
+      uploadDir: directory,
+      mode: 'dry-run',
+    })
+    expect(dryRunResult).toMatchObject({
+      status: 'queued',
+      sourcePath,
+      reason: 'dry-run 候选（本地缩略图文件缺失）',
+    })
+    expect(mockEnqueue).not.toHaveBeenCalled()
+
+    const applyResult = await enqueueMissingImageMapThumbnail('map-missing-file', {
+      client: client as never,
+      uploadDir: directory,
+      mode: 'apply',
+    })
+    expect(applyResult).toMatchObject({ status: 'queued', sourcePath })
+    expect(client.imageMap.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'map-missing-file',
+        thumbnailUrl: '/uploads/variants/map-missing-file/1080h.webp',
+        variantStatus: { in: ['pending', 'failed', 'completed'] },
+      }),
+      data: { variantStatus: 'processing' },
+    })
+    expect(mockEnqueue).toHaveBeenCalledWith({
+      targetType: 'imageMap',
+      targetId: 'map-missing-file',
+      localFilePath: sourcePath,
+      priority: 'low',
+      overwrite: true,
+    })
+  })
+
+  it('treats existing local variant file and external thumbnail URL as already-complete', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gallery-sync-intact-'))
+    temporaryDirectories.push(directory)
+    const existingThumb = path.join(directory, 'variants', 'map-ok', '1080h.webp')
+    await fs.mkdir(path.dirname(existingThumb), { recursive: true })
+    await fs.writeFile(existingThumb, 'webp-bytes')
+
+    mockHasTask.mockReturnValue(false)
+    mockResolveUploadPathByStorageKey.mockImplementation((key: string, uploadRoot: string) =>
+      path.join(uploadRoot, key)
+    )
+
+    const localClient = createClient(
+      {
+        id: 'map-ok',
+        md5: 'md5-ok',
+        localUrl: '/uploads/source.jpg',
+        thumbnailUrl: '/uploads/variants/map-ok/1080h.webp',
+        variantStatus: 'completed',
+        deletedAt: null,
+      },
+      []
+    )
+    expect(
+      await enqueueMissingImageMapThumbnail('map-ok', {
+        client: localClient as never,
+        uploadDir: directory,
+        mode: 'apply',
+      })
+    ).toMatchObject({ status: 'already-complete' })
+
+    const remoteClient = createClient(
+      {
+        id: 'map-remote',
+        md5: 'md5-remote',
+        localUrl: '/uploads/source.jpg',
+        thumbnailUrl: 'https://cdn.example.com/uploads/variants/map-remote/1080h.webp',
+        variantStatus: 'completed',
+        deletedAt: null,
+      },
+      []
+    )
+    expect(
+      await enqueueMissingImageMapThumbnail('map-remote', {
+        client: remoteClient as never,
+        uploadDir: directory,
+        mode: 'apply',
+      })
+    ).toMatchObject({ status: 'already-complete' })
+    expect(mockEnqueue).not.toHaveBeenCalled()
+  })
 })

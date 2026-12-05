@@ -36,7 +36,8 @@ import {
   normalizeRuntimeConfigUpdate,
   runtimeConfigService,
 } from '../services/runtimeConfig.service'
-import { getDashboardOverview } from '../utils'
+import { getDashboardOverview, uploadsDir } from '../utils'
+import { findMissingLocalVariantIdsForModel } from '../services/variantIntegrity'
 
 const router = Router()
 
@@ -532,16 +533,19 @@ router.get('/variants/stats', requireAuth, requireAdmin, async (_req, res) => {
         if (model === 'songCover') return prisma.songCover.count({ where })
         return prisma.albumCover.count({ where })
       }
-      const [total, completed, failed] = await Promise.all([
+      const [total, completed, failed, missingIds] = await Promise.all([
         countFor(whereBase),
-        countFor({ ...whereBase, variantStatus: 'completed' }),
+        countFor({ ...whereBase, variantStatus: 'completed', thumbnailUrl: { not: null } }),
         countFor({ ...whereBase, variantStatus: 'failed' }),
+        findMissingLocalVariantIdsForModel(model, prisma, uploadsDir),
       ])
+
       return {
         total,
         completed,
         failed,
         pending: total - completed - failed,
+        missingFile: missingIds.size,
       }
     }
 

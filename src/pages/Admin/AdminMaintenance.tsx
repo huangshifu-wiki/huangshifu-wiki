@@ -18,6 +18,7 @@ import {
   EmptyState,
   Field,
   Input,
+  LinkButton,
   LoadErrorState,
   Panel,
   SegmentedControl,
@@ -82,10 +83,11 @@ const operationInfo: Record<Operation, OperationInfo> = {
   'repair-thumbnails': {
     title: '修复缺失缩略图',
     icon: RefreshCw,
-    purpose: '只为没有 thumbnail 的规范图片补入生成队列。',
+    purpose: '为尚未生成或本地文件丢失的规范图片补入缩略图生成队列。',
     willDo:
-      '包括 completed + thumbnailUrl 为空的历史异常；会从规范原图或已绑定资源寻找本地源文件。',
-    willNotDo: '不会覆盖已有缩略图；找不到原图会跳过并显示原因；同一规范图片不会重复生成。',
+      '包含未生成（pending/URL 为空）以及数据库已记录但本地缩略图文件缺失的记录；会从规范原图或已绑定资源寻找本地源文件。',
+    willNotDo:
+      '不会覆盖磁盘上完好存在的本地缩略图，也不处理外链/S3 缩略图；找不到原图会跳过并显示原因。',
   },
 }
 
@@ -507,7 +509,8 @@ export const AdminMaintenance = () => {
             {
               label: '缺失缩略图',
               value: scanCounts.missingThumbnails,
-              description: '没有可用缩略图的规范图片；包含历史 completed 但 URL 为空的记录。',
+              description:
+                '缺少可用本地缩略图的规范图片；包含未生成与数据库已记录但本地变体文件缺失的记录。',
               variant: 'warning' as BadgeVariant,
               badgeLabel: scanCounts.missingThumbnails === 0 ? '正常' : '需关注',
             },
@@ -958,6 +961,11 @@ export const AdminMaintenance = () => {
                   >
                     {actionLabel}
                   </Button>
+                  {operation === 'repair-thumbnails' && (
+                    <LinkButton to="/admin/variant-manager" variant="ghost" size="sm">
+                      前往变体管理
+                    </LinkButton>
+                  )}
                   <span className="text-xs text-text-muted">
                     {result
                       ? hasNextBatch

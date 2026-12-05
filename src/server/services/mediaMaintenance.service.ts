@@ -25,6 +25,7 @@ import { scanMediaHealth, type MediaHealthScanResult } from './mediaHealth.servi
 import { localizeImageUrlAsMediaAsset } from '../utils/remoteImageAsset'
 import { normalizeStorageKey, scanUploadFiles } from './mediaRestoreReport.service'
 import { enqueueMissingImageMapThumbnail } from './galleryImageSyncService'
+import { findMissingLocalVariantIds, MAINTENANCE_LOCAL_VARIANT_WHERE } from './variantIntegrity'
 import { enqueueMusicCoverThumbnail } from '../utils/music'
 export type MaintenanceMode = 'dry-run' | 'apply'
 export type MaintenanceType = 'all' | 'gallery' | 'song' | 'album'
@@ -1469,23 +1470,50 @@ export async function localizeMediaAssetsBatch(
 
 export async function repairMissingThumbnailsBatch(
   options: BatchOptions,
-  client: PrismaClient = defaultPrisma
+  client: PrismaClient = defaultPrisma,
+  uploadDir = defaultUploadsDir
 ) {
   const limit = clampBatchSize(options.batchSize)
-  const rows = await client.imageMap.findMany({
-    where: {
-      deletedAt: null,
-      ...(options.cursor ? { id: { gt: options.cursor } } : {}),
-      OR: [
-        { thumbnailUrl: null, variantStatus: { in: ['pending', 'failed', 'completed'] } },
-        { variantStatus: 'processing' },
-      ],
-    },
-    select: { id: true },
-    orderBy: { id: 'asc' },
-    take: limit + 1,
-  })
-  const { page, hasMore, nextCursor } = pageRows(rows, limit, (row) => row.id, options.cursor)
+  const scanBatchSize = Math.max(limit + 1, 100)
+  const targetRows: Array<{ id: string }> = []
+  let scanCursor = options.cursor
+
+  // 严格按数据库 ORDER BY id ASC 单游标推进，过滤掉本地文件完好的记录，避免 JS 排序与数据库 locale 游标失配
+  while (targetRows.length < limit + 1) {
+    const batch = await client.imageMap.findMany({
+      where: {
+        deletedAt: null,
+        ...(scanCursor ? { id: { gt: scanCursor } } : {}),
+        OR: [
+          { thumbnailUrl: null, variantStatus: { in: ['pending', 'failed', 'completed'] } },
+          { variantStatus: 'processing' },
+          MAINTENANCE_LOCAL_VARIANT_WHERE,
+        ],
+      },
+      select: { id: true, thumbnailUrl: true, variantStatus: true },
+      orderBy: { id: 'asc' },
+      take: scanBatchSize,
+    })
+    if (batch.length === 0) break
+
+    const localCheckCandidates = batch.filter(
+      (row) => row.thumbnailUrl !== null && row.variantStatus !== 'processing'
+    )
+    const missingLocalIds = await findMissingLocalVariantIds(localCheckCandidates, uploadDir)
+
+    for (const row of batch) {
+      const isDbCandidate = row.thumbnailUrl === null || row.variantStatus === 'processing'
+      if (isDbCandidate || missingLocalIds.has(row.id)) {
+        targetRows.push({ id: row.id })
+        if (targetRows.length >= limit + 1) break
+      }
+    }
+
+    scanCursor = batch[batch.length - 1].id
+    if (batch.length < scanBatchSize) break
+  }
+
+  const { page, hasMore, nextCursor } = pageRows(targetRows, limit, (row) => row.id, options.cursor)
   const details: MaintenanceDetail[] = []
   let queued = 0
   let alreadyQueued = 0
@@ -1497,6 +1525,7 @@ export async function repairMissingThumbnailsBatch(
       const repair = await enqueueMissingImageMapThumbnail(row.id, {
         client,
         mode: options.mode,
+        uploadDir,
       })
       if (repair.status === 'queued') queued++
       else if (repair.status === 'already-queued' || repair.status === 'already-complete')
@@ -1589,23 +1618,30 @@ async function collectMaintenanceReferencedKeys(client: PrismaClient) {
 }
 
 export async function scanMediaMaintenance(
-  options: { mode?: 'strict' | 'business'; limit?: number; type?: MaintenanceType },
+  options: {
+    mode?: 'strict' | 'business'
+    limit?: number
+    type?: MaintenanceType
+    uploadDir?: string
+  },
   client: PrismaClient = defaultPrisma
 ): Promise<MediaMaintenanceScanResult> {
   const limit = clampBatchSize(options.limit)
+  const uploadDir = options.uploadDir || defaultUploadsDir
   const health = await scanMediaHealth(client, {
-    uploadDir: defaultUploadsDir,
+    uploadDir,
     mode: options.mode || 'strict',
     limit,
   })
   const [
     unboundMediaAssets,
-    missingThumbnails,
+    dbMissingThumbnails,
     legacyUrlOnlyRecords,
     remoteCandidates,
     activeUploadSessions,
     orphanFiles,
     missingThumbnailRows,
+    completedLocalImageMaps,
   ] = await Promise.all([
     client.mediaAsset.count({ where: { status: { not: 'deleted' }, imageMapId: null } }),
     client.imageMap.count({ where: { deletedAt: null, thumbnailUrl: null } }),
@@ -1653,7 +1689,7 @@ export async function scanMediaMaintenance(
     ]).then((values) => values.reduce((sum, value) => sum + value, 0)),
     client.uploadSession.count({ where: { status: 'open', expiresAt: { gt: new Date() } } }),
     (async () => {
-      const files = await scanUploadFiles(defaultUploadsDir, { includeVariants: false })
+      const files = await scanUploadFiles(uploadDir, { includeVariants: false })
       const referenced = await collectMaintenanceReferencedKeys(client)
       return files
         .filter((file) => !referenced.has(file.storageKey))
@@ -1665,13 +1701,37 @@ export async function scanMediaMaintenance(
       orderBy: { id: 'asc' },
       take: limit,
     }),
+    client.imageMap.findMany({
+      where: {
+        deletedAt: null,
+        ...MAINTENANCE_LOCAL_VARIANT_WHERE,
+      },
+      select: { id: true, thumbnailUrl: true },
+      orderBy: { id: 'asc' },
+    }),
   ])
+  const missingLocalVariantIds = await findMissingLocalVariantIds(
+    completedLocalImageMaps,
+    uploadDir
+  )
+  const missingThumbnails = dbMissingThumbnails + missingLocalVariantIds.size
+  const dbMissingIdSet = new Set(missingThumbnailRows.map((item) => item.id))
+  const remainingSampleSlots = Math.max(0, limit - missingThumbnailRows.length)
+  const missingLocalFileDetails = [...missingLocalVariantIds]
+    .filter((id) => !dbMissingIdSet.has(id))
+    .slice(0, remainingSampleSlots)
+    .map((id) => ({
+      id,
+      status: 'skipped' as const,
+      reason: '本地缩略图文件缺失',
+    }))
   const details = [
     ...missingThumbnailRows.map((item) => ({
       id: item.id,
       status: 'skipped' as const,
       reason: item.variantStatus === 'processing' ? '已在处理' : '缺失缩略图',
     })),
+    ...missingLocalFileDetails,
     ...health.missingLocalFiles
       .slice(0, MAX_DETAILS)
       .map((item) => ({ id: item.id, status: 'skipped' as const, reason: '本地文件缺失' })),

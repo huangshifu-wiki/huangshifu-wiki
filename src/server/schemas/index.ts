@@ -41,4 +41,6 @@ export {
   adminBatchEditLocksSchema,
   adminBatchMusicDisplaySchema,
   adminAlbumTrackReorderSchema,
+  adminVariantRebuildSchema,
+  type AdminVariantRebuildInput,
 } from './admin.schema'

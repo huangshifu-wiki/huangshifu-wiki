@@ -1,15 +1,14 @@
-import fs from 'node:fs/promises'
 import type { PrismaClient } from '@prisma/client'
 
 import { prisma } from '../prisma'
-import {
-  buildUploadPublicUrl,
-  extractStorageKeyFromUploadUrl,
-  resolveUploadPathByStorageKey,
-} from '../uploadPath'
-import { uploadsDir } from '../utils/config'
+import { uploadsDir } from '../utils'
 import { lockImageContent, lockImageMap } from './mediaAssetService'
 import { variantGenerator } from './variantGenerator'
+import {
+  IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT,
+  isLocalVariantFileMissing,
+  resolveReadableImageMapSource,
+} from './variantIntegrity'
 
 export type ImageMapThumbnailRepairResult = {
   imageMapId: string
@@ -41,8 +40,7 @@ type ThumbnailSnapshot =
       localUrl: string
       thumbnailUrl: string | null
       variantStatus: string
-      claimStorageKeys: string[]
-      claimPublicUrls: string[]
+      claimAssets: Array<{ storageKey: string | null; publicUrl: string | null }>
     }
 
 type ClaimedVariantTask = {
@@ -50,6 +48,7 @@ type ClaimedVariantTask = {
   targetId: string
   localFilePath: string
   priority: 'high' | 'normal' | 'low'
+  overwrite?: boolean
 }
 
 async function enqueueClaimedImageMapTask(task: ClaimedVariantTask) {
@@ -60,28 +59,7 @@ async function enqueueClaimedImageMapTask(task: ClaimedVariantTask) {
   // database-claimed entry point so a second process cannot claim the row.
   return generator.enqueueClaimed ? generator.enqueueClaimed(task) : generator.enqueue(task)
 }
-function resolveSourcePaths(url: string | null, uploadRoot: string) {
-  if (!url) return [] as Array<string | null>
-  const storageKey = extractStorageKeyFromUploadUrl(url)
-  return storageKey ? [resolveUploadPathByStorageKey(storageKey, uploadRoot)] : []
-}
 
-async function findReadableSource(candidates: Array<string | null>) {
-  for (const candidate of candidates) {
-    if (!candidate) continue
-    try {
-      const stat = await fs.stat(candidate)
-      if (stat.isFile()) return candidate
-    } catch {
-      // Continue through the canonical URL and claim fallbacks.
-    }
-  }
-  return null
-}
-
-function uniqueValues(values: Array<string | null | undefined>) {
-  return [...new Set(values.filter((value): value is string => Boolean(value)))]
-}
 const thumbnailRepairFlights = new Map<string, Promise<ImageMapThumbnailRepairResult>>()
 
 async function readThumbnailSnapshot(
@@ -128,12 +106,11 @@ async function readThumbnailSnapshot(
     }
 
     const claims = await tx.mediaAsset.findMany({
+      ...IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT,
       where: {
         imageMapId,
-        status: { in: ['uploaded', 'ready'] },
+        ...IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT.where,
       },
-      select: { storageKey: true, publicUrl: true },
-      orderBy: { id: 'asc' },
     })
     return {
       status: 'candidate',
@@ -142,8 +119,7 @@ async function readThumbnailSnapshot(
       localUrl: imageMap.localUrl,
       thumbnailUrl: imageMap.thumbnailUrl,
       variantStatus: imageMap.variantStatus,
-      claimStorageKeys: claims.map((claim) => claim.storageKey),
-      claimPublicUrls: claims.map((claim) => claim.publicUrl),
+      claimAssets: claims,
     }
   })
 }
@@ -153,33 +129,41 @@ async function repairMissingImageMapThumbnail(
   options: Required<Pick<ThumbnailRepairOptions, 'mode'>> & Omit<ThumbnailRepairOptions, 'mode'>
 ): Promise<ImageMapThumbnailRepairResult> {
   const client = options.client || prisma
+  const uploadRoot = options.uploadDir || uploadsDir
   const snapshot = await readThumbnailSnapshot(imageMapId, client)
   if (snapshot.status !== 'candidate') return snapshot
-  if (snapshot.thumbnailUrl) {
+
+  const missingLocalVariant = snapshot.thumbnailUrl
+    ? await isLocalVariantFileMissing(snapshot.thumbnailUrl, uploadRoot)
+    : false
+  if (snapshot.thumbnailUrl && !missingLocalVariant) {
     return { imageMapId, status: 'already-complete', reason: '已有缩略图' }
   }
   if (snapshot.variantStatus === 'processing' || variantGenerator.hasTask('imageMap', imageMapId)) {
     return { imageMapId, status: 'already-queued', reason: '任务已入队或正在处理' }
   }
 
-  const uploadRoot = options.uploadDir || uploadsDir
-  const sourcePaths = uniqueValues([
-    ...resolveSourcePaths(snapshot.localUrl, uploadRoot),
-    ...(options.fallbackStorageKeys || []).flatMap((key) =>
-      key ? resolveSourcePaths(buildUploadPublicUrl(key), uploadRoot) : []
-    ),
-    ...snapshot.claimStorageKeys.flatMap((key) =>
-      key ? resolveSourcePaths(buildUploadPublicUrl(key), uploadRoot) : []
-    ),
-    ...snapshot.claimPublicUrls.flatMap((url) => resolveSourcePaths(url, uploadRoot)),
-  ])
-  const sourcePath = await findReadableSource(sourcePaths)
+  const sourcePath = await resolveReadableImageMapSource(
+    {
+      localUrl: snapshot.localUrl,
+      fallbackStorageKeys: options.fallbackStorageKeys,
+      mediaAssets: snapshot.claimAssets,
+    },
+    uploadRoot
+  )
   if (!sourcePath) {
     return { imageMapId, status: 'missing-source', reason: '没有可读的本地原图' }
   }
   if (options.mode === 'dry-run') {
-    return { imageMapId, status: 'queued', sourcePath, reason: 'dry-run 候选' }
+    return {
+      imageMapId,
+      status: 'queued',
+      sourcePath,
+      reason: missingLocalVariant ? 'dry-run 候选（本地缩略图文件缺失）' : 'dry-run 候选',
+    }
   }
+
+  const expectedThumbnailUrl = missingLocalVariant ? snapshot.thumbnailUrl : null
 
   // The processing state is the cross-process claim. Keep the row lock only
   // for this short transition; file I/O and queue processing happen after it.
@@ -190,7 +174,7 @@ async function repairMissingImageMapThumbnail(
       where: {
         id: imageMapId,
         deletedAt: null,
-        thumbnailUrl: null,
+        thumbnailUrl: expectedThumbnailUrl,
         variantStatus: { in: ['pending', 'failed', 'completed'] },
       },
       data: { variantStatus: 'processing' },
@@ -205,7 +189,10 @@ async function repairMissingImageMapThumbnail(
     if (!current || current.deletedAt) {
       return { imageMapId, status: 'deleted', reason: 'ImageMap 已被删除' }
     }
-    if (current.thumbnailUrl) {
+    if (
+      current.thumbnailUrl &&
+      !(await isLocalVariantFileMissing(current.thumbnailUrl, uploadRoot))
+    ) {
       return { imageMapId, status: 'already-complete', reason: '已有缩略图' }
     }
     if (
@@ -223,15 +210,26 @@ async function repairMissingImageMapThumbnail(
       targetId: imageMapId,
       localFilePath: sourcePath,
       priority: 'low',
+      ...(missingLocalVariant ? { overwrite: true } : {}),
     })
     if (!accepted) {
       return { imageMapId, status: 'already-queued', sourcePath, reason: '任务已入队' }
     }
-    return { imageMapId, status: 'queued', sourcePath }
+    return {
+      imageMapId,
+      status: 'queued',
+      sourcePath,
+      ...(missingLocalVariant ? { reason: '本地缩略图文件缺失，已重新入队' } : {}),
+    }
   } catch (error) {
     await client.imageMap
       .updateMany({
-        where: { id: imageMapId, deletedAt: null, thumbnailUrl: null, variantStatus: 'processing' },
+        where: {
+          id: imageMapId,
+          deletedAt: null,
+          thumbnailUrl: expectedThumbnailUrl,
+          variantStatus: 'processing',
+        },
         data: { variantStatus: 'failed' },
       })
       .catch(() => undefined)

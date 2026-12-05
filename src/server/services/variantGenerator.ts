@@ -27,6 +27,11 @@ import {
   MUSIC_COVER_THUMBNAIL_QUALITY,
   deleteMusicCoverThumbnail,
 } from './musicCoverThumbnail.service'
+import {
+  IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT,
+  invalidateMissingLocalVariantCache,
+  resolveReadableImageMapSource,
+} from './variantIntegrity'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -45,6 +50,10 @@ export interface VariantTask {
   maxRetries: number
   /** Set only after a database-backed maintenance claim. */
   databaseClaimed?: boolean
+  /** 允许覆盖重建已有 thumbnailUrl 的记录（用于缺失文件修复与强制重建） */
+  overwrite?: boolean
+  /** 批量重建任务豁免队列等待超时，避免大批量串行处理中途被静默丢弃 */
+  skipQueueWaitTimeout?: boolean
 }
 
 export interface VariantMetadata {
@@ -129,39 +138,65 @@ export class VariantGenerator {
     return this.processing.has(taskKey) || this.queued.has(taskKey)
   }
 
-  private async resetRecoveredProcessingState(targetType: VariantTargetType, targetId: string) {
+  private updateCoverMany(
+    targetType: 'songCover' | 'albumCover',
+    where: {
+      id: string
+      thumbnailUrl?: null
+      variantStatus: 'processing' | { in: Array<'pending' | 'failed' | 'completed'> }
+    },
+    data: {
+      variantStatus: 'pending' | 'processing' | 'completed'
+      thumbnailUrl?: string | null
+      variantGeneratedAt?: Date
+      lastError?: null
+    }
+  ) {
+    return targetType === 'songCover'
+      ? prisma.songCover.updateMany({ where, data })
+      : prisma.albumCover.updateMany({ where, data })
+  }
+
+  private findCoverThumbnail(targetType: 'songCover' | 'albumCover', id: string) {
+    return targetType === 'songCover'
+      ? prisma.songCover.findUnique({ where: { id }, select: { thumbnailUrl: true } })
+      : prisma.albumCover.findUnique({ where: { id }, select: { thumbnailUrl: true } })
+  }
+
+  private async resetRecoveredProcessingState(
+    targetType: VariantTargetType,
+    targetId: string,
+    allowExistingThumbnail = false
+  ) {
     if (this.hasTask(targetType, targetId)) return
+    const thumbnailFilter = allowExistingThumbnail ? {} : { thumbnailUrl: null as null }
     if (targetType === 'imageMap') {
       await prisma.imageMap.updateMany({
-        where: { id: targetId, deletedAt: null, thumbnailUrl: null, variantStatus: 'processing' },
+        where: { id: targetId, deletedAt: null, ...thumbnailFilter, variantStatus: 'processing' },
         data: { variantStatus: 'pending' },
       })
       return
     }
-    if (targetType === 'songCover') {
-      await prisma.songCover.updateMany({
-        where: { id: targetId, thumbnailUrl: null, variantStatus: 'processing' },
-        data: { variantStatus: 'pending' },
-      })
-      return
-    }
-    await prisma.albumCover.updateMany({
-      where: { id: targetId, thumbnailUrl: null, variantStatus: 'processing' },
-      data: { variantStatus: 'pending' },
-    })
+    await this.updateCoverMany(
+      targetType,
+      { id: targetId, ...thumbnailFilter, variantStatus: 'processing' },
+      { variantStatus: 'pending' }
+    )
   }
 
   private async recoverCoverTasks(
     targetType: 'songCover' | 'albumCover',
-    covers: Array<{ id: string; storageKey: string }>
+    covers: Array<{ id: string; storageKey: string; thumbnailUrl?: string | null }>
   ): Promise<void> {
     await Promise.all(
       covers.map(async (cover) => {
-        await this.resetRecoveredProcessingState(targetType, cover.id)
+        const overwrite = Boolean(cover.thumbnailUrl)
+        await this.resetRecoveredProcessingState(targetType, cover.id, overwrite)
         await this.recoverTask(
           targetType,
           cover.id,
-          resolveUploadPathByStorageKey(cover.storageKey, uploadsDir)
+          resolveUploadPathByStorageKey(cover.storageKey, uploadsDir),
+          overwrite
         )
       })
     )
@@ -184,25 +219,28 @@ export class VariantGenerator {
           select: {
             id: true,
             localUrl: true,
-            mediaAssets: {
-              where: { status: { in: ['uploaded', 'ready'] } },
-              select: { storageKey: true, publicUrl: true },
-              orderBy: { id: 'asc' },
-            },
+            thumbnailUrl: true,
+            mediaAssets: IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT,
           },
           orderBy: { id: 'asc' },
           take: 100,
         }),
         prisma.songCover.findMany({
           where: {
-            variantStatus: { in: ['pending', 'processing'] },
+            OR: [
+              { variantStatus: { in: ['pending', 'processing'] } },
+              { variantStatus: 'completed', thumbnailUrl: null },
+            ],
           },
           orderBy: { id: 'asc' },
           take: 100,
         }),
         prisma.albumCover.findMany({
           where: {
-            variantStatus: { in: ['pending', 'processing'] },
+            OR: [
+              { variantStatus: { in: ['pending', 'processing'] } },
+              { variantStatus: 'completed', thumbnailUrl: null },
+            ],
           },
           orderBy: { id: 'asc' },
           take: 100,
@@ -216,19 +254,13 @@ export class VariantGenerator {
       }
       await Promise.all([
         ...imageMaps.map(async (imageMap) => {
-          await this.resetRecoveredProcessingState('imageMap', imageMap.id)
+          const overwrite = Boolean(imageMap.thumbnailUrl)
+          await this.resetRecoveredProcessingState('imageMap', imageMap.id, overwrite)
           return this.recoverTask(
             'imageMap',
             imageMap.id,
-            await this.findReadableSource([
-              this.urlToAbsolutePath(imageMap.localUrl),
-              ...(imageMap.mediaAssets || []).map((asset) =>
-                resolveUploadPathByStorageKey(asset.storageKey || '', uploadsDir)
-              ),
-              ...(imageMap.mediaAssets || []).map((asset) =>
-                resolveUploadPathByUrl(asset.publicUrl || '')
-              ),
-            ])
+            await resolveReadableImageMapSource(imageMap, uploadsDir),
+            overwrite
           )
         }),
         this.recoverCoverTasks('songCover', songCovers),
@@ -238,23 +270,12 @@ export class VariantGenerator {
       console.error('[Variant] ❌ Error recovering pending tasks:', error)
     }
   }
-  private async findReadableSource(candidates: Array<string | null>) {
-    for (const candidate of candidates) {
-      if (!candidate) continue
-      try {
-        const stat = await fs.promises.stat(candidate)
-        if (stat.isFile()) return candidate
-      } catch {
-        // Try the next canonical or claim-backed source.
-      }
-    }
-    return null
-  }
 
   private async recoverTask(
     targetType: VariantTargetType,
     targetId: string,
-    filePath: string | null
+    filePath: string | null,
+    overwrite = false
   ): Promise<void> {
     try {
       if (!filePath) {
@@ -267,6 +288,7 @@ export class VariantGenerator {
         targetId,
         localFilePath: filePath,
         priority: 'low',
+        ...(overwrite ? { overwrite: true } : {}),
       })
       if (!accepted) return
     } catch {
@@ -302,9 +324,17 @@ export class VariantGenerator {
     const taskKey = this.getTaskKey(task)
     const existingTask = this.tasks.get(taskKey)
     if (existingTask || this.processing.has(taskKey) || this.queued.has(taskKey)) {
-      if (databaseClaimed && existingTask) {
-        existingTask.databaseClaimed = true
-        existingTask.localFilePath = task.localFilePath
+      if (existingTask) {
+        if (databaseClaimed) {
+          existingTask.databaseClaimed = true
+          existingTask.localFilePath = task.localFilePath
+        }
+        if (task.overwrite) {
+          existingTask.overwrite = true
+        }
+        if (task.skipQueueWaitTimeout) {
+          existingTask.skipQueueWaitTimeout = true
+        }
       }
       console.log(`[Variant] ⏭️ Task already queued or processing: ${taskKey}`)
       return false
@@ -384,9 +414,11 @@ export class VariantGenerator {
     let claimed = false
 
     try {
-      // ===== 检查 1: 队列等待时间超限 =====
+      // ===== 检查 1: 队列等待时间超限（批量重建任务豁免）=====
       const waitTime = Date.now() - task.createdAt.getTime()
-      if (waitTime > getVariantConfig().variantQueueMaxWaitMs) {
+      if (!task.skipQueueWaitTimeout && waitTime > getVariantConfig().variantQueueMaxWaitMs) {
+        this.stats.timeoutCount++
+        this.stats.failedToday++
         console.warn(
           `[Variant] ⏰ Task ${taskKey} exceeded max wait time (${waitTime}ms), skipping`
         )
@@ -474,6 +506,8 @@ export class VariantGenerator {
         )
 
         task.retryCount++
+        // 重试重新计时，避免临近队列等待阈值的任务在重试时被立即丢弃
+        task.createdAt = new Date()
 
         this.queued.add(taskKey)
         let retryTimer: NodeJS.Timeout
@@ -513,10 +547,18 @@ export class VariantGenerator {
         // 图片变体：单一 1080h WebP → uploads/variants/{id}/
         const outputDir = path.join(uploadsDir, 'variants', task.targetId)
         await fs.promises.mkdir(outputDir, { recursive: true })
+        const stagedRenames: Array<{ tmpPath: string; outputPath: string }> = []
 
         const variantPromises = this.imageMapVariantSpecs.map(async (spec) => {
           const outputPath = path.join(outputDir, `${spec.name}.webp`)
-          generatedPaths.add(outputPath)
+          // 覆盖重建时先写入临时文件，避免中途失败或超时破坏原有完好变体
+          const writePath = task.overwrite
+            ? path.join(
+                outputDir,
+                `${spec.name}.webp.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`
+              )
+            : outputPath
+          generatedPaths.add(writePath)
           const result = await sharp(task.localFilePath, {
             limitInputPixels: pixelLimit,
           })
@@ -525,9 +567,12 @@ export class VariantGenerator {
               withoutEnlargement: true,
             })
             .webp({ quality: spec.quality })
-            .toFile(outputPath)
+            .toFile(writePath)
 
-          const stat = await fs.promises.stat(outputPath)
+          const stat = await fs.promises.stat(writePath)
+          if (task.overwrite) {
+            stagedRenames.push({ tmpPath: writePath, outputPath })
+          }
 
           const variantMeta: VariantMetadata = {
             name: spec.name,
@@ -546,6 +591,10 @@ export class VariantGenerator {
         })
 
         await Promise.all(variantPromises)
+        for (const { tmpPath, outputPath } of stagedRenames) {
+          await fs.promises.rename(tmpPath, outputPath)
+          generatedPaths.delete(tmpPath)
+        }
       } else {
         // 音乐封面缩略图：320px/quality80 WebP → uploads/music-covers/thumbnails/
         const sourceBaseName =
@@ -614,6 +663,8 @@ export class VariantGenerator {
     task: VariantTask,
     variants: Map<string, VariantMetadata>
   ): Promise<void> {
+    const thumbnailFilter = task.overwrite ? {} : { thumbnailUrl: null as null }
+
     if (task.targetType === 'imageMap') {
       const variant = variants.get('1080h')
       if (!variant?.path) throw new Error('变体生成未产生缩略图')
@@ -622,35 +673,40 @@ export class VariantGenerator {
           id: task.targetId,
           deletedAt: null,
           variantStatus: 'processing',
-          thumbnailUrl: null,
+          ...thumbnailFilter,
         },
         data: { thumbnailUrl: variant.path, variantStatus: 'completed' },
       })
       if (updated.count !== 1) throw new Error('变体目标状态已变化')
+      invalidateMissingLocalVariantCache('imageMap')
       return
     }
     const thumbnailUrl = variants.get('thumb')?.path || null
+    const previousCover = task.overwrite
+      ? await this.findCoverThumbnail(task.targetType, task.targetId)
+      : null
     try {
-      const data = {
-        thumbnailUrl,
-        variantStatus: 'completed' as const,
-        variantGeneratedAt: new Date(),
-        lastError: null,
-      }
-      const updated =
-        task.targetType === 'songCover'
-          ? await prisma.songCover.updateMany({
-              where: { id: task.targetId, variantStatus: 'processing', thumbnailUrl: null },
-              data,
-            })
-          : await prisma.albumCover.updateMany({
-              where: { id: task.targetId, variantStatus: 'processing', thumbnailUrl: null },
-              data,
-            })
+      const updated = await this.updateCoverMany(
+        task.targetType,
+        { id: task.targetId, variantStatus: 'processing', ...thumbnailFilter },
+        {
+          thumbnailUrl,
+          variantStatus: 'completed',
+          variantGeneratedAt: new Date(),
+          lastError: null,
+        }
+      )
       if (updated.count !== 1) throw new Error('变体目标状态已变化')
     } catch (error) {
-      if (thumbnailUrl) await deleteMusicCoverThumbnail(thumbnailUrl)
+      if (thumbnailUrl) await deleteMusicCoverThumbnail(thumbnailUrl, uploadsDir)
       throw error
+    }
+    invalidateMissingLocalVariantCache(task.targetType)
+    // DB 已提交成功后单独清理旧缩略图文件，避免清理异常误回滚删除刚提交的新文件
+    if (previousCover?.thumbnailUrl && previousCover.thumbnailUrl !== thumbnailUrl) {
+      await deleteMusicCoverThumbnail(previousCover.thumbnailUrl, uploadsDir).catch((error) => {
+        console.warn(`[Variant] Failed to delete old cover thumbnail:`, error)
+      })
     }
   }
 
@@ -658,63 +714,36 @@ export class VariantGenerator {
    * 标记任务为 processing
    */
   private async markAsProcessing(task: VariantTask): Promise<boolean> {
+    const thumbnailFilter = task.overwrite ? {} : { thumbnailUrl: null as null }
+    const isClaimedFirstAttempt = task.databaseClaimed && task.retryCount === 0
+    const eligibleStatuses: Array<'pending' | 'failed' | 'completed'> = [
+      'pending',
+      'failed',
+      'completed',
+    ]
+
     if (task.targetType === 'imageMap') {
-      if (task.databaseClaimed && task.retryCount === 0) {
-        const updated = await prisma.imageMap.updateMany({
-          where: {
-            id: task.targetId,
-            deletedAt: null,
-            thumbnailUrl: null,
-            variantStatus: 'processing',
-          },
-          data: { variantStatus: 'processing' },
-        })
-        return updated.count === 1
-      }
       const updated = await prisma.imageMap.updateMany({
         where: {
           id: task.targetId,
           deletedAt: null,
-          thumbnailUrl: null,
-          variantStatus: { in: ['pending', 'failed', 'completed'] },
+          ...thumbnailFilter,
+          variantStatus: isClaimedFirstAttempt ? 'processing' : { in: eligibleStatuses },
         },
         data: { variantStatus: 'processing' },
       })
       return updated.count === 1
     }
-    if (task.targetType === 'songCover') {
-      if (task.databaseClaimed && task.retryCount === 0) {
-        const updated = await prisma.songCover.updateMany({
-          where: { id: task.targetId, thumbnailUrl: null, variantStatus: 'processing' },
-          data: { variantStatus: 'processing' },
-        })
-        return updated.count === 1
-      }
-      const updated = await prisma.songCover.updateMany({
-        where: {
-          id: task.targetId,
-          thumbnailUrl: null,
-          variantStatus: { in: ['pending', 'failed'] },
-        },
-        data: { variantStatus: 'processing' },
-      })
-      return updated.count === 1
-    }
-    if (task.databaseClaimed && task.retryCount === 0) {
-      const updated = await prisma.albumCover.updateMany({
-        where: { id: task.targetId, thumbnailUrl: null, variantStatus: 'processing' },
-        data: { variantStatus: 'processing' },
-      })
-      return updated.count === 1
-    }
-    const updated = await prisma.albumCover.updateMany({
-      where: {
+
+    const updated = await this.updateCoverMany(
+      task.targetType,
+      {
         id: task.targetId,
-        thumbnailUrl: null,
-        variantStatus: { in: ['pending', 'failed'] },
+        ...thumbnailFilter,
+        variantStatus: isClaimedFirstAttempt ? 'processing' : { in: eligibleStatuses },
       },
-      data: { variantStatus: 'processing' },
-    })
+      { variantStatus: 'processing' }
+    )
     return updated.count === 1
   }
   private async markAsFailed(
@@ -726,31 +755,37 @@ export class VariantGenerator {
     const statuses: Array<'pending' | 'processing'> = allowProcessing
       ? ['pending', 'processing']
       : ['pending']
+    const nonProcessingMissingWhere = {
+      id: targetId,
+      OR: [
+        { variantStatus: 'pending' as const },
+        { variantStatus: 'completed' as const, thumbnailUrl: null },
+      ],
+    }
     if (targetType === 'imageMap') {
       await prisma.imageMap.updateMany({
         where: allowProcessing
           ? { id: targetId, variantStatus: { in: statuses } }
-          : {
-              id: targetId,
-              OR: [
-                { variantStatus: 'pending' },
-                { variantStatus: 'completed', thumbnailUrl: null },
-              ],
-            },
+          : nonProcessingMissingWhere,
         data: { variantStatus: 'failed' },
       })
     } else if (targetType === 'songCover') {
       await prisma.songCover.updateMany({
-        where: { id: targetId, variantStatus: { in: statuses } },
+        where: allowProcessing
+          ? { id: targetId, variantStatus: { in: statuses } }
+          : nonProcessingMissingWhere,
         data: { variantStatus: 'failed', lastError: reason },
       })
     } else {
       await prisma.albumCover.updateMany({
-        where: { id: targetId, variantStatus: { in: statuses } },
+        where: allowProcessing
+          ? { id: targetId, variantStatus: { in: statuses } }
+          : nonProcessingMissingWhere,
         data: { variantStatus: 'failed', lastError: reason },
       })
     }
 
+    invalidateMissingLocalVariantCache(targetType)
     console.error(`[Variant] ❌ Marked as failed: ${targetType}:${targetId} - ${reason}`)
   }
 

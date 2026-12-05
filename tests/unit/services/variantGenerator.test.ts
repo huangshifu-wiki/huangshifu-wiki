@@ -128,6 +128,7 @@ describe('VariantGenerator - 初始化与配置', () => {
       select: {
         id: true,
         localUrl: true,
+        thumbnailUrl: true,
         mediaAssets: {
           where: { status: { in: ['uploaded', 'ready'] } },
           select: { storageKey: true, publicUrl: true },
@@ -139,14 +140,20 @@ describe('VariantGenerator - 初始化与配置', () => {
     })
     expect(prisma.songCover.findMany).toHaveBeenCalledWith({
       where: {
-        variantStatus: { in: ['pending', 'processing'] },
+        OR: [
+          { variantStatus: { in: ['pending', 'processing'] } },
+          { variantStatus: 'completed', thumbnailUrl: null },
+        ],
       },
       orderBy: { id: 'asc' },
       take: 100,
     })
     expect(prisma.albumCover.findMany).toHaveBeenCalledWith({
       where: {
-        variantStatus: { in: ['pending', 'processing'] },
+        OR: [
+          { variantStatus: { in: ['pending', 'processing'] } },
+          { variantStatus: 'completed', thumbnailUrl: null },
+        ],
       },
       orderBy: { id: 'asc' },
       take: 100,
@@ -474,7 +481,10 @@ describe('VariantGenerator - 任务处理（按类型分发）', () => {
 
     await vi.waitFor(() => {
       expect(prisma.songCover.updateMany).toHaveBeenCalledWith({
-        where: { id: 'song-cover-missing', variantStatus: { in: ['pending'] } },
+        where: {
+          id: 'song-cover-missing',
+          OR: [{ variantStatus: 'pending' }, { variantStatus: 'completed', thumbnailUrl: null }],
+        },
         data: { variantStatus: 'failed', lastError: 'Source file missing' },
       })
     })
@@ -657,6 +667,241 @@ describe('VariantGenerator - 历史缺失缩略图', () => {
     expect(
       await fs.promises.access(path.join(TEST_UPLOADS_DIR, 'variants', 'legacy-map', '1080h.webp'))
     ).toBeUndefined()
+    generator.stop()
+  })
+
+  it('overwrite=true 时允许覆盖重建已有 thumbnailUrl 的 ImageMap，且采用原子替换', async () => {
+    await runtimeConfigService.init()
+    await runtimeConfigService.updateConfig({
+      variantMaxConcurrent: 1,
+      variantTaskTimeoutMs: 30000,
+      variantQueueMaxWaitMs: 300000,
+      variantMaxRetries: 0,
+      variantSharpMemoryLimitMb: 512,
+    })
+    process.env.UPLOADS_PATH = TEST_UPLOADS_DIR
+    const module = await import('../../../src/server/services/variantGenerator')
+    const generator = new module.VariantGenerator({ autoStart: false })
+    const sourcePath = path.join(TEST_UPLOADS_DIR, 'overwrite-source.jpg')
+    const targetVariantPath = path.join(TEST_UPLOADS_DIR, 'variants', 'overwrite-map', '1080h.webp')
+    await fs.promises.mkdir(path.dirname(targetVariantPath), { recursive: true })
+    await fs.promises.writeFile(sourcePath, 'source')
+    await fs.promises.writeFile(targetVariantPath, 'old-variant-bytes')
+    vi.clearAllMocks()
+
+    await generator.enqueue({
+      targetType: 'imageMap',
+      targetId: 'overwrite-map',
+      localFilePath: sourcePath,
+      priority: 'low',
+      overwrite: true,
+    })
+
+    await vi.waitFor(() => {
+      expect(prisma.imageMap.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'overwrite-map',
+            deletedAt: null,
+            variantStatus: 'processing',
+          },
+          data: {
+            thumbnailUrl: '/uploads/variants/overwrite-map/1080h.webp',
+            variantStatus: 'completed',
+          },
+        })
+      )
+    })
+
+    // 确认正式变体已被原子替换为新内容，且无残留临时文件
+    expect(await fs.promises.readFile(targetVariantPath, 'utf8')).toBe('fake-image-bytes')
+    const dirEntries = await fs.promises.readdir(path.dirname(targetVariantPath))
+    expect(dirEntries).toEqual(['1080h.webp'])
+    generator.stop()
+  })
+
+  it('overwrite=true 生成中途失败时不得删除原有的完好变体文件', async () => {
+    await runtimeConfigService.init()
+    await runtimeConfigService.updateConfig({
+      variantMaxConcurrent: 1,
+      variantTaskTimeoutMs: 30000,
+      variantQueueMaxWaitMs: 300000,
+      variantMaxRetries: 0,
+      variantSharpMemoryLimitMb: 512,
+    })
+    process.env.UPLOADS_PATH = TEST_UPLOADS_DIR
+    const module = await import('../../../src/server/services/variantGenerator')
+    const generator = new module.VariantGenerator({ autoStart: false })
+    const sourcePath = path.join(TEST_UPLOADS_DIR, 'overwrite-fail-source.jpg')
+    const targetVariantPath = path.join(
+      TEST_UPLOADS_DIR,
+      'variants',
+      'overwrite-fail-map',
+      '1080h.webp'
+    )
+    await fs.promises.mkdir(path.dirname(targetVariantPath), { recursive: true })
+    await fs.promises.writeFile(sourcePath, 'source')
+    await fs.promises.writeFile(targetVariantPath, 'intact-old-variant')
+    vi.clearAllMocks()
+
+    // 模拟 sharp 在写入阶段抛错
+    const sharpInstance = (sharp as unknown as () => { toFile: ReturnType<typeof vi.fn> })()
+    sharpInstance.toFile.mockRejectedValueOnce(new Error('sharp encode failed'))
+
+    await generator.enqueue({
+      targetType: 'imageMap',
+      targetId: 'overwrite-fail-map',
+      localFilePath: sourcePath,
+      priority: 'low',
+      overwrite: true,
+    })
+
+    await vi.waitFor(() => {
+      expect(prisma.imageMap.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'overwrite-fail-map', variantStatus: { in: ['pending', 'processing'] } },
+          data: { variantStatus: 'failed' },
+        })
+      )
+    })
+
+    // 原有完好变体文件必须保留
+    expect(await fs.promises.readFile(targetVariantPath, 'utf8')).toBe('intact-old-variant')
+    generator.stop()
+  })
+
+  it('overwrite=true 重建 songCover 成功后会更新 DB 并清理旧封面缩略图', async () => {
+    await runtimeConfigService.init()
+    await runtimeConfigService.updateConfig({
+      variantMaxConcurrent: 1,
+      variantTaskTimeoutMs: 30000,
+      variantQueueMaxWaitMs: 300000,
+      variantMaxRetries: 0,
+      variantSharpMemoryLimitMb: 512,
+    })
+    process.env.UPLOADS_PATH = TEST_UPLOADS_DIR
+    const module = await import('../../../src/server/services/variantGenerator')
+    const generator = new module.VariantGenerator({ autoStart: false })
+    const sourcePath = path.join(TEST_UPLOADS_DIR, 'cover-source.jpg')
+    const oldThumbPath = path.join(TEST_UPLOADS_DIR, 'music-covers', 'thumbnails', 'old-thumb.webp')
+    await fs.promises.mkdir(path.dirname(oldThumbPath), { recursive: true })
+    await fs.promises.writeFile(sourcePath, 'source')
+    await fs.promises.writeFile(oldThumbPath, 'old-cover-thumb')
+    vi.clearAllMocks()
+    vi.mocked(prisma.songCover.findUnique).mockResolvedValueOnce({
+      thumbnailUrl: '/uploads/music-covers/thumbnails/old-thumb.webp',
+    } as never)
+
+    await generator.enqueue({
+      targetType: 'songCover',
+      targetId: 'cover-overwrite-1',
+      localFilePath: sourcePath,
+      priority: 'low',
+      overwrite: true,
+    })
+
+    await vi.waitFor(() => {
+      expect(prisma.songCover.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cover-overwrite-1', variantStatus: 'processing' },
+          data: expect.objectContaining({
+            variantStatus: 'completed',
+            thumbnailUrl: expect.stringMatching(/^\/uploads\/music-covers\/thumbnails\//),
+          }),
+        })
+      )
+    })
+    // 确认旧封面缩略图文件已被真实清理
+    await vi.waitFor(async () => {
+      await expect(fs.promises.access(oldThumbPath)).rejects.toThrow()
+    })
+    generator.stop()
+  })
+
+  it('songCover 为 completed 且 thumbnailUrl 为空时无需 overwrite 也可正常生成', async () => {
+    await runtimeConfigService.init()
+    await runtimeConfigService.updateConfig({
+      variantMaxConcurrent: 1,
+      variantTaskTimeoutMs: 30000,
+      variantQueueMaxWaitMs: 300000,
+      variantMaxRetries: 0,
+      variantSharpMemoryLimitMb: 512,
+    })
+    process.env.UPLOADS_PATH = TEST_UPLOADS_DIR
+    const module = await import('../../../src/server/services/variantGenerator')
+    const generator = new module.VariantGenerator({ autoStart: false })
+    const sourcePath = path.join(TEST_UPLOADS_DIR, 'cover-null-thumb.jpg')
+    await fs.promises.mkdir(TEST_UPLOADS_DIR, { recursive: true })
+    await fs.promises.writeFile(sourcePath, 'source')
+    vi.clearAllMocks()
+
+    await generator.enqueue({
+      targetType: 'songCover',
+      targetId: 'cover-completed-null',
+      localFilePath: sourcePath,
+      priority: 'low',
+    })
+
+    await vi.waitFor(() => {
+      expect(prisma.songCover.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'cover-completed-null',
+            thumbnailUrl: null,
+            variantStatus: { in: ['pending', 'failed', 'completed'] },
+          },
+          data: { variantStatus: 'processing' },
+        })
+      )
+    })
+    generator.stop()
+  })
+
+  it('skipQueueWaitTimeout 豁免队列等待超时，普通任务超时会计入 timeoutCount 与 failedToday', async () => {
+    await runtimeConfigService.init()
+    await runtimeConfigService.updateConfig({
+      variantMaxConcurrent: 1,
+      variantTaskTimeoutMs: 30000,
+      variantQueueMaxWaitMs: 1000,
+      variantMaxRetries: 0,
+      variantSharpMemoryLimitMb: 512,
+    })
+    process.env.UPLOADS_PATH = TEST_UPLOADS_DIR
+    const module = await import('../../../src/server/services/variantGenerator')
+    const generator = new module.VariantGenerator({ autoStart: false, processOnEnqueue: false })
+    const sourcePath = path.join(TEST_UPLOADS_DIR, 'wait-timeout-source.jpg')
+    await fs.promises.mkdir(TEST_UPLOADS_DIR, { recursive: true })
+    await fs.promises.writeFile(sourcePath, 'source')
+    vi.clearAllMocks()
+
+    await generator.enqueue({
+      targetType: 'imageMap',
+      targetId: 'normal-wait-timeout',
+      localFilePath: sourcePath,
+      priority: 'normal',
+    })
+    await generator.enqueue({
+      targetType: 'imageMap',
+      targetId: 'bulk-wait-exempt',
+      localFilePath: sourcePath,
+      priority: 'low',
+      skipQueueWaitTimeout: true,
+    })
+
+    // 将两个任务的 createdAt 人为回拨 10 秒模拟长时间排队
+    const internalQueue = (generator as unknown as { queue: Array<{ createdAt: Date }> }).queue
+    for (const item of internalQueue) {
+      item.createdAt = new Date(Date.now() - 10_000)
+    }
+
+    ;(generator as unknown as { processNext: () => void }).processNext()
+
+    await vi.waitFor(() => {
+      const stats = generator.getQueueStats()
+      expect(stats.timeoutCount).toBe(1)
+      expect(stats.failedToday).toBe(1)
+      expect(stats.completedToday).toBe(1)
+    })
     generator.stop()
   })
 })

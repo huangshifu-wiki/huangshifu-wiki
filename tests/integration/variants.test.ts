@@ -1,6 +1,9 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { describe, beforeEach, afterEach, it, expect } from 'vitest'
 import request from 'supertest'
 import { app } from '../../server'
+import { uploadsDir } from '../../src/server/utils'
 import { prisma, createTestUser, nextTestNumericSlug } from './setup'
 
 function findCookieValue(setCookieHeader: string | string[] | undefined, cookieName: string) {
@@ -39,7 +42,14 @@ describe('Admin variant engine API', () => {
     })
   })
 
+  const createdTestFiles: string[] = []
+
   afterEach(async () => {
+    await Promise.all(
+      createdTestFiles
+        .splice(0)
+        .map((targetPath) => fs.rm(targetPath, { recursive: true, force: true }))
+    )
     await prisma.songCover.deleteMany({
       where: { storageKey: { startsWith: 'test-variants/' } },
     })
@@ -118,6 +128,7 @@ describe('Admin variant engine API', () => {
       completed: expect.any(Number),
       failed: expect.any(Number),
       pending: expect.any(Number),
+      missingFile: expect.any(Number),
     })
     expect(statsResponse.body.data.byType.songCover.total).toBeGreaterThanOrEqual(1)
     expect(statsResponse.body.data.byType.albumCover).toMatchObject({
@@ -125,6 +136,7 @@ describe('Admin variant engine API', () => {
       completed: expect.any(Number),
       failed: expect.any(Number),
       pending: expect.any(Number),
+      missingFile: expect.any(Number),
     })
   })
 
@@ -169,6 +181,95 @@ describe('Admin variant engine API', () => {
       where: { deletedAt: null, OR: [{ thumbnailUrl: null }, { variantStatus: 'pending' }] },
     })
     expect(imageMapMissingCount).toBeGreaterThanOrEqual(1)
-    expect(response.body.summary.totalScanned).toBe(imageMapMissingCount)
+    expect(response.body.summary.breakdown.dbMissing).toBe(imageMapMissingCount)
+    expect(response.body.summary.totalScanned).toBe(
+      imageMapMissingCount + response.body.summary.breakdown.missingFile
+    )
+  })
+
+  it('detects completed ImageMaps with missing local variant files while skipping intact and remote variants', async () => {
+    const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const missingId = `test-variants-missing-${suffix}`
+    const intactId = `test-variants-intact-${suffix}`
+    const remoteId = `test-variants-remote-${suffix}`
+
+    const intactDir = path.join(uploadsDir, 'variants', intactId)
+    const intactPath = path.join(intactDir, '1080h.webp')
+    await fs.mkdir(intactDir, { recursive: true })
+    await fs.writeFile(intactPath, 'intact-webp')
+    createdTestFiles.push(intactDir)
+
+    await prisma.imageMap.createMany({
+      data: [
+        {
+          id: missingId,
+          md5: `test-variants-missing-${suffix}`,
+          localUrl: `/uploads/test-variants/${missingId}.jpg`,
+          thumbnailUrl: `/uploads/variants/${missingId}/1080h.webp`,
+          variantStatus: 'completed',
+        },
+        {
+          id: intactId,
+          md5: `test-variants-intact-${suffix}`,
+          localUrl: `/uploads/test-variants/${intactId}.jpg`,
+          thumbnailUrl: `/uploads/variants/${intactId}/1080h.webp`,
+          variantStatus: 'completed',
+        },
+        {
+          id: remoteId,
+          md5: `test-variants-remote-${suffix}`,
+          localUrl: `/uploads/test-variants/${remoteId}.jpg`,
+          thumbnailUrl: `https://cdn.example.com/uploads/variants/${remoteId}/1080h.webp`,
+          variantStatus: 'completed',
+        },
+      ],
+    })
+
+    const { agent, xsrfToken } = await createAuthenticatedAgent(
+      adminUser.user.email,
+      adminUser.plainPassword
+    )
+
+    const rebuildResponse = await agent
+      .post('/api/admin/rebuild-all-variants')
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ type: 'imageMap', scope: 'missing', dryRun: true })
+
+    expect(rebuildResponse.status).toBe(200)
+    expect(rebuildResponse.body.summary.breakdown.missingFile).toBeGreaterThanOrEqual(1)
+
+    // 强制全部重建（force=true）应扫描包含 completed 在内的全部未删除记录
+    const forceAllResponse = await agent
+      .post('/api/admin/rebuild-all-variants')
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ type: 'imageMap', scope: 'all', force: true, dryRun: true })
+
+    expect(forceAllResponse.status).toBe(200)
+    expect(forceAllResponse.body.summary.breakdown.forceOverwrite).toBeGreaterThanOrEqual(3)
+
+    // 统计与清理统计接口应同步上报缺失本地变体文件数量，且 completed + thumbnailUrl: null 不计入 completed
+    const nullThumbCompletedId = `test-variants-completed-null-${suffix}`
+    await prisma.imageMap.create({
+      data: {
+        id: nullThumbCompletedId,
+        md5: `test-variants-completed-null-${suffix}`,
+        localUrl: `/uploads/test-variants/${nullThumbCompletedId}.jpg`,
+        thumbnailUrl: null,
+        variantStatus: 'completed',
+      },
+    })
+
+    const [statsRes, cleanupStatsRes] = await Promise.all([
+      agent.get('/api/admin/variants/stats'),
+      agent.get('/api/admin/cleanup/stats'),
+    ])
+    expect(statsRes.status).toBe(200)
+    expect(statsRes.body.data.byType.imageMap.missingFile).toBeGreaterThanOrEqual(1)
+    expect(statsRes.body.data.byType.imageMap.completed).toBe(
+      cleanupStatsRes.body.data.completedVariants
+    )
+    expect(statsRes.body.data.byType.imageMap.pending).toBeGreaterThanOrEqual(1)
+    expect(cleanupStatsRes.status).toBe(200)
+    expect(cleanupStatsRes.body.data.missingVariantFiles).toBeGreaterThanOrEqual(1)
   })
 })

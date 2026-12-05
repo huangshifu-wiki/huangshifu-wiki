@@ -841,6 +841,60 @@ export interface AdminDashboardVariantStats {
   timeoutCount: number
 }
 
+export type VariantRebuildTargetType = 'imageMap' | 'songCover' | 'albumCover' | 'all'
+export type VariantRebuildScope = 'missing' | 'failed' | 'all'
+
+export interface VariantTypeStats {
+  total: number
+  completed: number
+  failed: number
+  pending: number
+  missingFile: number
+}
+
+export interface VariantStats extends AdminDashboardVariantStats {
+  byType: {
+    imageMap: VariantTypeStats
+    songCover: VariantTypeStats
+    albumCover: VariantTypeStats
+  }
+}
+
+export interface VariantCleanupStats {
+  totalImages: number
+  completedVariants: number
+  failedVariants: number
+  pendingOrProcessing: number
+  missingVariantFiles: number
+  estimatedOrphanedDirectories: number
+}
+
+export interface VariantRebuildBreakdown {
+  dbMissing: number
+  missingFile: number
+  failed: number
+  forceOverwrite: number
+}
+
+export interface VariantRebuildSummary {
+  totalScanned: number
+  queuedForRebuild: number
+  skipped: number
+  errors: number
+  breakdown?: VariantRebuildBreakdown
+}
+
+export interface VariantRebuildResponse {
+  success: boolean
+  error?: string
+  jobId?: string
+  status?: 'queued' | 'processing' | 'completed' | 'failed'
+  message?: string
+  summary?: VariantRebuildSummary
+  estimatedTimeSeconds?: number
+  timestamp?: string
+}
+
 export interface AdminDashboardCloudSyncStats {
   queueLength: number
   processingCount: number
