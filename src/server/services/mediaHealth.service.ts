@@ -7,6 +7,7 @@ import { isUploadSessionExpired } from '../utils/upload'
 import { CleanupTrigger, variantCleanup } from './variantCleanup.service'
 import { extractStorageKeyFromUploadUrl, normalizeStorageKey } from './mediaRestoreReport.service'
 import { getMediaRetiredAt } from './mediaConstants'
+import { mapWithConcurrency } from './variantIntegrity'
 
 export type MediaHealthScanMode = 'strict' | 'business'
 export type MediaHealthRecordType = 'mediaAsset' | 'imageMap'
@@ -551,7 +552,7 @@ export function collectReferences(prisma: PrismaClient, mode: MediaHealthScanMod
   return mode === 'business' ? collectBusinessReferences(prisma) : collectStrictReferences(prisma)
 }
 
-function refsForAsset(asset: MediaAssetReferenceTarget, references: ReferenceIndex) {
+export function refsForAsset(asset: MediaAssetReferenceTarget, references: ReferenceIndex) {
   const keys = uniqueStrings([
     normalizeStorageKey(asset.storageKey),
     normalizeStorageKey(asset.publicUrl),
@@ -574,7 +575,7 @@ function refsForAsset(asset: MediaAssetReferenceTarget, references: ReferenceInd
   ])
 }
 
-function refsForImageMap(imageMap: ImageMapReferenceTarget, references: ReferenceIndex) {
+export function refsForImageMap(imageMap: ImageMapReferenceTarget, references: ReferenceIndex) {
   const keys = uniqueStrings([
     normalizeStorageKey(imageMap.localUrl),
     normalizeStorageKey(imageMap.externalUrl || undefined),
@@ -634,17 +635,28 @@ function buildSummary(
   unusedMediaRecords: MediaHealthUnusedRecord[]
 ) {
   const records = new Map<string, MediaHealthMissingLocalFile | MediaHealthUnusedRecord>()
-  for (const item of [...missingLocalFiles, ...unusedMediaRecords]) {
+  for (const item of missingLocalFiles) {
     records.set(`${item.recordType}:${item.id}`, item)
   }
+  let unusedMediaAssets = 0
+  let unusedImageMaps = 0
+  for (const item of unusedMediaRecords) {
+    records.set(`${item.recordType}:${item.id}`, item)
+    if (item.recordType === 'mediaAsset') unusedMediaAssets += 1
+    else unusedImageMaps += 1
+  }
 
-  const cleanupCandidates = [...records.values()].filter((item) => item.canCleanup).length
-  const blockedRecords = [...records.values()].filter((item) => !item.canCleanup).length
+  let cleanupCandidates = 0
+  let blockedRecords = 0
+  for (const item of records.values()) {
+    if (item.canCleanup) cleanupCandidates += 1
+    else blockedRecords += 1
+  }
 
   return {
     missingLocalFiles: missingLocalFiles.length,
-    unusedMediaAssets: unusedMediaRecords.filter((item) => item.recordType === 'mediaAsset').length,
-    unusedImageMaps: unusedMediaRecords.filter((item) => item.recordType === 'imageMap').length,
+    unusedMediaAssets,
+    unusedImageMaps,
     cleanupCandidates,
     blockedRecords,
   }
@@ -662,20 +674,17 @@ function limitScanDetails(result: MediaHealthScanResult, limit?: number) {
 
 export async function scanMediaHealth(
   prisma: PrismaClient,
-  options: { uploadDir: string; mode?: MediaHealthScanMode; limit?: number }
+  options: {
+    uploadDir: string
+    mode?: MediaHealthScanMode
+    limit?: number
+    precomputedReferences?: MediaReferenceIndex
+  }
 ): Promise<MediaHealthScanResult> {
   const mode = options.mode || 'strict'
   const detailLimit =
     options.limit === undefined ? undefined : Math.max(1, Math.min(options.limit, 1000))
-  const references = await collectReferences(prisma, mode)
-  const fileStateCache = new Map<string, MediaFileState>()
-  const getFileState = async (storageKey: string): Promise<MediaFileState> => {
-    const cached = fileStateCache.get(storageKey)
-    if (cached) return cached
-    const state = await existsByStorageKey(storageKey, options.uploadDir)
-    fileStateCache.set(storageKey, state)
-    return state
-  }
+  const references = options.precomputedReferences ?? (await collectReferences(prisma, mode))
   const [mediaAssets, imageMaps] = await Promise.all([
     prisma.mediaAsset.findMany({
       where: { status: { not: 'deleted' } },
@@ -711,6 +720,27 @@ export async function scanMediaHealth(
     }),
   ])
 
+  // 收集全部需要探测磁盘存在性的唯一 storageKey，以有界并发一次性完成 fs.access
+  const keysToProbe = new Set<string>()
+  for (const asset of mediaAssets) {
+    const localUrl = asset.imageMap?.localUrl || asset.publicUrl
+    const storageKey = normalizeStorageKey(localUrl) || normalizeStorageKey(asset.storageKey)
+    if (storageKey && extractStorageKeyFromUploadUrl(localUrl || '')) {
+      keysToProbe.add(storageKey)
+    }
+  }
+  for (const imageMap of imageMaps) {
+    const storageKey = extractStorageKeyFromUploadUrl(imageMap.localUrl)
+    if (storageKey) keysToProbe.add(storageKey)
+  }
+
+  const fileStateCache = new Map<string, MediaFileState>()
+  await mapWithConcurrency([...keysToProbe], 24, async (storageKey) => {
+    fileStateCache.set(storageKey, await existsByStorageKey(storageKey, options.uploadDir))
+  })
+  const getCachedFileState = (storageKey: string): MediaFileState =>
+    fileStateCache.get(storageKey) ?? { exists: false, expectedPath: '' }
+
   const missingLocalFiles: MediaHealthMissingLocalFile[] = []
   const unusedMediaRecords: MediaHealthUnusedRecord[] = []
   const unboundMediaAssets: MediaHealthScanResult['unboundMediaAssets'] = []
@@ -723,7 +753,7 @@ export async function scanMediaHealth(
     const hasLocalStorage = Boolean(extractStorageKeyFromUploadUrl(localUrl || ''))
     const fileState =
       storageKey && hasLocalStorage
-        ? await getFileState(storageKey)
+        ? getCachedFileState(storageKey)
         : {
             exists: Boolean(asset.imageMap?.s3Url || asset.imageMap?.externalUrl),
             expectedPath: '',
@@ -772,7 +802,7 @@ export async function scanMediaHealth(
     const refs = refsForImageMap(imageMap, references)
     const storageKey = extractStorageKeyFromUploadUrl(imageMap.localUrl)
     const fileState = storageKey
-      ? await getFileState(storageKey)
+      ? getCachedFileState(storageKey)
       : { exists: true, expectedPath: '' }
     const claimCount = imageMap.mediaAssets?.length || 0
     const canCleanup = refs.length === 0 && claimCount === 0

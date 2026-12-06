@@ -57,12 +57,15 @@ describe('AdminLayout 导航分组', () => {
 
     expect(screen.getByRole('button', { name: /内容管理/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /运营管理/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /媒体管理/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /系统工具/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /设置/ })).not.toBeInTheDocument()
 
     expect(screen.getByRole('link', { name: /盘票管理/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /审核队列/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /向量管理/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /磁盘监控/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /媒体总览/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /变体管理/ })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /站点设置/ })).not.toBeInTheDocument()
   })
@@ -84,8 +87,9 @@ describe('AdminLayout 导航分组', () => {
 
     await user.click(screen.getByRole('button', { name: /系统工具/ }))
 
-    expect(screen.queryByRole('link', { name: /变体管理/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /磁盘监控/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /向量管理/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /变体管理/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /审核队列/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /百科管理/ })).toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem('hsf:admin:nav-groups') ?? '[]')).toEqual(['tools'])
@@ -95,13 +99,14 @@ describe('AdminLayout 导航分组', () => {
     const user = userEvent.setup()
     const first = renderLayout()
 
-    await user.click(screen.getByRole('button', { name: /系统工具/ }))
+    await user.click(screen.getByRole('button', { name: /媒体管理/ }))
     first.unmount()
 
     renderLayout()
     expect(screen.queryByRole('link', { name: /变体管理/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /磁盘监控/ })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /系统工具/ }))
+    await user.click(screen.getByRole('button', { name: /媒体管理/ }))
     expect(screen.getByRole('link', { name: /变体管理/ })).toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem('hsf:admin:nav-groups') ?? '[]')).toEqual([])
   })

@@ -242,6 +242,13 @@ export {
   deleteFromSuperbed,
   validateUploadedImage,
 } from './upload'
+export { createUploadStorageInfo } from '../uploadPath'
+export {
+  IMAGE_EXTENSION_BY_FORMAT,
+  assertSafeRemoteRestoreUrl,
+  downloadRemoteImageBuffer,
+  type DownloadRemoteImageOptions,
+} from './remoteImageAsset'
 
 // === 备份与安全工具 ===
 export {

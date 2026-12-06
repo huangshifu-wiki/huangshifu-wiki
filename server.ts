@@ -53,9 +53,7 @@ import { registerSetupRoutes } from './src/server/routes/setup.routes'
 import { registerSeoRoutes } from './src/server/routes/seo.routes'
 import { UPLOAD_MAX_FILE_SIZE_MB } from './src/lib/uploadLimits'
 import { registerAdminSystemRoutes } from './src/server/routes/admin.system.routes'
-import { registerAdminVariantsRoutes } from './src/server/routes/admin.variants.routes'
-import { registerAdminMediaHealthRoutes } from './src/server/routes/admin.media-health.routes'
-import { registerAdminMediaMaintenanceRoutes } from './src/server/routes/admin.media-maintenance.routes'
+import { registerAdminMediaRoutes } from './src/server/routes/admin.media.routes'
 import { cloudSyncService } from './src/server/services/cloudSyncService'
 import { variantGenerator } from './src/server/services/variantGenerator'
 import {
@@ -389,9 +387,7 @@ if (isSemanticSearchEnabled()) {
   logger.info('Semantic search is disabled; embeddings routes are not registered')
 }
 registerAdminSystemRoutes(app)
-registerAdminVariantsRoutes(app)
-registerAdminMediaHealthRoutes(app)
-registerAdminMediaMaintenanceRoutes(app)
+registerAdminMediaRoutes(app)
 registerAdminRoutes(app)
 registerNotificationsRoutes(app)
 registerFavoritesRoutes(app)

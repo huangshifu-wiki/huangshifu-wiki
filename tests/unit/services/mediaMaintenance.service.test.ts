@@ -42,6 +42,7 @@ vi.mock('../../../src/server/services/variantGenerator', () => ({
   variantGenerator: {
     enqueue: mockEnqueue,
     hasTask: mockHasTask,
+    getProcessingIds: () => new Set<string>(),
   },
 }))
 vi.mock('../../../src/server/utils/music', () => ({
@@ -50,11 +51,10 @@ vi.mock('../../../src/server/utils/music', () => ({
 
 import {
   deleteOrphanMediaBatch,
+  getOrphanDiskSummary,
   localizeMediaAssetsBatch,
   previewOrphanMediaBatch,
   reconcileMediaAssetsBatch,
-  repairMissingThumbnailsBatch,
-  scanMediaMaintenance,
 } from '../../../src/server/services/mediaMaintenance.service'
 
 const tempDirs: string[] = []
@@ -222,40 +222,6 @@ describe('mediaMaintenance.service', () => {
     )
   })
 
-  it('resets completed maps with missing thumbnails before enqueueing', async () => {
-    const sourcePath = await createSourceFile()
-    mockResolveUploadPathByStorageKey.mockReturnValue(sourcePath)
-    const client = createClient()
-    const imageMap = {
-      id: 'map-a',
-      localUrl: '/uploads/a.jpg',
-      thumbnailUrl: null,
-      variantStatus: 'completed' as const,
-      deletedAt: null,
-    }
-    client.imageMap.findMany.mockResolvedValue([imageMap])
-    client.imageMap.findUnique.mockResolvedValue(imageMap)
-    client.imageMap.updateMany.mockResolvedValue({ count: 1 })
-
-    const result = await repairMissingThumbnailsBatch(
-      { mode: 'apply', batchSize: 100 },
-      client as never
-    )
-
-    expect(result).toMatchObject({ queued: 1, alreadyQueued: 0, skippedMissingSource: 0 })
-    expect(client.imageMap.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          variantStatus: { in: ['pending', 'failed', 'completed'] },
-        }),
-        data: { variantStatus: 'processing' },
-      })
-    )
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ targetType: 'imageMap', targetId: 'map-a' })
-    )
-  })
-
   it('replaces legacy URLs in markdown during reconcile apply', async () => {
     const sourcePath = await createSourceFile()
     mockResolveUploadPathByStorageKey.mockReturnValue(sourcePath)
@@ -361,126 +327,6 @@ describe('mediaMaintenance.service', () => {
         }),
       })
     )
-  })
-
-  it('does not overwrite an existing thumbnail or enqueue processing maps', async () => {
-    const existingThumbPath = await createSourceFile('a.webp')
-    const uploadDir = path.dirname(existingThumbPath)
-    mockResolveUploadPathByStorageKey.mockImplementation((key: string, root: string) =>
-      path.join(root || uploadDir, key)
-    )
-    const client = createClient()
-    const maps = [
-      {
-        id: 'map-complete',
-        localUrl: '/uploads/a.jpg',
-        thumbnailUrl: '/uploads/a.webp',
-        variantStatus: 'completed' as const,
-      },
-      {
-        id: 'map-processing',
-        localUrl: '/uploads/b.jpg',
-        thumbnailUrl: null,
-        variantStatus: 'processing' as const,
-      },
-    ]
-    client.imageMap.findMany.mockResolvedValue(maps)
-    client.imageMap.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
-      const row = maps.find((item) => item.id === where.id)
-      return row ? { ...row, md5: `md5-${row.id}`, deletedAt: null } : null
-    })
-
-    const result = await repairMissingThumbnailsBatch(
-      { mode: 'apply', batchSize: 100 },
-      client as never,
-      uploadDir
-    )
-
-    // map-complete 本地缩略图完好，在扫描阶段即被跳过；map-processing 计入 alreadyQueued
-    expect(result).toMatchObject({ queued: 0, alreadyQueued: 1, skippedMissingSource: 0 })
-    expect(client.imageMap.updateMany).not.toHaveBeenCalled()
-    expect(mockEnqueue).not.toHaveBeenCalled()
-  })
-
-  it('repairs completed and failed maps whose local thumbnail file is missing on disk', async () => {
-    const sourcePath = await createSourceFile('source.jpg')
-    const uploadDir = path.dirname(sourcePath)
-    mockResolveUploadPathByStorageKey.mockImplementation((key: string, root: string) =>
-      path.join(root || uploadDir, key)
-    )
-    const client = createClient()
-    const missingCompletedMap = {
-      id: 'map-missing-variant-a',
-      md5: 'md5-missing-variant-a',
-      localUrl: '/uploads/source.jpg',
-      thumbnailUrl: '/uploads/variants/map-missing-variant-a/1080h.webp',
-      variantStatus: 'completed' as const,
-      deletedAt: null,
-    }
-    const missingFailedMap = {
-      id: 'map-missing-variant-b',
-      md5: 'md5-missing-variant-b',
-      localUrl: '/uploads/source.jpg',
-      thumbnailUrl: '/uploads/variants/map-missing-variant-b/1080h.webp',
-      variantStatus: 'failed' as const,
-      deletedAt: null,
-    }
-    client.imageMap.findMany.mockResolvedValueOnce([missingCompletedMap, missingFailedMap])
-    client.imageMap.findUnique.mockImplementation(
-      async ({ where }: { where: { id: string } }) =>
-        [missingCompletedMap, missingFailedMap].find((item) => item.id === where.id) ?? null
-    )
-    client.imageMap.updateMany.mockResolvedValue({ count: 1 })
-
-    const result = await repairMissingThumbnailsBatch(
-      { mode: 'apply', batchSize: 100 },
-      client as never,
-      uploadDir
-    )
-
-    expect(result).toMatchObject({ queued: 2, alreadyQueued: 0, skippedMissingSource: 0 })
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetType: 'imageMap',
-        targetId: 'map-missing-variant-a',
-        localFilePath: sourcePath,
-        overwrite: true,
-      })
-    )
-    expect(mockEnqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetType: 'imageMap',
-        targetId: 'map-missing-variant-b',
-        localFilePath: sourcePath,
-        overwrite: true,
-      })
-    )
-  })
-
-  it('skips missing thumbnail sources without changing status', async () => {
-    mockResolveUploadPathByUrl.mockReturnValue('/tmp/does-not-exist.jpg')
-    const client = createClient()
-    const missingMap = {
-      id: 'map-missing',
-      localUrl: '/uploads/missing.jpg',
-      thumbnailUrl: null,
-      variantStatus: 'completed' as const,
-    }
-    client.imageMap.findMany.mockResolvedValue([missingMap])
-    client.imageMap.findUnique.mockResolvedValue({
-      ...missingMap,
-      md5: 'md5-map-missing',
-      deletedAt: null,
-    })
-
-    const result = await repairMissingThumbnailsBatch(
-      { mode: 'apply', batchSize: 100 },
-      client as never
-    )
-
-    expect(result).toMatchObject({ queued: 0, skippedMissingSource: 1 })
-    expect(client.imageMap.updateMany).not.toHaveBeenCalled()
-    expect(mockEnqueue).not.toHaveBeenCalled()
   })
 
   it('keeps localize dry-run free of downloads and applies conditional updates', async () => {
@@ -604,59 +450,74 @@ describe('mediaMaintenance.service', () => {
     expect(mockEnqueueMusicCoverThumbnail).toHaveBeenCalledWith('albumCover', 'album-a', 'a.jpg')
   })
 
-  it('counts completed and processing ImageMaps without thumbnails', async () => {
+  it('classifies orphan originals, variant directories and music cover thumbnails by scope', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'media-orphan-scopes-'))
+    tempDirs.push(dir)
+    const origPath = path.join(dir, 'orphan-orig.jpg')
+    const variantPath = path.join(dir, 'variants', 'orphan-map', '1080h.webp')
+    const coverThumbOrphan = path.join(dir, 'music-covers', 'thumbnails', 'orphan-cover.webp')
+    const coverThumbReferenced = path.join(dir, 'music-covers', 'thumbnails', 'used-cover.webp')
+    await fs.mkdir(path.dirname(variantPath), { recursive: true })
+    await fs.mkdir(path.dirname(coverThumbOrphan), { recursive: true })
+    await fs.writeFile(origPath, 'orig')
+    await fs.writeFile(variantPath, 'var')
+    await fs.writeFile(coverThumbOrphan, 'cov-orphan')
+    await fs.writeFile(coverThumbReferenced, 'cov-used')
+    await Promise.all([
+      ageFile(origPath),
+      ageFile(variantPath),
+      ageFile(coverThumbOrphan),
+      ageFile(coverThumbReferenced),
+    ])
+    mockResolveUploadPathByStorageKey.mockImplementation((key: string, base: string) =>
+      path.join(base, key)
+    )
     const client = createClient()
-    client.imageMap.count.mockResolvedValue(2)
-    client.imageMap.findMany.mockResolvedValue([
-      { id: 'map-completed', variantStatus: 'completed' },
-      { id: 'map-processing', variantStatus: 'processing' },
+    client.songCover.findMany.mockResolvedValue([
+      {
+        storageKey: 'music-covers/songs/used.jpg',
+        publicUrl: '/uploads/music-covers/songs/used.jpg',
+        thumbnailUrl: '/uploads/music-covers/thumbnails/used-cover.webp',
+      },
     ])
 
-    const result = await scanMediaMaintenance({ mode: 'strict', limit: 100 }, client as never)
+    const summary = await getOrphanDiskSummary(client as never, dir)
+    expect(summary).toMatchObject({
+      orphanOriginalFiles: 1,
+      orphanVariantDirectories: 1,
+      orphanVariantFiles: 1,
+      orphanMusicCoverThumbnails: 1,
+      totalOrphanFiles: 3,
+    })
 
-    expect(result.counts.missingThumbnails).toBe(2)
-    expect(result.details).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'map-completed', reason: '缺失缩略图' }),
-        expect.objectContaining({ id: 'map-processing', reason: '已在处理' }),
-      ])
+    const variantsOnly = await previewOrphanMediaBatch(
+      { batchSize: 100, olderThanHours: 0, scope: 'variants' },
+      client as never,
+      dir,
+      'super-admin'
     )
+    expect(variantsOnly.scope).toBe('variants')
+    expect(variantsOnly.entries.map((e) => ({ key: e.storageKey, kind: e.kind }))).toEqual([
+      { key: 'music-covers/thumbnails/orphan-cover.webp', kind: 'music-cover-thumbnail' },
+      { key: 'variants/orphan-map/1080h.webp', kind: 'variant' },
+    ])
+
+    // 支持只勾选删除预览批次中的一个子集文件
+    const deleted = await deleteOrphanMediaBatch(
+      {
+        previewToken: variantsOnly.previewToken,
+        storageKeys: ['variants/orphan-map/1080h.webp'],
+      },
+      client as never,
+      dir,
+      'super-admin'
+    )
+    expect(deleted.processed).toBe(1)
+    await expect(fs.access(coverThumbOrphan)).resolves.toBeUndefined()
+    await expect(fs.access(coverThumbReferenced)).resolves.toBeUndefined()
+    await expect(fs.access(variantPath)).rejects.toThrow()
   })
 
-  it('counts completed ImageMaps whose local variant file is missing on disk', async () => {
-    const existingThumbPath = await createSourceFile('existing.webp')
-    const uploadDir = path.dirname(existingThumbPath)
-    mockResolveUploadPathByStorageKey.mockImplementation((key: string, root: string) =>
-      path.join(root || uploadDir, key)
-    )
-    const client = createClient()
-    client.imageMap.count.mockResolvedValue(1)
-    client.imageMap.findMany
-      .mockResolvedValueOnce([{ id: 'map-null', variantStatus: 'pending' }])
-      .mockResolvedValueOnce([
-        { id: 'map-ok', thumbnailUrl: '/uploads/existing.webp' },
-        { id: 'map-missing-file', thumbnailUrl: '/uploads/variants/map-missing-file/1080h.webp' },
-        {
-          id: 'map-remote',
-          thumbnailUrl: 'https://cdn.example.com/uploads/variants/map-remote/1080h.webp',
-        },
-      ])
-
-    const result = await scanMediaMaintenance(
-      { mode: 'strict', limit: 100, uploadDir },
-      client as never
-    )
-
-    expect(result.counts.missingThumbnails).toBe(2)
-    expect(result.details).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'map-null', reason: '缺失缩略图' }),
-        expect.objectContaining({ id: 'map-missing-file', reason: '本地缩略图文件缺失' }),
-      ])
-    )
-    expect(result.details.some((item) => item.id === 'map-ok')).toBe(false)
-    expect(result.details.some((item) => item.id === 'map-remote')).toBe(false)
-  })
   it('does not rescan Markdown tables on later reconciliation cursor pages', async () => {
     const sourcePath = await createSourceFile()
     mockResolveUploadPathByStorageKey.mockReturnValue(sourcePath)

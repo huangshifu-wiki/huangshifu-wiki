@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 
-import { Prisma } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 import { prisma } from '../prisma'
 import { resolveUploadPathByUrl } from '../utils/upload'
@@ -83,9 +83,111 @@ export async function cleanupExpiredUploadSessions(limit = 100, now = new Date()
   return result
 }
 
-export async function garbageCollectRetiredMedia(limit = 100, now = new Date()) {
+export interface MediaLifecycleOverview {
+  expiredUploadSessions: Array<{
+    id: string
+    ownerUid: string
+    status: string
+    uploadedFiles: number
+    expiresAt: string
+  }>
+  retiredMedia: Array<{
+    id: string
+    localUrl: string
+    s3Url: string | null
+    externalUrl: string | null
+    retiredAt: string
+    readyForGc: boolean
+  }>
+  externalObjectsPendingManualCleanup: Array<{
+    id: string
+    url: string
+    retiredAt: string
+  }>
+  summary: {
+    expiredUploadSessions: number
+    retiredMediaTotal: number
+    retiredMediaReady: number
+    retiredMediaInGrace: number
+    externalObjectsPendingManualCleanup: number
+  }
+}
+
+export async function getMediaLifecycleOverview(
+  client: PrismaClient = prisma,
+  now = new Date()
+): Promise<MediaLifecycleOverview> {
+  const [expiredSessions, retiredMaps] = await Promise.all([
+    client.uploadSession.findMany({
+      where: { status: { in: ['open', 'expired'] }, expiresAt: { lt: now } },
+      select: { id: true, ownerUid: true, status: true, uploadedFiles: true, expiresAt: true },
+      orderBy: { expiresAt: 'asc' },
+      take: 200,
+    }),
+    client.imageMap.findMany({
+      where: { retiredAt: { not: null } },
+      select: {
+        id: true,
+        localUrl: true,
+        s3Url: true,
+        externalUrl: true,
+        retiredAt: true,
+      },
+      orderBy: { retiredAt: 'asc' },
+      take: 200,
+    }),
+  ])
+
+  const retiredMedia = retiredMaps.map((item) => {
+    const retiredAt = item.retiredAt!
+    return {
+      id: item.id,
+      localUrl: item.localUrl,
+      s3Url: item.s3Url,
+      externalUrl: item.externalUrl,
+      retiredAt: retiredAt.toISOString(),
+      readyForGc: retiredAt <= now,
+    }
+  })
+
+  const externalObjectsPendingManualCleanup = retiredMaps
+    .filter((item) => Boolean(item.externalUrl))
+    .map((item) => ({
+      id: item.id,
+      url: item.externalUrl!,
+      retiredAt: item.retiredAt!.toISOString(),
+    }))
+
+  const retiredMediaReady = retiredMedia.filter((item) => item.readyForGc).length
+
+  return {
+    expiredUploadSessions: expiredSessions.map((session) => ({
+      id: session.id,
+      ownerUid: session.ownerUid,
+      status: session.status,
+      uploadedFiles: session.uploadedFiles,
+      expiresAt: session.expiresAt.toISOString(),
+    })),
+    retiredMedia,
+    externalObjectsPendingManualCleanup,
+    summary: {
+      expiredUploadSessions: expiredSessions.length,
+      retiredMediaTotal: retiredMedia.length,
+      retiredMediaReady,
+      retiredMediaInGrace: retiredMedia.length - retiredMediaReady,
+      externalObjectsPendingManualCleanup: externalObjectsPendingManualCleanup.length,
+    },
+  }
+}
+
+export async function garbageCollectRetiredMedia(
+  limit = 100,
+  now = new Date(),
+  options: { includeGracePeriod?: boolean } = {}
+) {
+  const includeGracePeriod = options.includeGracePeriod === true
   const maps = await prisma.imageMap.findMany({
-    where: { retiredAt: { lte: now } },
+    where: includeGracePeriod ? { retiredAt: { not: null } } : { retiredAt: { lte: now } },
     select: {
       id: true,
       md5: true,
@@ -126,7 +228,9 @@ export async function garbageCollectRetiredMedia(limit = 100, now = new Date()) 
           },
         })
         if (!imageMap) return { kind: 'missing' as const }
-        if (!imageMap.retiredAt || imageMap.retiredAt > now) return { kind: 'skip' as const }
+        if (!imageMap.retiredAt || (!includeGracePeriod && imageMap.retiredAt > now)) {
+          return { kind: 'skip' as const }
+        }
         const references = await collectMediaReferences()
         const activeClaims = await tx.mediaAsset.count({
           where: { imageMapId: imageMap.id, status: { in: ['uploaded', 'ready'] } },

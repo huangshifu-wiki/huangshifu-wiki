@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useRouteActive } from '../../lib/routeActivity'
 import {
   AlertTriangle,
   BarChart3,
@@ -7,18 +6,16 @@ import {
   Clock,
   Disc3,
   Image,
+  Layers,
   Loader2,
   Music,
   RefreshCw,
   Search,
+  Trash2,
   XCircle,
   Zap,
 } from '@/src/components/icons'
 import type { LucideIcon } from '@/src/components/icons'
-import { apiGet, apiPost } from '../../lib/apiClient'
-import { useDialog } from '../../components/Dialog'
-import { useToast } from '../../components/Toast'
-import { getErrorMessage } from '../../lib/errorHandler'
 import {
   Badge,
   Button,
@@ -28,23 +25,27 @@ import {
   SegmentedControl,
   Skeleton,
 } from '@/src/components/ui'
+import { useDialog } from '../../../components/Dialog'
+import { useToast } from '../../../components/Toast'
+import { apiGet, apiPost } from '../../../lib/apiClient'
+import { getErrorMessage } from '../../../lib/errorHandler'
+import { useRouteActive } from '../../../lib/routeActivity'
 import type {
-  VariantCleanupStats,
   VariantRebuildResponse,
   VariantRebuildScope,
   VariantRebuildTargetType,
   VariantStats,
   VariantTypeStats,
-} from '../../types/api'
+} from '../../../types/api'
+import { MediaPageHeader, NO_CACHE_OPTIONS, type MediaBadgeVariant } from './mediaShared'
 
-type BadgeVariant = 'neutral' | 'primary' | 'danger' | 'warning' | 'success'
 type SingleResourceType = Exclude<VariantRebuildTargetType, 'all'>
 
 interface ScopeOption {
   value: VariantRebuildScope
   label: string
   badgeLabel: string
-  badgeVariant: BadgeVariant
+  badgeVariant: MediaBadgeVariant
   willDo: string
   willNotDo: string
 }
@@ -113,19 +114,18 @@ const getScopeOption = (scope: VariantRebuildScope) =>
 
 const POLL_INTERVAL_ACTIVE_MS = 3000
 const POLL_INTERVAL_IDLE_MS = 30000
-const NO_CACHE_OPTIONS = { staleTime: 0, swr: false } as const
 
 const TypeHealthCard: React.FC<{
   meta: ResourceCardMeta
   stats: VariantTypeStats
-  orphanedDirectories?: number
+  orphanNotice?: { label: string; count: number }
   onQuickPreview: (scope: VariantRebuildScope) => void
   disabled?: boolean
-}> = ({ meta, stats, orphanedDirectories, onQuickPreview, disabled }) => {
+}> = ({ meta, stats, orphanNotice, onQuickPreview, disabled }) => {
   const Icon = meta.icon
   const missingFile = stats.missingFile ?? 0
   const healthyCount = Math.max(0, stats.completed - missingFile)
-  const statusBadge: { label: string; variant: BadgeVariant } =
+  const statusBadge: { label: string; variant: MediaBadgeVariant } =
     missingFile > 0
       ? { label: `缺失 ${missingFile} 个文件`, variant: 'warning' }
       : stats.failed > 0
@@ -156,7 +156,7 @@ const TypeHealthCard: React.FC<{
   ]
 
   const hasMissingOrPending = missingFile > 0 || stats.pending > 0
-  const hasFooter = hasMissingOrPending || stats.failed > 0 || (orphanedDirectories ?? 0) > 0
+  const hasFooter = hasMissingOrPending || stats.failed > 0 || (orphanNotice?.count ?? 0) > 0
 
   return (
     <Panel className="flex min-w-0 flex-col gap-4">
@@ -209,10 +209,15 @@ const TypeHealthCard: React.FC<{
               </Button>
             )}
           </div>
-          {(orphanedDirectories ?? 0) > 0 && (
-            <span className="text-text-muted">
-              孤儿变体目录：<strong className="text-text-primary">{orphanedDirectories}</strong>
-            </span>
+          {orphanNotice && orphanNotice.count > 0 && (
+            <LinkButton
+              to="/admin/media/cleanup?tab=orphans&scope=variants"
+              variant="ghost"
+              size="sm"
+              leftIcon={<Trash2 size={13} />}
+            >
+              {orphanNotice.label}：{orphanNotice.count}（去清理）
+            </LinkButton>
           )}
         </div>
       )}
@@ -220,7 +225,7 @@ const TypeHealthCard: React.FC<{
   )
 }
 
-export const AdminVariantManager: React.FC = () => {
+export const AdminMediaVariants: React.FC = () => {
   const active = useRouteActive()
   const dialog = useDialog()
   const { show } = useToast()
@@ -228,7 +233,6 @@ export const AdminVariantManager: React.FC = () => {
   const statsRequestIdRef = useRef(0)
 
   const [variantStats, setVariantStats] = useState<VariantStats | null>(null)
-  const [orphanedDirectories, setOrphanedDirectories] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -241,34 +245,28 @@ export const AdminVariantManager: React.FC = () => {
     const requestId = ++statsRequestIdRef.current
     try {
       if (!options.silent) setLoading(true)
-      const statsPromise = apiGet<{ success: boolean; data: VariantStats }>(
-        '/api/admin/variants/stats',
-        undefined,
+      const statsData = await apiGet<{ success: boolean; data: VariantStats }>(
+        '/api/admin/media/variants/stats',
+        options.silent ? { includeOrphans: '0' } : undefined,
         NO_CACHE_OPTIONS
       )
-      // 静默高频轮询只追踪队列与变体计数；孤儿目录仅在首次加载与手动刷新时获取
-      const cleanupPromise = options.silent
-        ? Promise.resolve({ success: false, data: null as VariantCleanupStats | null })
-        : apiGet<{ success: boolean; data: VariantCleanupStats }>(
-            '/api/admin/cleanup/stats',
-            undefined,
-            NO_CACHE_OPTIONS
-          ).catch(() => ({ success: false, data: null as VariantCleanupStats | null }))
-
-      const [statsData, cleanupData] = await Promise.all([statsPromise, cleanupPromise])
       if (requestId !== statsRequestIdRef.current) return
-
       if (!statsData.success) {
         throw new Error('获取变体统计失败')
       }
-      setVariantStats(statsData.data)
-      if (cleanupData.success && cleanupData.data) {
-        setOrphanedDirectories(cleanupData.data.estimatedOrphanedDirectories)
-      }
+      setVariantStats((prev) =>
+        options.silent && prev
+          ? {
+              ...statsData.data,
+              orphanVariantDirectories: prev.orphanVariantDirectories,
+              orphanVariantFiles: prev.orphanVariantFiles,
+              orphanMusicCoverThumbnails: prev.orphanMusicCoverThumbnails,
+            }
+          : statsData.data
+      )
       setLoadError(null)
     } catch (err) {
       if (requestId !== statsRequestIdRef.current) return
-      // 静默轮询偶发失败不向顶部插入全局错误面板，避免打断当前操作
       if (!options.silent) {
         setLoadError(getErrorMessage(err, '获取变体状态失败'))
       }
@@ -287,11 +285,11 @@ export const AdminVariantManager: React.FC = () => {
     variantStats && (variantStats.queueLength > 0 || variantStats.processingCount > 0)
   )
 
-  // 队列活跃时缩短轮询间隔，便于实时观察重建进度
   useEffect(() => {
     if (!active) return
     const intervalMs = isQueueBusy ? POLL_INTERVAL_ACTIVE_MS : POLL_INTERVAL_IDLE_MS
     const interval = setInterval(() => {
+      if (document.hidden) return
       void fetchStats({ silent: true })
     }, intervalMs)
     return () => clearInterval(interval)
@@ -363,13 +361,16 @@ export const AdminVariantManager: React.FC = () => {
 
       try {
         setSubmittingMode(mode)
-        const response = await apiPost<VariantRebuildResponse>('/api/admin/rebuild-all-variants', {
-          type: effectiveType,
-          scope: effectiveScope,
-          batchSize: 100,
-          dryRun: mode === 'dry-run',
-          force,
-        })
+        const response = await apiPost<VariantRebuildResponse>(
+          '/api/admin/media/variants/rebuild',
+          {
+            type: effectiveType,
+            scope: effectiveScope,
+            batchSize: 100,
+            dryRun: mode === 'dry-run',
+            force,
+          }
+        )
         if (!response.success) {
           throw new Error(response.error || (mode === 'dry-run' ? '预览失败' : '提交重建任务失败'))
         }
@@ -435,7 +436,7 @@ export const AdminVariantManager: React.FC = () => {
     )
   }
 
-  const queueBadge: { label: string; variant: BadgeVariant } = !variantStats
+  const queueBadge: { label: string; variant: MediaBadgeVariant } = !variantStats
     ? { label: '未知', variant: 'neutral' }
     : variantStats.processingCount > 0
       ? { label: `处理中（${variantStats.processingCount}）`, variant: 'primary' }
@@ -446,34 +447,40 @@ export const AdminVariantManager: React.FC = () => {
           : { label: '运行空闲', variant: 'success' }
 
   const isBusySubmitting = submittingMode !== null
+  const orphanVariantDirs = variantStats?.orphanVariantDirectories ?? 0
+  const orphanCoverThumbs = variantStats?.orphanMusicCoverThumbnails ?? 0
+  const totalOrphanVariants = orphanVariantDirs + orphanCoverThumbs
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Image size={24} className="shrink-0 text-brand-gold" aria-hidden="true" />
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-[0.12em] text-text-primary">变体管理</h1>
-            <p className="mt-1 text-sm text-text-muted">
-              监控图片 1080h 变体与音乐封面缩略图队列，检测本地缺失文件并按需预览或批量重建。
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <LinkButton to="/admin/maintenance" variant="ghost" size="sm">
-            前往媒体维护
-          </LinkButton>
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={() => void fetchStats()}
-            disabled={loading || isBusySubmitting}
-            leftIcon={<RefreshCw size={16} className={loading ? 'animate-spin' : ''} />}
-          >
-            刷新
-          </Button>
-        </div>
-      </div>
+      <MediaPageHeader
+        icon={<Layers size={24} />}
+        title="变体管理"
+        description="统一监控图片 1080h 变体与音乐封面缩略图队列，检测本地缺失文件并按需预览或批量重建。"
+        actions={
+          <>
+            {totalOrphanVariants > 0 && (
+              <LinkButton
+                to="/admin/media/cleanup?tab=orphans&scope=variants"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Trash2 size={14} />}
+              >
+                清理孤儿变体（{totalOrphanVariants}）
+              </LinkButton>
+            )}
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => void fetchStats()}
+              disabled={loading || isBusySubmitting}
+              leftIcon={<RefreshCw size={16} className={loading ? 'animate-spin' : ''} />}
+            >
+              刷新
+            </Button>
+          </>
+        }
+      />
 
       {loadError && (
         <LoadErrorState
@@ -595,7 +602,13 @@ export const AdminVariantManager: React.FC = () => {
                 key={card.key}
                 meta={card}
                 stats={variantStats.byType[card.key]}
-                orphanedDirectories={card.key === 'imageMap' ? orphanedDirectories : undefined}
+                orphanNotice={
+                  card.key === 'imageMap'
+                    ? { label: '孤儿变体目录', count: orphanVariantDirs }
+                    : card.key === 'songCover' && orphanCoverThumbs > 0
+                      ? { label: '孤立封面缩略图', count: orphanCoverThumbs }
+                      : undefined
+                }
                 disabled={isBusySubmitting}
                 onQuickPreview={(scope) => handleQuickPreview(card.key, scope)}
               />
@@ -801,4 +814,4 @@ export const AdminVariantManager: React.FC = () => {
   )
 }
 
-export default AdminVariantManager
+export default AdminMediaVariants

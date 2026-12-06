@@ -1,21 +1,19 @@
 import React, { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Cpu, Database, Image, ShieldCheck, Link as LinkIcon } from '@/src/components/icons'
+import { Cpu, Database, ShieldCheck, Link as LinkIcon } from '@/src/components/icons'
 import { apiPost } from '../../lib/apiClient'
 import { getErrorMessage } from '../../lib/errorHandler'
 import { useToast } from '../../components/Toast'
 import AdminEmbeddings from './AdminEmbeddings'
 import AdminBackups from './AdminBackups'
-import AdminImages from './AdminImages'
 import AdminMarkdownLinks from './AdminMarkdownLinks'
 import { Button, Textarea } from '@/src/components/ui'
 
-type ToolType = 'embeddings' | 'backups' | 'images' | 'sensitive_check' | 'markdown_links'
+type ToolType = 'embeddings' | 'backups' | 'sensitive_check' | 'markdown_links'
 
 const toolConfig: Record<ToolType, { title: string; icon: React.ElementType }> = {
   embeddings: { title: '向量管理', icon: Cpu },
   backups: { title: '数据库备份', icon: Database },
-  images: { title: '图片管理', icon: Image },
   sensitive_check: { title: '敏感词检测', icon: ShieldCheck },
   markdown_links: { title: '链接更新', icon: LinkIcon },
 }
@@ -52,8 +50,6 @@ export const AdminToolPage = ({ type: propType }: { type?: ToolType }) => {
         return <AdminEmbeddings />
       case 'backups':
         return <AdminBackups />
-      case 'images':
-        return <AdminImages />
       case 'markdown_links':
         return <AdminMarkdownLinks />
       case 'sensitive_check':

@@ -173,7 +173,7 @@ function VariantsHealthCard({
           </div>
         ))}
       </div>
-      <LinkButton to="/admin/variant-manager" variant="ghost" size="sm" className="self-start">
+      <LinkButton to="/admin/media/variants" variant="ghost" size="sm" className="self-start">
         查看详情
       </LinkButton>
     </Panel>
@@ -212,7 +212,9 @@ function CloudSyncHealthCard({
           </div>
         ))}
       </div>
-      <p className="text-xs text-text-muted">外部图床同步任务由系统自动调度</p>
+      <LinkButton to="/admin/media/library" variant="ghost" size="sm" className="self-start">
+        前往图片资源库
+      </LinkButton>
     </Panel>
   )
 }

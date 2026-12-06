@@ -5,13 +5,16 @@ import { requireAuth, requireAdmin } from '../middleware/auth'
 import {
   prisma,
   resolveUploadPathByUrl,
+  resolveUploadPathByStorageKey,
+  extractStorageKeyFromUploadUrl,
   softDeleteData,
+  parseBoolean,
   parsePagination,
   createPaginationMeta,
+  uploadsDir,
 } from '../utils'
 import { isBlurhashEnabled, shouldAutoGenerate, generateBlurhashFromFile } from '../blurhashService'
 import { getPublicConfig } from '../s3/s3Service'
-import fs from 'fs'
 import path from 'path'
 import type { AuthenticatedRequest } from '../types'
 import {
@@ -21,6 +24,17 @@ import {
   isMediaReferenced,
   MediaAssetRequestError,
 } from '../services/mediaAssetService'
+import { getImageMapSummaryStats } from '../services/mediaMaintenance.service'
+import { getImageMapReferenceDetail } from '../services/mediaReferenceResolver.service'
+import {
+  findMissingLocalVariantIdsForModel,
+  IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT,
+  isLocalUploadRelativeUrl,
+  isReadableFile,
+  mapWithConcurrency,
+  resolveLocalVariantFilePath,
+  resolveReadableImageMapSource,
+} from '../services/variantIntegrity'
 
 const router = createRouter()
 
@@ -65,20 +79,25 @@ function assertStorageTypeConsistency(input: {
  * Normalize an ImageMap record for API responses.
  * Converts dates to ISO strings and overrides storageType with inferred value.
  */
-function normalizeImageMap(item: {
-  id: string
-  md5: string
-  localUrl: string
-  externalUrl: string | null
-  s3Url: string | null
-  thumbnailUrl: string | null
-  storageType: string
-  blurhash: string | null
-  thumbhash: string | null
-  deletedAt?: Date | null
-  deletedBy?: string | null
-  createdAt: Date
-}) {
+function normalizeImageMap(
+  item: {
+    id: string
+    md5: string
+    localUrl: string
+    externalUrl: string | null
+    s3Url: string | null
+    thumbnailUrl: string | null
+    storageType: string
+    blurhash: string | null
+    thumbhash: string | null
+    variantStatus?: string
+    cloudSyncStatus?: string
+    deletedAt?: Date | null
+    deletedBy?: string | null
+    createdAt: Date
+  },
+  extra?: { localFileMissing?: boolean; thumbnailFileMissing?: boolean }
+) {
   return {
     ...item,
     storageType: inferStorageType(item),
@@ -86,18 +105,106 @@ function normalizeImageMap(item: {
     deletedAt: item.deletedAt ? item.deletedAt.toISOString() : null,
     deletedBy: item.deletedBy ?? null,
     createdAt: item.createdAt.toISOString(),
+    ...(extra ?? {}),
   }
 }
 
-// GET /api/image-maps - List image maps
+async function checkLocalAndThumbnailMissing(item: {
+  localUrl: string
+  thumbnailUrl: string | null
+}) {
+  const localKey = isLocalUploadRelativeUrl(item.localUrl)
+    ? extractStorageKeyFromUploadUrl(item.localUrl)
+    : null
+  const localPath = localKey ? resolveUploadPathByStorageKey(localKey, uploadsDir) : null
+  const thumbPath = isLocalUploadRelativeUrl(item.thumbnailUrl)
+    ? resolveLocalVariantFilePath(item.thumbnailUrl, uploadsDir)
+    : null
+
+  const [localReadable, thumbReadable] = await Promise.all([
+    isLocalUploadRelativeUrl(item.localUrl) ? isReadableFile(localPath) : Promise.resolve(true),
+    !item.thumbnailUrl
+      ? Promise.resolve(false)
+      : isLocalUploadRelativeUrl(item.thumbnailUrl)
+        ? isReadableFile(thumbPath)
+        : Promise.resolve(true),
+  ])
+
+  return {
+    localFileMissing: !localReadable,
+    thumbnailFileMissing: !thumbReadable,
+  }
+}
+
+// GET /api/image-maps - List image maps (支持前台按 md5 查询与后台关键词/存储/异常筛选)
 router.get('/', async (req, res) => {
   try {
-    const md5 = typeof req.query.md5 === 'string' ? req.query.md5 : ''
+    const md5 = typeof req.query.md5 === 'string' ? req.query.md5.trim() : ''
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+    const storageType =
+      typeof req.query.storageType === 'string' ? req.query.storageType.trim() : ''
+    const issue = typeof req.query.issue === 'string' ? req.query.issue.trim() : ''
+    const checkLocal = parseBoolean(req.query.checkLocal, false)
     const { limit, page, offset: skip } = parsePagination(req.query)
-    const where = {
-      deletedAt: null,
-      ...(md5 ? { md5 } : {}),
+
+    const andConditions: Prisma.ImageMapWhereInput[] = [{ deletedAt: null }]
+    if (md5) andConditions.push({ md5 })
+    if (q) {
+      andConditions.push({
+        OR: [
+          { id: { contains: q, mode: 'insensitive' } },
+          { md5: { contains: q, mode: 'insensitive' } },
+          { localUrl: { contains: q, mode: 'insensitive' } },
+          { s3Url: { contains: q, mode: 'insensitive' } },
+          { externalUrl: { contains: q, mode: 'insensitive' } },
+        ],
+      })
     }
+    if (storageType === 's3') {
+      andConditions.push({ s3Url: { not: null } })
+    } else if (storageType === 'external') {
+      andConditions.push({ externalUrl: { not: null } })
+    } else if (storageType === 'local') {
+      andConditions.push({ s3Url: null, externalUrl: null })
+    }
+
+    if (issue === 'missing-blurhash') {
+      andConditions.push({ blurhash: null })
+    } else if (issue === 'missing-thumbnail') {
+      const missingLocalVariantIds = [
+        ...(await findMissingLocalVariantIdsForModel('imageMap', prisma, uploadsDir)),
+      ]
+      andConditions.push({
+        OR: [
+          { thumbnailUrl: null },
+          { variantStatus: { in: ['pending', 'failed'] } },
+          ...(missingLocalVariantIds.length > 0 ? [{ id: { in: missingLocalVariantIds } }] : []),
+        ],
+      })
+    }
+
+    const where: Prisma.ImageMapWhereInput =
+      andConditions.length === 1 ? andConditions[0] : { AND: andConditions }
+
+    // 按本地原图缺失筛选时需要校验磁盘可读性再分页
+    if (issue === 'missing-local') {
+      const candidates = await prisma.imageMap.findMany({
+        where: { AND: [...andConditions, { localUrl: { startsWith: '/uploads/' } }] },
+        orderBy: { createdAt: 'desc' },
+      })
+      const checked = await mapWithConcurrency(candidates, 24, async (item) => {
+        const flags = await checkLocalAndThumbnailMissing(item)
+        return flags.localFileMissing ? normalizeImageMap(item, flags) : null
+      })
+      const missingItems = checked.filter((item): item is NonNullable<typeof item> => item !== null)
+      const pageItems = missingItems.slice(skip, skip + limit)
+      res.json({
+        items: pageItems,
+        ...createPaginationMeta(missingItems.length, page, limit, pageItems.length),
+      })
+      return
+    }
+
     const [items, total] = await Promise.all([
       prisma.imageMap.findMany({
         where,
@@ -108,8 +215,19 @@ router.get('/', async (req, res) => {
       prisma.imageMap.count({ where }),
     ])
 
+    if (checkLocal || issue === 'missing-thumbnail') {
+      const enriched = await mapWithConcurrency(items, 24, async (item) =>
+        normalizeImageMap(item, await checkLocalAndThumbnailMissing(item))
+      )
+      res.json({
+        items: enriched,
+        ...createPaginationMeta(total, page, limit, enriched.length),
+      })
+      return
+    }
+
     res.json({
-      items: items.map(normalizeImageMap),
+      items: items.map((item) => normalizeImageMap(item)),
       ...createPaginationMeta(total, page, limit, items.length),
     })
   } catch (error) {
@@ -149,7 +267,7 @@ router.get('/export', requireAuth, requireAdmin, async (req, res) => {
       res.send(csvRows.join('\n'))
     } else {
       res.json({
-        items: items.map(normalizeImageMap),
+        items: items.map((item) => normalizeImageMap(item)),
       })
     }
   } catch (error) {
@@ -159,21 +277,19 @@ router.get('/export', requireAuth, requireAdmin, async (req, res) => {
 })
 
 // GET /api/image-maps/stats - Get image map statistics
-router.get('/stats', requireAuth, requireAdmin, async (req, res) => {
+router.get('/stats', requireAuth, requireAdmin, async (_req, res) => {
   try {
-    const [total, withS3, withExternal] = await Promise.all([
-      prisma.imageMap.count({ where: { deletedAt: null } }),
-      prisma.imageMap.count({ where: { deletedAt: null, s3Url: { not: null } } }),
-      prisma.imageMap.count({ where: { deletedAt: null, externalUrl: { not: null } } }),
-    ])
-
+    const summary = await getImageMapSummaryStats(prisma)
     res.json({
-      total,
+      total: summary.total,
       stats: {
-        s3: withS3,
-        external: withExternal,
-        local: total - withS3 - withExternal,
+        s3: summary.withS3,
+        external: summary.withExternal,
+        local: summary.localOnly,
       },
+      missingBlurhash: summary.missingBlurhash,
+      missingThumbnail: summary.missingThumbnail,
+      pendingS3Migration: summary.pendingS3Migration,
     })
   } catch (error) {
     console.error('Get image map stats error:', error)
@@ -302,56 +418,60 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
   }
 })
 
-// POST /api/image-maps/refresh-all-blurhash - Refresh all blurhash
+// POST /api/image-maps/refresh-all-blurhash - Refresh all missing blurhash
 router.post('/refresh-all-blurhash', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { limit = '100' } = req.query as { limit?: string }
-
-    const limitNum = parseInt(limit, 10) || 100
+    const limitNum = Math.max(1, Math.min(500, parseInt(limit, 10) || 100))
 
     const imageMaps = await prisma.imageMap.findMany({
       where: {
         deletedAt: null,
-        OR: [{ blurhash: null }, { thumbhash: null }],
+        blurhash: null,
       },
+      select: {
+        id: true,
+        localUrl: true,
+        mediaAssets: IMAGE_MAP_ACTIVE_MEDIA_ASSETS_SELECT,
+      },
+      orderBy: { createdAt: 'desc' },
       take: limitNum,
     })
 
     if (imageMaps.length === 0) {
       res.json({
         success: true,
-        message: '没有需要刷新 blurhash 的图片',
+        message: '没有需要补全 Blurhash 的图片',
         processed: 0,
+        failed: 0,
+        skippedMissingSource: 0,
+        total: 0,
       })
       return
     }
 
     let processed = 0
     let failed = 0
+    let skippedMissingSource = 0
 
     for (const imageMap of imageMaps) {
-      // Prioritize localUrl for file-based blurhash generation
-      const filePath = resolveUploadPathByUrl(imageMap.localUrl)
-
+      const filePath = await resolveReadableImageMapSource(imageMap, uploadsDir)
       if (!filePath) {
+        skippedMissingSource++
         continue
       }
 
       try {
         const blurhash = await generateBlurhashFromFile(filePath)
-
+        if (!blurhash) {
+          failed++
+          continue
+        }
         await prisma.imageMap.update({
           where: { id: imageMap.id },
-          data: {
-            ...(blurhash && { blurhash }),
-          },
+          data: { blurhash },
         })
-
         processed++
-        console.log(
-          `[Refresh All Blurhash] Processed ${processed}/${imageMaps.length}:`,
-          imageMap.id
-        )
       } catch (err) {
         failed++
         console.error(`[Refresh All Blurhash] Failed for ${imageMap.id}:`, err)
@@ -362,11 +482,27 @@ router.post('/refresh-all-blurhash', requireAuth, requireAdmin, async (req, res)
       success: true,
       processed,
       failed,
+      skippedMissingSource,
       total: imageMaps.length,
     })
   } catch (error) {
     console.error('Refresh all blurhash error:', error)
     res.status(500).json({ error: '刷新 blurhash 失败' })
+  }
+})
+
+// GET /api/image-maps/:id/references - 查询单张图片的全站业务引用溯源
+router.get('/:id/references', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const detail = await getImageMapReferenceDetail(prisma, req.params.id)
+    if (!detail) {
+      res.status(404).json({ success: false, error: '图片映射不存在' })
+      return
+    }
+    res.json({ success: true, data: detail })
+  } catch (error) {
+    console.error('Fetch image map references error:', error)
+    res.status(500).json({ success: false, error: '获取图片引用信息失败' })
   }
 })
 
@@ -649,6 +785,7 @@ router.post('/migrate-to-s3', requireAuth, requireAdmin, async (req, res) => {
         deletedAt: null,
         s3Url: null,
       },
+      select: { id: true, localUrl: true, blurhash: true },
       take: limitNum,
       orderBy: { createdAt: 'asc' },
     })
@@ -679,8 +816,7 @@ router.post('/migrate-to-s3', requireAuth, requireAdmin, async (req, res) => {
           continue
         }
 
-        // Check if file exists
-        if (!fs.existsSync(filePath)) {
+        if (!(await isReadableFile(filePath))) {
           errors.push(`本地文件不存在: ${imageMap.id} (${filePath})`)
           continue
         }
@@ -706,7 +842,7 @@ router.post('/migrate-to-s3', requireAuth, requireAdmin, async (req, res) => {
         }
 
         let blurhash: string | undefined
-        if (isBlurhashEnabled() && shouldAutoGenerate()) {
+        if (!imageMap.blurhash && isBlurhashEnabled() && shouldAutoGenerate()) {
           try {
             blurhash = await generateBlurhashFromFile(filePath)
           } catch (blurhashError) {

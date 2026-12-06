@@ -3,10 +3,8 @@
  *
  * 功能：
  * 1. 磁盘状态查询
- * 2. 动态修改告警阈值（用户核心需求）
+ * 2. 动态修改告警阈值
  * 3. 手动触发检查
- * 4. 变体清理管理
- * 5. 批量变体重建
  */
 
 import { Router } from 'express'
@@ -25,8 +23,6 @@ import {
   SecretsConfigValidationError,
 } from '../services/secretsConfig.service'
 import { diskMonitor } from '../services/diskMonitor.service'
-import { variantGenerator } from '../services/variantGenerator'
-import { cloudSyncService } from '../services/cloudSyncService'
 import {
   RateLimitConfigValidationError,
   rateLimitConfigService,
@@ -36,8 +32,7 @@ import {
   normalizeRuntimeConfigUpdate,
   runtimeConfigService,
 } from '../services/runtimeConfig.service'
-import { getDashboardOverview, uploadsDir } from '../utils'
-import { findMissingLocalVariantIdsForModel } from '../services/variantIntegrity'
+import { getDashboardOverview } from '../utils'
 
 const router = Router()
 
@@ -511,91 +506,6 @@ router.post('/disk/monitor/resume', requireAuth, requireAdmin, async (_req, res)
     res.status(500).json({
       success: false,
       error: 'Failed to resume monitoring',
-    })
-  }
-})
-
-// ============================================================================
-// 🖼️ 变体生成器 API
-// ============================================================================
-
-/**
- * GET /api/admin/variants/stats - 获取变体生成统计（队列 + 分类型状态）
- */
-router.get('/variants/stats', requireAuth, requireAdmin, async (_req, res) => {
-  try {
-    const stats = variantGenerator.getQueueStats()
-
-    const countByStatus = async (model: 'imageMap' | 'songCover' | 'albumCover') => {
-      const whereBase = model === 'imageMap' ? { deletedAt: null } : {}
-      const countFor = (where: Record<string, unknown>) => {
-        if (model === 'imageMap') return prisma.imageMap.count({ where })
-        if (model === 'songCover') return prisma.songCover.count({ where })
-        return prisma.albumCover.count({ where })
-      }
-      const [total, completed, failed, missingIds] = await Promise.all([
-        countFor(whereBase),
-        countFor({ ...whereBase, variantStatus: 'completed', thumbnailUrl: { not: null } }),
-        countFor({ ...whereBase, variantStatus: 'failed' }),
-        findMissingLocalVariantIdsForModel(model, prisma, uploadsDir),
-      ])
-
-      return {
-        total,
-        completed,
-        failed,
-        pending: total - completed - failed,
-        missingFile: missingIds.size,
-      }
-    }
-
-    const [imageMap, songCover, albumCover] = await Promise.all([
-      countByStatus('imageMap'),
-      countByStatus('songCover'),
-      countByStatus('albumCover'),
-    ])
-
-    res.json({
-      success: true,
-      data: {
-        ...stats,
-        byType: {
-          imageMap,
-          songCover,
-          albumCover,
-        },
-      },
-      timestamp: new Date().toISOString(),
-    })
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get variant generator stats',
-    })
-  }
-})
-
-// ============================================================================
-// ☁️ 云端同步 API
-// ============================================================================
-
-/**
- * GET /api/admin/cloud-sync/stats - 获取云端同步统计
- */
-router.get('/cloud-sync/stats', requireAuth, requireAdmin, async (_req, res) => {
-  try {
-    const stats = cloudSyncService.getQueueStats()
-
-    res.json({
-      success: true,
-      data: stats,
-      lskyProAvailable: cloudSyncService.isLskyProAvailable(),
-      timestamp: new Date().toISOString(),
-    })
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get cloud sync stats',
     })
   }
 })

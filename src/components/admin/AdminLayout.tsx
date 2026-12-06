@@ -19,7 +19,6 @@ import {
   Shield,
   Database,
   Cpu,
-  Image,
   ShieldCheck,
   Link as LinkIcon,
   Home,
@@ -28,8 +27,11 @@ import {
   ChevronRight,
   ChevronDown,
   HardDrive,
-  RefreshCw,
+  Images,
+  LayoutGrid,
   Settings as SettingsIcon,
+  Trash2,
+  Wrench,
 } from '@/src/components/icons'
 import { getErrorMessage } from '../../lib/errorHandler'
 import { clsx } from 'clsx'
@@ -47,6 +49,7 @@ type AdminNavItem = {
   path: string
   icon: LucideIcon
   superAdminOnly?: boolean
+  match?: 'exact' | 'prefix'
 }
 
 const dashboardNavItem: AdminNavItem = {
@@ -79,6 +82,20 @@ const operationNav: AdminNavItem[] = [
   { id: 'ban_logs', label: '封禁日志', path: '/admin/ban_logs', icon: Shield },
 ]
 
+const mediaNav: AdminNavItem[] = [
+  {
+    id: 'media-overview',
+    label: '媒体总览',
+    path: '/admin/media',
+    icon: LayoutGrid,
+    match: 'exact',
+  },
+  { id: 'media-library', label: '图片资源库', path: '/admin/media/library', icon: Images },
+  { id: 'media-variants', label: '变体管理', path: '/admin/media/variants', icon: Layers },
+  { id: 'media-repair', label: '数据修复', path: '/admin/media/repair', icon: Wrench },
+  { id: 'media-cleanup', label: '清理与回收', path: '/admin/media/cleanup', icon: Trash2 },
+]
+
 const toolsNav: AdminNavItem[] = [
   { id: 'embeddings', label: '向量管理', path: '/admin/embeddings', icon: Cpu },
   {
@@ -88,12 +105,9 @@ const toolsNav: AdminNavItem[] = [
     icon: Database,
     superAdminOnly: true,
   },
-  { id: 'images', label: '图片管理', path: '/admin/images', icon: Image },
   { id: 'sensitive_check', label: '敏感词检测', path: '/admin/sensitive_check', icon: ShieldCheck },
   { id: 'markdown_links', label: '链接更新', path: '/admin/markdown_links', icon: LinkIcon },
   { id: 'disk-monitor', label: '磁盘监控', path: '/admin/disk-monitor', icon: HardDrive },
-  { id: 'variant-manager', label: '变体管理', path: '/admin/variant-manager', icon: RefreshCw },
-  { id: 'maintenance', label: '媒体维护', path: '/admin/maintenance', icon: RefreshCw },
 ]
 
 const settingsNav: AdminNavItem[] = [
@@ -223,6 +237,7 @@ const NavGroup = ({
               sidebarCollapsed={sidebarCollapsed}
               mobileOpen={mobileOpen}
               onClick={onClick}
+              match={item.match ?? 'prefix'}
               showDot={showReviewDot && item.id === 'reviews'}
             />
           )
@@ -383,6 +398,17 @@ export const AdminLayout = ({ children }: { children?: ReactNode }) => {
               collapsed={collapsedGroups.has('operations')}
               onToggleCollapsed={() => toggleGroup('operations')}
               showReviewDot={pendingReviewCount > 0}
+            />
+
+            <NavGroup
+              title="媒体管理"
+              items={mediaNav}
+              currentPath={currentPath}
+              sidebarCollapsed={sidebarCollapsed}
+              mobileOpen={mobileOpen}
+              onClick={closeMobileMenu}
+              collapsed={collapsedGroups.has('media')}
+              onToggleCollapsed={() => toggleGroup('media')}
             />
 
             <NavGroup

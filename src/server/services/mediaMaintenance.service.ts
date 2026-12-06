@@ -21,23 +21,23 @@ import {
   releaseMediaAsset,
   syncAssetToImageMap,
 } from './mediaAssetService'
-import { scanMediaHealth, type MediaHealthScanResult } from './mediaHealth.service'
 import { localizeImageUrlAsMediaAsset } from '../utils/remoteImageAsset'
 import { normalizeStorageKey, scanUploadFiles } from './mediaRestoreReport.service'
 import { enqueueMissingImageMapThumbnail } from './galleryImageSyncService'
-import { findMissingLocalVariantIds, MAINTENANCE_LOCAL_VARIANT_WHERE } from './variantIntegrity'
 import { enqueueMusicCoverThumbnail } from '../utils/music'
+import { variantGenerator } from './variantGenerator'
+import { findMissingLocalVariantIdsForModel, mapWithConcurrency } from './variantIntegrity'
+import type { MediaReferenceIndex } from './mediaHealth.service'
+import { cloudSyncService } from './cloudSyncService'
+import { getPublicConfig } from '../s3/s3Service'
+
 export type MaintenanceMode = 'dry-run' | 'apply'
 export type MaintenanceType = 'all' | 'gallery' | 'song' | 'album'
 export type MaintenanceOperation =
-  | 'scan'
-  | 'reconcile'
-  | 'bind-legacy'
-  | 'localize'
-  | 'repair-thumbnails'
-  | 'orphans/preview'
-  | 'orphans/delete'
+  'reconcile' | 'bind-legacy' | 'localize' | 'orphans/preview' | 'orphans/delete'
 export type MaintenanceResultMode = MaintenanceMode | 'strict' | 'business'
+export type OrphanScope = 'all' | 'originals' | 'variants'
+export type OrphanKind = 'original' | 'variant' | 'music-cover-thumbnail'
 
 export type MaintenanceDetail = {
   id: string
@@ -63,26 +63,34 @@ export type MaintenanceBatchResult = {
   conflicts?: number
 }
 
-export type MediaMaintenanceScanCounts = {
+export type MediaRelationCounts = {
   unboundMediaAssets: number
   legacyUrlOnlyRecords: number
-  missingThumbnails: number
   remoteCandidates: number
-  orphanFiles: number
-  orphanBytes: number
-  sharedImageMaps: number
-  activeUploadSessions: number
-  missingLocalFiles: number
-  retiredMedia: number
+  remoteByType: {
+    gallery: number
+    song: number
+    album: number
+    other: number
+  }
 }
 
-export type MediaMaintenanceScanResult = MaintenanceBatchResult & {
-  counts: MediaMaintenanceScanCounts
-  health: MediaHealthScanResult
+export type OrphanDiskSummary = {
+  orphanOriginalFiles: number
+  orphanOriginalBytes: number
+  orphanVariantDirectories: number
+  orphanVariantFiles: number
+  orphanVariantBytes: number
+  orphanMusicCoverThumbnails: number
+  orphanMusicCoverThumbnailBytes: number
+  totalOrphanFiles: number
+  totalOrphanBytes: number
 }
 
 export type OrphanPreviewEntry = {
   storageKey: string
+  kind: OrphanKind
+  previewUrl: string
   sizeBytes: number
   mtimeMs: number
   sha256: string
@@ -93,7 +101,7 @@ export type OrphanPreviewResult = MaintenanceBatchResult & {
   storageKeys: string[]
   entries: OrphanPreviewEntry[]
   totalBytes: number
-  includeVariants: boolean
+  scope: OrphanScope
 }
 
 export type OrphanDeleteResult = MaintenanceBatchResult & {
@@ -112,7 +120,7 @@ export class MediaMaintenanceRequestError extends Error {
 }
 
 const MAX_DETAILS = 100
-const PREVIEW_TOKEN_VERSION = 1
+const PREVIEW_TOKEN_VERSION = 2
 const PREVIEW_TOKEN_TTL_MS = 10 * 60 * 1000
 
 type OrphanTokenPayload = {
@@ -120,8 +128,13 @@ type OrphanTokenPayload = {
   operatorUid: string
   expiresAt: number
   cutoffMs: number
-  includeVariants: boolean
-  entries: OrphanPreviewEntry[]
+  scope: OrphanScope
+  entries: Array<{
+    storageKey: string
+    sizeBytes: number
+    mtimeMs: number
+    sha256: string
+  }>
 }
 
 type BatchOptions = {
@@ -267,12 +280,38 @@ function decodeToken(token: string, operatorUid: string): OrphanTokenPayload {
     payload.operatorUid !== operatorUid ||
     payload.expiresAt < Date.now() ||
     !Number.isFinite(payload.cutoffMs) ||
-    typeof payload.includeVariants !== 'boolean' ||
+    !['all', 'originals', 'variants'].includes(payload.scope) ||
     !validEntries
   ) {
     throw new MediaMaintenanceRequestError(409, '孤儿文件预览已过期或操作者不匹配')
   }
   return payload
+}
+
+export function isDerivedVariantStorageKey(storageKey: string): boolean {
+  return (
+    storageKey === 'variants' ||
+    storageKey.startsWith('variants/') ||
+    storageKey === 'music-covers/thumbnails' ||
+    storageKey.startsWith('music-covers/thumbnails/')
+  )
+}
+
+export function classifyOrphanKind(storageKey: string): OrphanKind {
+  if (storageKey === 'variants' || storageKey.startsWith('variants/')) return 'variant'
+  if (
+    storageKey === 'music-covers/thumbnails' ||
+    storageKey.startsWith('music-covers/thumbnails/')
+  ) {
+    return 'music-cover-thumbnail'
+  }
+  return 'original'
+}
+
+function matchesOrphanScope(kind: OrphanKind, scope: OrphanScope): boolean {
+  if (scope === 'all') return true
+  if (scope === 'originals') return kind === 'original'
+  return kind === 'variant' || kind === 'music-cover-thumbnail'
 }
 
 async function rewriteMarkdownFields(
@@ -682,6 +721,7 @@ async function reconcileAssetPage(
       if (repairFailed) failed++
       else if (repair.status === 'queued') queued++
       else alreadyQueued++
+      let canonicalLocalUrl: string | null = null
       if (row.publicUrl) {
         const imageMap = await client.imageMap.findUnique({
           where: { id: imageMapId },
@@ -692,12 +732,13 @@ async function reconcileAssetPage(
           details.push({ id: row.id, status: 'failed', reason: '规范 ImageMap 不存在' })
           continue
         }
+        canonicalLocalUrl = imageMap.localUrl
         if (options.mode === 'apply') {
           const updated = await client.mediaAsset.updateMany({
             where: { id: row.id, imageMapId, publicUrl: row.publicUrl },
             data: {
-              publicUrl: imageMap.localUrl,
-              storageKey: extractStorageKeyFromUploadUrl(imageMap.localUrl),
+              publicUrl: canonicalLocalUrl,
+              storageKey: extractStorageKeyFromUploadUrl(canonicalLocalUrl),
             },
           })
           if (updated.count !== 1) {
@@ -708,12 +749,12 @@ async function reconcileAssetPage(
         }
         mappings.push({
           oldUrl: row.publicUrl,
-          newUrl: imageMap.localUrl,
+          newUrl: canonicalLocalUrl,
           assetIds: [row.id],
           imageMapIds: imageMapId ? [imageMapId] : [],
         })
       }
-      if (options.mode === 'apply' && row.ownerUid && row.publicUrl) {
+      if (options.mode === 'apply' && row.ownerUid && row.publicUrl && canonicalLocalUrl) {
         await client.user.updateMany({
           where: {
             uid: row.ownerUid,
@@ -722,12 +763,7 @@ async function reconcileAssetPage(
           },
           data: {
             photoAssetId: row.id,
-            photoURL: (
-              await client.imageMap.findUnique({
-                where: { id: imageMapId },
-                select: { localUrl: true },
-              })
-            )?.localUrl,
+            photoURL: canonicalLocalUrl,
           },
         })
       }
@@ -1468,110 +1504,14 @@ export async function localizeMediaAssetsBatch(
   )
 }
 
-export async function repairMissingThumbnailsBatch(
-  options: BatchOptions,
-  client: PrismaClient = defaultPrisma,
-  uploadDir = defaultUploadsDir
+async function collectMaintenanceReferencedKeys(
+  client: PrismaClient,
+  precomputedReferences?: MediaReferenceIndex
 ) {
-  const limit = clampBatchSize(options.batchSize)
-  const scanBatchSize = Math.max(limit + 1, 100)
-  const targetRows: Array<{ id: string }> = []
-  let scanCursor = options.cursor
-
-  // 严格按数据库 ORDER BY id ASC 单游标推进，过滤掉本地文件完好的记录，避免 JS 排序与数据库 locale 游标失配
-  while (targetRows.length < limit + 1) {
-    const batch = await client.imageMap.findMany({
-      where: {
-        deletedAt: null,
-        ...(scanCursor ? { id: { gt: scanCursor } } : {}),
-        OR: [
-          { thumbnailUrl: null, variantStatus: { in: ['pending', 'failed', 'completed'] } },
-          { variantStatus: 'processing' },
-          MAINTENANCE_LOCAL_VARIANT_WHERE,
-        ],
-      },
-      select: { id: true, thumbnailUrl: true, variantStatus: true },
-      orderBy: { id: 'asc' },
-      take: scanBatchSize,
-    })
-    if (batch.length === 0) break
-
-    const localCheckCandidates = batch.filter(
-      (row) => row.thumbnailUrl !== null && row.variantStatus !== 'processing'
-    )
-    const missingLocalIds = await findMissingLocalVariantIds(localCheckCandidates, uploadDir)
-
-    for (const row of batch) {
-      const isDbCandidate = row.thumbnailUrl === null || row.variantStatus === 'processing'
-      if (isDbCandidate || missingLocalIds.has(row.id)) {
-        targetRows.push({ id: row.id })
-        if (targetRows.length >= limit + 1) break
-      }
-    }
-
-    scanCursor = batch[batch.length - 1].id
-    if (batch.length < scanBatchSize) break
-  }
-
-  const { page, hasMore, nextCursor } = pageRows(targetRows, limit, (row) => row.id, options.cursor)
-  const details: MaintenanceDetail[] = []
-  let queued = 0
-  let alreadyQueued = 0
-  let skippedMissingSource = 0
-  let failed = 0
-
-  for (const row of page) {
-    try {
-      const repair = await enqueueMissingImageMapThumbnail(row.id, {
-        client,
-        mode: options.mode,
-        uploadDir,
-      })
-      if (repair.status === 'queued') queued++
-      else if (repair.status === 'already-queued' || repair.status === 'already-complete')
-        alreadyQueued++
-      else if (repair.status === 'missing-source' || repair.status === 'deleted')
-        skippedMissingSource++
-      else failed++
-      details.push({
-        id: row.id,
-        status:
-          repair.status === 'failed'
-            ? 'failed'
-            : repair.status === 'missing-source' || repair.status === 'deleted'
-              ? 'skipped'
-              : 'processed',
-        reason: repair.reason || repair.status,
-      })
-    } catch (error) {
-      failed++
-      details.push({
-        id: row.id,
-        status: 'failed',
-        reason: error instanceof Error ? error.message : '修复失败',
-      })
-    }
-  }
-  return makeBatchResult(
-    details,
-    {
-      scanned: page.length,
-      processed: queued,
-      skipped: alreadyQueued + skippedMissingSource,
-      failed,
-    },
-    nextCursor,
-    hasMore,
-    { operation: 'repair-thumbnails', mode: options.mode, type: 'all' },
-    { queued, alreadyQueued, skippedMissingSource }
-  )
-}
-
-async function collectMaintenanceReferencedKeys(client: PrismaClient) {
-  const references = await collectMediaReferences(client)
+  const references = precomputedReferences ?? (await collectMediaReferences(client))
   const keys = new Set(references.storageKeys.keys())
   const now = new Date()
-  const [assets, maps, sessions] = await Promise.all([
+  const [assets, maps, sessions, songCovers, albumCovers] = await Promise.all([
     client.mediaAsset.findMany({
       where: {
         OR: [
@@ -1595,6 +1535,16 @@ async function collectMaintenanceReferencedKeys(client: PrismaClient) {
       },
       orderBy: { id: 'asc' },
     }),
+    client.songCover?.findMany
+      ? client.songCover.findMany({
+          select: { storageKey: true, publicUrl: true, thumbnailUrl: true },
+        })
+      : Promise.resolve([]),
+    client.albumCover?.findMany
+      ? client.albumCover.findMany({
+          select: { storageKey: true, publicUrl: true, thumbnailUrl: true },
+        })
+      : Promise.resolve([]),
   ])
   for (const asset of assets)
     for (const value of [asset.storageKey, asset.publicUrl, asset.imageMap?.localUrl]) {
@@ -1614,161 +1564,154 @@ async function collectMaintenanceReferencedKeys(client: PrismaClient) {
         const key = normalizeStorageKey(value)
         if (key) keys.add(key)
       }
+  for (const cover of [...songCovers, ...albumCovers]) {
+    for (const value of [cover.storageKey, cover.publicUrl, cover.thumbnailUrl]) {
+      const key = normalizeStorageKey(value)
+      if (key) keys.add(key)
+    }
+  }
   return keys
 }
 
-export async function scanMediaMaintenance(
-  options: {
-    mode?: 'strict' | 'business'
-    limit?: number
-    type?: MaintenanceType
-    uploadDir?: string
-  },
+function isFileBeingProcessedByVariantEngine(storageKey: string): boolean {
+  const processingIds = variantGenerator.getProcessingIds()
+  if (processingIds.size === 0) return false
+  if (storageKey.startsWith('variants/')) {
+    const imageMapId = storageKey.split('/')[1]
+    if (imageMapId && processingIds.has(`imageMap:${imageMapId}`)) return true
+  }
+  return false
+}
+
+/**
+ * 统计待整理的关系数据与远程外链候选数量（供媒体总览与数据修复页复用）
+ */
+export async function getMediaRelationCounts(
   client: PrismaClient = defaultPrisma
-): Promise<MediaMaintenanceScanResult> {
-  const limit = clampBatchSize(options.limit)
-  const uploadDir = options.uploadDir || defaultUploadsDir
-  const health = await scanMediaHealth(client, {
-    uploadDir,
-    mode: options.mode || 'strict',
-    limit,
-  })
+): Promise<MediaRelationCounts> {
   const [
     unboundMediaAssets,
-    dbMissingThumbnails,
-    legacyUrlOnlyRecords,
-    remoteCandidates,
-    activeUploadSessions,
-    orphanFiles,
-    missingThumbnailRows,
-    completedLocalImageMaps,
+    legacyGallery,
+    legacyEvent,
+    legacyEventPoster,
+    legacySong,
+    legacyAlbum,
+    remoteGallery,
+    remoteEvent,
+    remoteEventPoster,
+    remoteSong,
+    remoteAlbum,
   ] = await Promise.all([
     client.mediaAsset.count({ where: { status: { not: 'deleted' }, imageMapId: null } }),
-    client.imageMap.count({ where: { deletedAt: null, thumbnailUrl: null } }),
-    Promise.all([
-      client.galleryImage.count({
-        where: { assetId: null, url: { startsWith: '/uploads/' }, gallery: { deletedAt: null } },
-      }),
-      client.event.count({
-        where: { coverAssetId: null, coverUrl: { startsWith: '/uploads/' }, deletedAt: null },
-      }),
-      client.eventPoster.count({
-        where: { assetId: null, url: { startsWith: '/uploads/' }, event: { deletedAt: null } },
-      }),
-      client.songCover.count({
-        where: {
-          assetId: null,
-          song: { deletedAt: null },
-          OR: [{ publicUrl: { startsWith: '/uploads/' } }, { storageKey: { not: '' } }],
-        },
-      }),
-      client.albumCover.count({
-        where: {
-          assetId: null,
-          album: { deletedAt: null },
-          OR: [{ publicUrl: { startsWith: '/uploads/' } }, { storageKey: { not: '' } }],
-        },
-      }),
-    ]).then((values) => values.reduce((sum, value) => sum + value, 0)),
-    Promise.all([
-      client.galleryImage.count({
-        where: { assetId: null, url: { startsWith: 'http' }, gallery: { deletedAt: null } },
-      }),
-      client.event.count({
-        where: { coverAssetId: null, coverUrl: { startsWith: 'http' }, deletedAt: null },
-      }),
-      client.eventPoster.count({
-        where: { assetId: null, url: { startsWith: 'http' }, event: { deletedAt: null } },
-      }),
-      client.songCover.count({
-        where: { assetId: null, publicUrl: { startsWith: 'http' }, song: { deletedAt: null } },
-      }),
-      client.albumCover.count({
-        where: { assetId: null, publicUrl: { startsWith: 'http' }, album: { deletedAt: null } },
-      }),
-    ]).then((values) => values.reduce((sum, value) => sum + value, 0)),
-    client.uploadSession.count({ where: { status: 'open', expiresAt: { gt: new Date() } } }),
-    (async () => {
-      const files = await scanUploadFiles(uploadDir, { includeVariants: false })
-      const referenced = await collectMaintenanceReferencedKeys(client)
-      return files
-        .filter((file) => !referenced.has(file.storageKey))
-        .map((file) => ({ sizeBytes: file.sizeBytes }))
-    })(),
-    client.imageMap.findMany({
-      where: { deletedAt: null, thumbnailUrl: null },
-      select: { id: true, variantStatus: true },
-      orderBy: { id: 'asc' },
-      take: limit,
+    client.galleryImage.count({
+      where: { assetId: null, url: { startsWith: '/uploads/' }, gallery: { deletedAt: null } },
     }),
-    client.imageMap.findMany({
+    client.event.count({
+      where: { coverAssetId: null, coverUrl: { startsWith: '/uploads/' }, deletedAt: null },
+    }),
+    client.eventPoster.count({
+      where: { assetId: null, url: { startsWith: '/uploads/' }, event: { deletedAt: null } },
+    }),
+    client.songCover.count({
       where: {
-        deletedAt: null,
-        ...MAINTENANCE_LOCAL_VARIANT_WHERE,
+        assetId: null,
+        song: { deletedAt: null },
+        OR: [{ publicUrl: { startsWith: '/uploads/' } }, { storageKey: { not: '' } }],
       },
-      select: { id: true, thumbnailUrl: true },
-      orderBy: { id: 'asc' },
+    }),
+    client.albumCover.count({
+      where: {
+        assetId: null,
+        album: { deletedAt: null },
+        OR: [{ publicUrl: { startsWith: '/uploads/' } }, { storageKey: { not: '' } }],
+      },
+    }),
+    client.galleryImage.count({
+      where: { assetId: null, url: { startsWith: 'http' }, gallery: { deletedAt: null } },
+    }),
+    client.event.count({
+      where: { coverAssetId: null, coverUrl: { startsWith: 'http' }, deletedAt: null },
+    }),
+    client.eventPoster.count({
+      where: { assetId: null, url: { startsWith: 'http' }, event: { deletedAt: null } },
+    }),
+    client.songCover.count({
+      where: { assetId: null, publicUrl: { startsWith: 'http' }, song: { deletedAt: null } },
+    }),
+    client.albumCover.count({
+      where: { assetId: null, publicUrl: { startsWith: 'http' }, album: { deletedAt: null } },
     }),
   ])
-  const missingLocalVariantIds = await findMissingLocalVariantIds(
-    completedLocalImageMaps,
-    uploadDir
-  )
-  const missingThumbnails = dbMissingThumbnails + missingLocalVariantIds.size
-  const dbMissingIdSet = new Set(missingThumbnailRows.map((item) => item.id))
-  const remainingSampleSlots = Math.max(0, limit - missingThumbnailRows.length)
-  const missingLocalFileDetails = [...missingLocalVariantIds]
-    .filter((id) => !dbMissingIdSet.has(id))
-    .slice(0, remainingSampleSlots)
-    .map((id) => ({
-      id,
-      status: 'skipped' as const,
-      reason: '本地缩略图文件缺失',
-    }))
-  const details = [
-    ...missingThumbnailRows.map((item) => ({
-      id: item.id,
-      status: 'skipped' as const,
-      reason: item.variantStatus === 'processing' ? '已在处理' : '缺失缩略图',
-    })),
-    ...missingLocalFileDetails,
-    ...health.missingLocalFiles
-      .slice(0, MAX_DETAILS)
-      .map((item) => ({ id: item.id, status: 'skipped' as const, reason: '本地文件缺失' })),
-    ...health.unusedMediaRecords
-      .slice(0, MAX_DETAILS)
-      .map((item) => ({ id: item.id, status: 'skipped' as const, reason: '未发现业务引用' })),
-  ]
-  const result = makeBatchResult(
-    details,
-    {
-      scanned:
-        missingThumbnails +
-        health.summary.missingLocalFiles +
-        health.summary.unusedMediaAssets +
-        health.summary.unusedImageMaps,
-      processed: 0,
-      skipped: details.length,
-      failed: 0,
-    },
-    null,
-    false,
-    { operation: 'scan', mode: options.mode || 'strict', type: options.type || 'all' }
-  ) as MediaMaintenanceScanResult
-  result.counts = {
+
+  const legacyUrlOnlyRecords =
+    legacyGallery + legacyEvent + legacyEventPoster + legacySong + legacyAlbum
+  const otherRemote = remoteEvent + remoteEventPoster
+  const remoteCandidates = remoteGallery + remoteSong + remoteAlbum + otherRemote
+
+  return {
     unboundMediaAssets,
     legacyUrlOnlyRecords,
-    missingThumbnails,
     remoteCandidates,
-    orphanFiles: orphanFiles.length,
-    orphanBytes: orphanFiles.reduce((total, file) => total + file.sizeBytes, 0),
-    sharedImageMaps: health.sharedImageMaps.length,
-    activeUploadSessions,
-    missingLocalFiles: health.summary.missingLocalFiles,
-    retiredMedia: health.retiredMedia.length,
+    remoteByType: {
+      gallery: remoteGallery,
+      song: remoteSong,
+      album: remoteAlbum,
+      other: otherRemote,
+    },
   }
-  result.health = health
-  return result
+}
+
+/**
+ * 统计磁盘上未被引用的孤儿原图、孤儿变体目录及孤立音乐封面缩略图摘要
+ */
+export async function getOrphanDiskSummary(
+  client: PrismaClient = defaultPrisma,
+  uploadDir = defaultUploadsDir,
+  precomputedReferences?: MediaReferenceIndex
+): Promise<OrphanDiskSummary> {
+  const [files, referenced] = await Promise.all([
+    scanUploadFiles(uploadDir, { includeVariants: true }),
+    collectMaintenanceReferencedKeys(client, precomputedReferences),
+  ])
+
+  let orphanOriginalFiles = 0
+  let orphanOriginalBytes = 0
+  let orphanVariantFiles = 0
+  let orphanVariantBytes = 0
+  let orphanMusicCoverThumbnails = 0
+  let orphanMusicCoverThumbnailBytes = 0
+  const orphanVariantDirNames = new Set<string>()
+
+  for (const file of files) {
+    if (referenced.has(file.storageKey) || isFileBeingProcessedByVariantEngine(file.storageKey)) {
+      continue
+    }
+    const kind = classifyOrphanKind(file.storageKey)
+    if (kind === 'original') {
+      orphanOriginalFiles++
+      orphanOriginalBytes += file.sizeBytes
+    } else if (kind === 'variant') {
+      orphanVariantFiles++
+      orphanVariantBytes += file.sizeBytes
+      const dirName = file.storageKey.split('/')[1]
+      if (dirName) orphanVariantDirNames.add(dirName)
+    } else {
+      orphanMusicCoverThumbnails++
+      orphanMusicCoverThumbnailBytes += file.sizeBytes
+    }
+  }
+
+  return {
+    orphanOriginalFiles,
+    orphanOriginalBytes,
+    orphanVariantDirectories: orphanVariantDirNames.size,
+    orphanVariantFiles,
+    orphanVariantBytes,
+    orphanMusicCoverThumbnails,
+    orphanMusicCoverThumbnailBytes,
+    totalOrphanFiles: orphanOriginalFiles + orphanVariantFiles + orphanMusicCoverThumbnails,
+    totalOrphanBytes: orphanOriginalBytes + orphanVariantBytes + orphanMusicCoverThumbnailBytes,
+  }
 }
 
 export async function previewOrphanMediaBatch(
@@ -1776,34 +1719,40 @@ export async function previewOrphanMediaBatch(
     cursor?: string
     batchSize?: number
     olderThanHours?: number
-    includeVariants?: boolean
+    scope?: OrphanScope
   },
   client: PrismaClient = defaultPrisma,
   uploadDir = defaultUploadsDir,
   operatorUid = ''
 ): Promise<OrphanPreviewResult> {
   const limit = clampBatchSize(options.batchSize)
+  const scope: OrphanScope = options.scope ?? 'all'
   const cutoffMs = Date.now() - (options.olderThanHours ?? 1) * 60 * 60 * 1000
   const [files, referenced] = await Promise.all([
     scanUploadFiles(uploadDir, {
-      includeVariants: options.includeVariants ?? false,
+      includeVariants: scope !== 'originals',
       olderThanMs: cutoffMs,
     }),
     collectMaintenanceReferencedKeys(client),
   ])
-  const candidates = files.filter(
+  const scopedFiles = files.filter((file) =>
+    matchesOrphanScope(classifyOrphanKind(file.storageKey), scope)
+  )
+  const candidates = scopedFiles.filter(
     (file) =>
-      !referenced.has(file.storageKey) && (!options.cursor || file.storageKey > options.cursor)
+      !referenced.has(file.storageKey) &&
+      !isFileBeingProcessedByVariantEngine(file.storageKey) &&
+      (!options.cursor || file.storageKey > options.cursor)
   )
   const page = candidates.slice(0, limit)
-  const entries = await Promise.all(
-    page.map(async (file) => ({
-      storageKey: file.storageKey,
-      sizeBytes: file.sizeBytes,
-      mtimeMs: file.mtime.getTime(),
-      sha256: await sha256File(file.absolutePath),
-    }))
-  )
+  const entries: OrphanPreviewEntry[] = await mapWithConcurrency(page, 8, async (file) => ({
+    storageKey: file.storageKey,
+    kind: classifyOrphanKind(file.storageKey),
+    previewUrl: buildUploadPublicUrl(file.storageKey),
+    sizeBytes: file.sizeBytes,
+    mtimeMs: file.mtime.getTime(),
+    sha256: await sha256File(file.absolutePath),
+  }))
   const hasMore = candidates.length > page.length
   const nextCursor = page.length ? page[page.length - 1].storageKey : options.cursor || null
   const previewToken = encodeToken({
@@ -1811,14 +1760,19 @@ export async function previewOrphanMediaBatch(
     operatorUid,
     expiresAt: Date.now() + PREVIEW_TOKEN_TTL_MS,
     cutoffMs,
-    includeVariants: options.includeVariants ?? false,
-    entries,
+    scope,
+    entries: entries.map(({ storageKey, sizeBytes, mtimeMs, sha256 }) => ({
+      storageKey,
+      sizeBytes,
+      mtimeMs,
+      sha256,
+    })),
   })
   return {
     operation: 'orphans/preview',
     mode: 'dry-run',
     type: 'all',
-    scanned: files.length,
+    scanned: scopedFiles.length,
     processed: page.length,
     skipped: candidates.length - page.length,
     failed: 0,
@@ -1833,7 +1787,7 @@ export async function previewOrphanMediaBatch(
     storageKeys: entries.map((entry) => entry.storageKey),
     entries,
     totalBytes: entries.reduce((total, entry) => total + entry.sizeBytes, 0),
-    includeVariants: options.includeVariants ?? false,
+    scope,
   }
 }
 
@@ -1857,59 +1811,59 @@ export async function deleteOrphanMediaBatch(
   operatorUid = ''
 ): Promise<OrphanDeleteResult> {
   const tokenPayload = decodeToken(options.previewToken, operatorUid)
-  const entries = tokenPayload.entries
+  const entryByKey = new Map(tokenPayload.entries.map((entry) => [entry.storageKey, entry]))
   const requested = options.storageKeys.map(assertSafeStorageKey)
   if (
     new Set(requested).size !== requested.length ||
-    requested.some((key) => !entries.some((entry) => entry.storageKey === key))
-  )
+    requested.some((key) => !entryByKey.has(key))
+  ) {
     throw new MediaMaintenanceRequestError(409, '删除目标不属于当前预览结果')
-  const [files, referenced] = await Promise.all([
-    scanUploadFiles(uploadDir, {
-      includeVariants: tokenPayload.includeVariants,
-      olderThanMs: tokenPayload.cutoffMs,
-    }),
-    collectMaintenanceReferencedKeys(client),
-  ])
-  const fileByKey = new Map(files.map((file) => [file.storageKey, file]))
+  }
+  const referenced = await collectMaintenanceReferencedKeys(client)
   const details: MaintenanceDetail[] = []
   const deletedKeys: string[] = []
   let deletedBytes = 0,
     skipped = 0,
     failed = 0
   for (const key of requested) {
-    const file = fileByKey.get(key)
-    const entry = entries.find((candidate) => candidate.storageKey === key)
+    const entry = entryByKey.get(key)
+    const filePath = resolveUploadPathByStorageKey(key, uploadDir)
+    if (!entry || !filePath) {
+      skipped++
+      details.push({ id: key, status: 'skipped', reason: '路径校验失败' })
+      continue
+    }
+    let stat: Awaited<ReturnType<typeof fs.stat>> | null = null
+    try {
+      stat = await fs.stat(filePath)
+    } catch {
+      stat = null
+    }
     if (
-      !file ||
-      !entry ||
-      file.sizeBytes !== entry.sizeBytes ||
-      file.mtime.getTime() !== entry.mtimeMs
+      !stat ||
+      !stat.isFile() ||
+      stat.size !== entry.sizeBytes ||
+      stat.mtimeMs !== entry.mtimeMs ||
+      stat.mtimeMs > tokenPayload.cutoffMs
     ) {
       skipped++
       details.push({ id: key, status: 'skipped', reason: '文件已变化、不存在或未达到年龄限制' })
       continue
     }
-    if (referenced.has(key)) {
+    if (referenced.has(key) || isFileBeingProcessedByVariantEngine(key)) {
       skipped++
-      details.push({ id: key, status: 'skipped', reason: '预览后已产生引用' })
-      continue
-    }
-    const filePath = resolveUploadPathByStorageKey(key, uploadDir)
-    if (!filePath) {
-      skipped++
-      details.push({ id: key, status: 'skipped', reason: '路径校验失败' })
+      details.push({ id: key, status: 'skipped', reason: '预览后已产生引用或正在生成变体' })
       continue
     }
     try {
-      if ((await sha256File(file.absolutePath)) !== entry.sha256) {
+      if ((await sha256File(filePath)) !== entry.sha256) {
         skipped++
         details.push({ id: key, status: 'skipped', reason: '预览后文件已变化' })
         continue
       }
       await fs.rm(filePath)
       deletedKeys.push(key)
-      deletedBytes += file.sizeBytes
+      deletedBytes += stat.size
       details.push({ id: key, status: 'processed' })
       await removeEmptyParents(filePath, uploadDir)
     } catch (error) {
@@ -1925,7 +1879,7 @@ export async function deleteOrphanMediaBatch(
     operation: 'orphans/delete',
     mode: 'apply',
     type: 'all',
-    scanned: files.length,
+    scanned: requested.length,
     processed: deletedKeys.length,
     skipped,
     failed,
@@ -1934,5 +1888,88 @@ export async function deleteOrphanMediaBatch(
     details,
     deletedBytes,
     deletedKeys,
+  }
+}
+
+export interface ImageMapSummaryStats {
+  total: number
+  local: number
+  localOnly: number
+  withS3: number
+  withExternal: number
+  withThumbnail: number
+  missingThumbnail: number
+  missingBlurhash: number
+  pendingS3Migration: number
+}
+
+/**
+ * 统一统计图片资源库摘要（总览页与图片资源库共用，确保 missingThumbnail 口径一致）
+ */
+export async function getImageMapSummaryStats(
+  client: PrismaClient = defaultPrisma
+): Promise<ImageMapSummaryStats> {
+  const [
+    total,
+    local,
+    localOnly,
+    withS3,
+    withExternal,
+    withThumbnail,
+    missingThumbnailInDb,
+    missingBlurhash,
+    pendingS3Migration,
+    missingLocalVariantIds,
+  ] = await Promise.all([
+    client.imageMap.count({ where: { deletedAt: null } }),
+    client.imageMap.count({
+      where: { deletedAt: null, localUrl: { startsWith: '/uploads/' } },
+    }),
+    client.imageMap.count({
+      where: { deletedAt: null, s3Url: null, externalUrl: null },
+    }),
+    client.imageMap.count({ where: { deletedAt: null, s3Url: { not: null } } }),
+    client.imageMap.count({ where: { deletedAt: null, externalUrl: { not: null } } }),
+    client.imageMap.count({ where: { deletedAt: null, thumbnailUrl: { not: null } } }),
+    client.imageMap.count({
+      where: {
+        deletedAt: null,
+        OR: [{ thumbnailUrl: null }, { variantStatus: { in: ['pending', 'failed'] } }],
+      },
+    }),
+    client.imageMap.count({ where: { deletedAt: null, blurhash: null } }),
+    client.imageMap.count({ where: { deletedAt: null, s3Url: null } }),
+    findMissingLocalVariantIdsForModel('imageMap', client),
+  ])
+
+  const missingLocalVariantsCount = missingLocalVariantIds.size
+  return {
+    total,
+    local,
+    localOnly,
+    withS3,
+    withExternal,
+    withThumbnail: Math.max(0, withThumbnail - missingLocalVariantsCount),
+    missingThumbnail: missingThumbnailInDb + missingLocalVariantsCount,
+    missingBlurhash,
+    pendingS3Migration,
+  }
+}
+
+/**
+ * 汇总云同步队列与待迁移 S3 数量（总览页与云同步状态接口共用）
+ */
+export async function getCloudSyncSummaryStats(
+  client: PrismaClient = defaultPrisma,
+  pendingS3MigrationOverride?: number
+) {
+  const pendingS3Migration =
+    pendingS3MigrationOverride ??
+    (await client.imageMap.count({ where: { deletedAt: null, s3Url: null } }))
+  return {
+    ...cloudSyncService.getQueueStats(),
+    lskyProAvailable: cloudSyncService.isLskyProAvailable(),
+    s3Enabled: getPublicConfig().enabled,
+    pendingS3Migration,
   }
 }

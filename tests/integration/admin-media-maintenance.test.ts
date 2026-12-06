@@ -1,10 +1,10 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
 import request from 'supertest'
 import { app } from '../../server'
-import { variantGenerator } from '../../src/server/services/variantGenerator'
 import { prisma, createTestUser } from './setup'
 import { uploadsDir } from '../../src/server/utils/config'
 
@@ -29,31 +29,42 @@ async function authenticate(email: string, password: string) {
   return { agent, xsrfToken: xsrfToken! }
 }
 
-describe('Admin media maintenance API', () => {
+describe('Admin unified media API (/api/admin/media)', () => {
   let adminUser: Awaited<ReturnType<typeof createTestUser>>
   let regularUser: Awaited<ReturnType<typeof createTestUser>>
   const imageMapIds: string[] = []
   const assetIds: string[] = []
+  const eventIds: string[] = []
   const storageKeys: string[] = []
 
   beforeEach(async () => {
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     adminUser = await createTestUser({
       role: 'admin',
-      email: `maintenance_admin_${suffix}@example.com`,
-      displayName: `MaintenanceAdmin_${suffix}`,
+      email: `media_admin_${suffix}@example.com`,
+      displayName: `MediaAdmin_${suffix}`,
     })
     regularUser = await createTestUser({
       role: 'user',
-      email: `maintenance_user_${suffix}@example.com`,
-      displayName: `MaintenanceUser_${suffix}`,
+      email: `media_user_${suffix}@example.com`,
+      displayName: `MediaUser_${suffix}`,
     })
   })
+
   afterEach(async () => {
-    const mapsToDelete = imageMapIds.splice(0)
+    const eventsToDelete = eventIds.splice(0)
     const assetsToDelete = assetIds.splice(0)
-    await prisma.mediaAsset.deleteMany({ where: { id: { in: assetsToDelete } } })
-    await prisma.imageMap.deleteMany({ where: { id: { in: mapsToDelete } } })
+    const mapsToDelete = imageMapIds.splice(0)
+    if (eventsToDelete.length) {
+      await prisma.eventPoster.deleteMany({ where: { eventId: { in: eventsToDelete } } })
+      await prisma.event.deleteMany({ where: { id: { in: eventsToDelete } } })
+    }
+    if (assetsToDelete.length) {
+      await prisma.mediaAsset.deleteMany({ where: { id: { in: assetsToDelete } } })
+    }
+    if (mapsToDelete.length) {
+      await prisma.imageMap.deleteMany({ where: { id: { in: mapsToDelete } } })
+    }
     await prisma.user.deleteMany({
       where: { uid: { in: [adminUser.user.uid, regularUser.user.uid] } },
     })
@@ -67,167 +78,171 @@ describe('Admin media maintenance API', () => {
     ])
   })
 
-  it('rejects regular users and allows admins to scan', async () => {
+  it('rejects regular users and returns aggregated media overview for admins', async () => {
     const regular = await authenticate(regularUser.user.email, regularUser.plainPassword)
-    const denied = await regular.agent.get('/api/admin/media-maintenance/scan')
+    const denied = await regular.agent.get('/api/admin/media/overview')
     expect(denied.status).toBe(403)
 
     const admin = await authenticate(adminUser.user.email, adminUser.plainPassword)
-    const allowed = await admin.agent.get('/api/admin/media-maintenance/scan').query({ limit: 1 })
+    const allowed = await admin.agent.get('/api/admin/media/overview')
     expect(allowed.status).toBe(200)
     expect(allowed.body.data).toMatchObject({
-      scanned: expect.any(Number),
-      processed: expect.any(Number),
-      skipped: expect.any(Number),
-      failed: expect.any(Number),
+      images: { total: expect.any(Number), local: expect.any(Number) },
+      variants: { byType: { imageMap: expect.any(Object) } },
+      integrity: { total: expect.any(Number) },
+      relations: { unboundMediaAssets: expect.any(Number) },
+      cleanup: { totalOrphanFiles: expect.any(Number) },
     })
   })
 
-  it('keeps dry-run read-only and repairs a completed map with a missing thumbnail', async () => {
+  it('diagnoses and relinks a missing original by MD5, and resolves image references', async () => {
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-    const storageKey = `maintenance-test/${suffix}.jpg`
-    const imageMapId = `maintenance-map-${suffix}`
-    const sourcePath = path.join(uploadsDir, storageKey)
-    storageKeys.push(storageKey)
-    imageMapIds.push(imageMapId)
-    await fs.mkdir(path.dirname(sourcePath), { recursive: true })
-    await sharp({
-      create: { width: 40, height: 40, channels: 3, background: { r: 40, g: 100, b: 160 } },
+    const realKey = `media-relink-test/${suffix}-real.webp`
+    const lostKey = `media-relink-test/${suffix}-lost.webp`
+    const realPath = path.join(uploadsDir, realKey)
+    storageKeys.push(realKey)
+    await fs.mkdir(path.dirname(realPath), { recursive: true })
+    const imgBuf = await sharp({
+      create: { width: 40, height: 40, channels: 3, background: { r: 80, g: 120, b: 200 } },
     })
-      .png()
-      .toFile(sourcePath)
+      .webp()
+      .toBuffer()
+    await fs.writeFile(realPath, imgBuf)
+    const md5 = crypto.createHash('md5').update(imgBuf).digest('hex')
+
+    const imageMapId = `media-relink-map-${suffix}`
+    const assetId = `media-relink-asset-${suffix}`
+    imageMapIds.push(imageMapId)
+    assetIds.push(assetId)
+
     await prisma.imageMap.create({
       data: {
         id: imageMapId,
-        md5: 'abcdefabcdefabcdefabcdefabcdefab',
-        localUrl: `/uploads/${storageKey}`,
+        md5,
+        localUrl: `/uploads/${lostKey}`,
         variantStatus: 'completed',
         thumbnailUrl: null,
       },
     })
-    const claimIds = [`maintenance-claim-a-${suffix}`, `maintenance-claim-b-${suffix}`]
-    assetIds.push(...claimIds)
-    await prisma.mediaAsset.createMany({
-      data: claimIds.map((id) => ({
-        id,
+    await prisma.mediaAsset.create({
+      data: {
+        id: assetId,
         ownerUid: adminUser.user.uid,
         imageMapId,
-        storageKey,
-        publicUrl: `/uploads/${storageKey}`,
-        fileName: `${id}.png`,
-        mimeType: 'image/png',
-        sizeBytes: 100,
-        status: 'ready' as const,
-      })),
-    })
-
-    const { agent, xsrfToken } = await authenticate(adminUser.user.email, adminUser.plainPassword)
-    const dryRun = await agent
-      .post('/api/admin/media-maintenance/repair-thumbnails')
-      .set('X-XSRF-TOKEN', xsrfToken)
-      .send({ mode: 'dry-run', batchSize: 100 })
-    expect(dryRun.status).toBe(200)
-    expect(dryRun.body.data.queued).toBeGreaterThanOrEqual(1)
-    expect(
-      await prisma.imageMap.findUnique({
-        where: { id: imageMapId },
-        select: { variantStatus: true },
-      })
-    ).toMatchObject({ variantStatus: 'completed' })
-
-    const apply = await agent
-      .post('/api/admin/media-maintenance/repair-thumbnails')
-      .set('X-XSRF-TOKEN', xsrfToken)
-      .send({ mode: 'apply', batchSize: 100 })
-    expect(apply.status).toBe(200)
-    expect(apply.body.data.queued).toBe(1)
-
-    const testGenerator = variantGenerator as unknown as {
-      processOnEnqueue: boolean
-      processNext: () => void
-    }
-    testGenerator.processOnEnqueue = true
-    testGenerator.processNext()
-    await vi.waitFor(
-      async () => {
-        const current = await prisma.imageMap.findUnique({
-          where: { id: imageMapId },
-          select: { variantStatus: true, thumbnailUrl: true },
-        })
-        expect(current?.variantStatus).toBe('completed')
-        expect(current?.thumbnailUrl).toBeTruthy()
+        storageKey: lostKey,
+        publicUrl: `/uploads/${lostKey}`,
+        fileName: 'poster.webp',
+        mimeType: 'image/webp',
+        sizeBytes: imgBuf.length,
+        status: 'ready',
       },
-      { timeout: 10000 }
-    )
-    const current = await prisma.imageMap.findUnique({
-      where: { id: imageMapId },
-      select: { thumbnailUrl: true },
     })
-    expect(current?.thumbnailUrl).toBeTruthy()
-    const thumbnailResponse = await request(app).get(current!.thumbnailUrl!)
-    expect(thumbnailResponse.status).toBe(200)
-    expect(thumbnailResponse.headers['content-type']).toContain('image/webp')
 
-    const repeat = await agent
-      .post('/api/admin/media-maintenance/repair-thumbnails')
-      .set('X-XSRF-TOKEN', xsrfToken)
-      .send({ mode: 'apply', batchSize: 100 })
-    expect(repeat.status).toBe(200)
-    expect(repeat.body.data.queued).toBe(0)
-  })
-
-  it('returns skipped for a missing source instead of a server error', async () => {
-    const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-    const imageMapId = `maintenance-missing-${suffix}`
-    imageMapIds.push(imageMapId)
-    await prisma.imageMap.create({
+    const event = await prisma.event.create({
       data: {
-        id: imageMapId,
-        md5: `maintenance-missing-${suffix}`,
-        localUrl: `/uploads/maintenance-test/${suffix}.jpg`,
-        variantStatus: 'completed',
-        thumbnailUrl: null,
+        slug: `relink-event-${suffix}`,
+        title: '集成测试活动海报',
+        location: '测试剧场',
+        content: '测试正文',
+        timeStatus: 'pending',
+        createdByUid: adminUser.user.uid,
       },
     })
-    const { agent, xsrfToken } = await authenticate(adminUser.user.email, adminUser.plainPassword)
-    const response = await agent
-      .post('/api/admin/media-maintenance/repair-thumbnails')
-      .set('X-XSRF-TOKEN', xsrfToken)
-      .send({ mode: 'apply', batchSize: 100 })
+    eventIds.push(event.id)
+    await prisma.eventPoster.create({
+      data: {
+        eventId: event.id,
+        assetId,
+        url: `/uploads/${realKey}`,
+        name: 'poster.webp',
+        sortOrder: 0,
+      },
+    })
 
-    expect(response.status).toBe(200)
-    expect(response.body.data.skippedMissingSource).toBeGreaterThanOrEqual(1)
-    expect(response.body.data.failed).toBe(0)
+    const { agent, xsrfToken } = await authenticate(adminUser.user.email, adminUser.plainPassword)
+
+    // 1. 单图引用溯源应返回可读活动名称
+    const refRes = await agent.get(`/api/image-maps/${imageMapId}/references`)
+    expect(refRes.status).toBe(200)
+    expect(refRes.body.data.references).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'EventPoster',
+          entityTitle: '集成测试活动海报',
+          linkPath: `/events/${event.slug}`,
+        }),
+      ])
+    )
+
+    // 2. 诊断接口应定位到同 MD5 本地文件
+    const diagRes = await agent.get('/api/admin/media/missing-originals')
+    expect(diagRes.status).toBe(200)
+    const found = diagRes.body.data.items.find((item: { id: string }) => item.id === imageMapId)
+    expect(found).toMatchObject({
+      repairStrategy: 'md5_relink',
+      matchedLocalCandidate: {
+        storageKey: realKey,
+        publicUrl: `/uploads/${realKey}`,
+      },
+    })
+
+    // 3. apply 修复后数据库路径恢复一致
+    const repairRes = await agent
+      .post('/api/admin/media/missing-originals/repair')
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ mode: 'apply', strategy: 'md5-relink', targetIds: [imageMapId] })
+    expect(repairRes.status).toBe(200)
+    expect(repairRes.body.data).toMatchObject({ processed: 1, failed: 0 })
+
+    const updatedMap = await prisma.imageMap.findUnique({ where: { id: imageMapId } })
+    const updatedAsset = await prisma.mediaAsset.findUnique({ where: { id: assetId } })
+    expect(updatedMap?.localUrl).toBe(`/uploads/${realKey}`)
+    expect(updatedAsset?.storageKey).toBe(realKey)
   })
 
-  it('requires a super admin and rejects unsafe orphan delete input', async () => {
+  it('requires super admin for orphan delete and lifecycle GC, and rejects unsafe keys', async () => {
     const admin = await authenticate(adminUser.user.email, adminUser.plainPassword)
-    const denied = await admin.agent
-      .post('/api/admin/media-maintenance/orphans/delete')
+    const deniedOrphan = await admin.agent
+      .post('/api/admin/media/cleanup/orphans/delete')
       .set('X-XSRF-TOKEN', admin.xsrfToken)
       .send({ previewToken: 'invalid', storageKeys: ['../secret'] })
-    expect(denied.status).toBe(403)
+    expect(deniedOrphan.status).toBe(403)
+
+    const deniedLifecycle = await admin.agent
+      .post('/api/admin/media/cleanup/lifecycle/run')
+      .set('X-XSRF-TOKEN', admin.xsrfToken)
+      .send({ target: 'expired-sessions' })
+    expect(deniedLifecycle.status).toBe(403)
+
+    const lifecycleList = await admin.agent.get('/api/admin/media/cleanup/lifecycle')
+    expect(lifecycleList.status).toBe(200)
+    expect(lifecycleList.body.data.summary).toMatchObject({
+      expiredUploadSessions: expect.any(Number),
+      retiredMediaTotal: expect.any(Number),
+    })
 
     const superAdmin = await createTestUser({
       role: 'super_admin',
-      email: `maintenance_super_${Date.now()}@example.com`,
-      displayName: `MaintenanceSuper_${Date.now()}`,
+      email: `media_super_${Date.now()}@example.com`,
+      displayName: `MediaSuper_${Date.now()}`,
     })
     try {
       const authenticated = await authenticate(superAdmin.user.email, superAdmin.plainPassword)
       const preview = await authenticated.agent
-        .post('/api/admin/media-maintenance/orphans/preview')
+        .post('/api/admin/media/cleanup/orphans/preview')
         .set('X-XSRF-TOKEN', authenticated.xsrfToken)
-        .send({ batchSize: 1, olderThanHours: 0 })
+        .send({ batchSize: 10, olderThanHours: 0, scope: 'variants' })
       expect(preview.status).toBe(200)
-      const response = await authenticated.agent
-        .post('/api/admin/media-maintenance/orphans/delete')
+      expect(preview.body.data.scope).toBe('variants')
+
+      const unsafe = await authenticated.agent
+        .post('/api/admin/media/cleanup/orphans/delete')
         .set('X-XSRF-TOKEN', authenticated.xsrfToken)
         .send({
           previewToken: preview.body.data.previewToken,
           storageKeys: ['../secret'],
         })
-      expect(response.status).toBe(400)
+      expect(unsafe.status).toBe(400)
     } finally {
       await prisma.user.delete({ where: { uid: superAdmin.user.uid } })
     }

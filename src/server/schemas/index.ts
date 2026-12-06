@@ -49,6 +49,15 @@ export {
   adminBatchEditLocksSchema,
   adminBatchMusicDisplaySchema,
   adminAlbumTrackReorderSchema,
-  adminVariantRebuildSchema,
-  type AdminVariantRebuildInput,
 } from './admin.schema'
+export {
+  mediaRepairBatchSchema,
+  mediaMissingOriginalRepairSchema,
+  mediaOrphanPreviewSchema,
+  mediaOrphanDeleteSchema,
+  mediaHealthRecordsQuerySchema,
+  mediaHealthRecordsCleanupSchema,
+  mediaLifecycleRunSchema,
+  mediaVariantRebuildSchema,
+  type MediaRepairBatchInput,
+} from './media.schema'

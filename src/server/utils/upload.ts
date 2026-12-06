@@ -91,9 +91,12 @@ export function buildUploadPublicUrl(fileName: string): string {
   return `/uploads/${fileName}`
 }
 
-export function resolveUploadPathByStorageKey(storageKey: string): string | null {
+export function resolveUploadPathByStorageKey(
+  storageKey: string,
+  baseDir: string = uploadsDir
+): string | null {
   const normalized = storageKey.replace(/\\/g, '/').replace(/^\/+/, '')
-  const base = path.resolve(uploadsDir)
+  const base = path.resolve(baseDir)
   const target = path.resolve(base, normalized)
   if (target !== base && !target.startsWith(`${base}${path.sep}`)) {
     return null

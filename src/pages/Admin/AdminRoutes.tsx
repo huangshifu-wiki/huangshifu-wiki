@@ -12,9 +12,12 @@ import AdminLocks from './AdminLocks'
 import AdminLogs from './AdminLogs'
 import AdminToolPage from './AdminToolPage'
 import AdminDiskMonitor from './AdminDiskMonitor'
-import AdminVariantManager from './AdminVariantManager'
 import AdminSettings from './AdminSettings'
-import AdminMaintenance from './AdminMaintenance'
+import AdminMediaOverview from './media/AdminMediaOverview'
+import AdminMediaLibrary from './media/AdminMediaLibrary'
+import AdminMediaVariants from './media/AdminMediaVariants'
+import AdminMediaRepair from './media/AdminMediaRepair'
+import AdminMediaCleanup from './media/AdminMediaCleanup'
 import NotFound from '../NotFound'
 import { usePublicFeatures } from '../../hooks/usePublicFeatures'
 
@@ -60,12 +63,14 @@ const adminRoutes = (
         </RouteGuard>
       }
     />
-    <Route path="/admin/images" element={<AdminToolPage type="images" />} />
+    <Route path="/admin/media" element={<AdminMediaOverview />} />
+    <Route path="/admin/media/library" element={<AdminMediaLibrary />} />
+    <Route path="/admin/media/variants" element={<AdminMediaVariants />} />
+    <Route path="/admin/media/repair" element={<AdminMediaRepair />} />
+    <Route path="/admin/media/cleanup" element={<AdminMediaCleanup />} />
     <Route path="/admin/sensitive_check" element={<AdminToolPage type="sensitive_check" />} />
     <Route path="/admin/markdown_links" element={<AdminToolPage type="markdown_links" />} />
     <Route path="/admin/disk-monitor" element={<AdminDiskMonitor />} />
-    <Route path="/admin/variant-manager" element={<AdminVariantManager />} />
-    <Route path="/admin/maintenance" element={<AdminMaintenance />} />
     <Route
       path="/admin/settings"
       element={

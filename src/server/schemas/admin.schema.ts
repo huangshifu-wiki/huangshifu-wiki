@@ -200,18 +200,3 @@ export const adminAlbumTrackReorderSchema = z
       })
     })
   })
-
-export const adminVariantRebuildSchema = z.object({
-  type: z.enum(['imageMap', 'songCover', 'albumCover', 'all']).default('imageMap'),
-  scope: z.enum(['all', 'failed', 'missing', 'outdated']).default('missing'),
-  batchSize: z
-    .number()
-    .int('batchSize must be an integer between 1 and 1000')
-    .min(1, 'batchSize must be an integer between 1 and 1000')
-    .max(1000, 'batchSize must be an integer between 1 and 1000')
-    .default(50),
-  dryRun: z.boolean().default(false),
-  force: z.boolean().default(false),
-})
-
-export type AdminVariantRebuildInput = z.infer<typeof adminVariantRebuildSchema>

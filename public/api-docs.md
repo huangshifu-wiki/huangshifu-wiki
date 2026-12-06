@@ -3925,6 +3925,20 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/REPLAC
 
 <a id="api-post-api-image-maps-migrate-to-s3"></a>
 
+<a id="api-get-api-image-maps-id-references"></a>
+
+### GET /api/image-maps/:id/references
+
+- 用途：查询单张规范图片的全站业务引用溯源与关联上传资源。
+- 权限：管理员。
+- 参数契约：path id 必填 string；query 无；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_image_maps_id_references`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 401, 403, 404, 500。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/REPLACE_ID/references"
+```
+
 ### POST /api/image-maps/migrate-to-s3
 
 - 用途：创建/提交/触发 image maps / migrate to s3；目标资源与完整业务约束见第 13 章「搜索、地区与 EXIF」。
@@ -4202,104 +4216,6 @@ DELETE /api/admin/:tab/:id/permanent 是不可逆硬删除，仅管理员；包�
 - /api/config/s3/presign-upload|presign-download/*key|presign-delete/*key 与 /api/s3 同业务实现，详见对应逐接口条目。
 
 ### 逐接口契约（89 项）
-
-<a id="api-get-api-admin-media-maintenance-scan"></a>
-
-### GET /api/admin/media-maintenance/scan
-
-- 用途：读取 admin / media maintenance / scan；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query mode 可选 strict|business，默认 "strict"；limit 可选 integer；type 可选 all|gallery|song|album，默认 "all"；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_maintenance_scan`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media-maintenance/scan?mode=strict&limit=100&type=all"
-```
-
-<a id="api-post-api-admin-media-maintenance-reconcile"></a>
-
-### POST /api/admin/media-maintenance/reconcile
-
-- 用途：创建/提交/触发 admin / media maintenance / reconcile；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：mode 可选 dry-run|apply，默认 "dry-run"；cursor 可选 string ≤1024 字符；batchSize 可选 integer，最小 1，最大 100；type 可选 all|gallery|song|album，默认 "all"。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_maintenance_reconcile`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"mode":"dry-run","batchSize":100,"type":"all"}' "$BASE_URL/api/admin/media-maintenance/reconcile"
-```
-
-<a id="api-post-api-admin-media-maintenance-bind-legacy"></a>
-
-### POST /api/admin/media-maintenance/bind-legacy
-
-- 用途：创建/提交/触发 admin / media maintenance / bind legacy；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：mode 可选 dry-run|apply，默认 "dry-run"；cursor 可选 string ≤1024 字符；batchSize 可选 integer，最小 1，最大 100；type 可选 all|gallery|song|album，默认 "all"。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_maintenance_bind_legacy`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"mode":"dry-run","batchSize":100,"type":"all"}' "$BASE_URL/api/admin/media-maintenance/bind-legacy"
-```
-
-<a id="api-post-api-admin-media-maintenance-localize"></a>
-
-### POST /api/admin/media-maintenance/localize
-
-- 用途：创建/提交/触发 admin / media maintenance / localize；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：mode 可选 dry-run|apply，默认 "dry-run"；cursor 可选 string ≤1024 字符；batchSize 可选 integer，最小 1，最大 100；type 可选 all|gallery|song|album，默认 "all"。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_maintenance_localize`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"mode":"dry-run","batchSize":100,"type":"all"}' "$BASE_URL/api/admin/media-maintenance/localize"
-```
-
-<a id="api-post-api-admin-media-maintenance-repair-thumbnails"></a>
-
-### POST /api/admin/media-maintenance/repair-thumbnails
-
-- 用途：创建/提交/触发 admin / media maintenance / repair thumbnails；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：mode 可选 dry-run|apply，默认 "dry-run"；cursor 可选 string ≤1024 字符；batchSize 可选 integer，最小 1，最大 100；type 可选 all|gallery|song|album，默认 "all"。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_maintenance_repair_thumbnails`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"mode":"dry-run","batchSize":100,"type":"all"}' "$BASE_URL/api/admin/media-maintenance/repair-thumbnails"
-```
-
-<a id="api-post-api-admin-media-maintenance-orphans-preview"></a>
-
-### POST /api/admin/media-maintenance/orphans/preview
-
-- 用途：创建/提交/触发 admin / media maintenance / orphans；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：cursor 可选 string ≤1024 字符；batchSize 可选 integer，最小 1，最大 100；olderThanHours 可选 number，最小 0，最大 8760；includeVariants 可选 boolean。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_maintenance_orphans_preview`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"batchSize":100,"olderThanHours":1,"includeVariants":false}' "$BASE_URL/api/admin/media-maintenance/orphans/preview"
-```
-
-<a id="api-post-api-admin-media-maintenance-orphans-delete"></a>
-
-### POST /api/admin/media-maintenance/orphans/delete
-
-- 用途：创建/提交/触发 admin / media maintenance / orphans；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：超级管理员。
-- 参数契约：path 无；query 无；application/json：previewToken 必填 string，1–32768 字符；storageKeys 必填 string[]，1–100 项，每项 1–512 字符；拒绝未知字段。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_maintenance_orphans_delete`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。ZodError 400；batchSize/limit 超上限 413；MediaMaintenanceRequestError 返回其 statusCode。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"previewToken":"REPLACE_WITH_PREVIEW_TOKEN","storageKeys":["REPLACE_WITH_PREVIEW_STORAGE_KEY"]}' "$BASE_URL/api/admin/media-maintenance/orphans/delete"
-```
 
 <a id="api-get-api-admin-review-queue-count"></a>
 
@@ -4848,34 +4764,6 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/admin/REPLACE_TAB
 curl --fail-with-body -X DELETE -H "$AUTH_HEADER" "$BASE_URL/api/admin/REPLACE_TAB/REPLACE_ID/permanent"
 ```
 
-<a id="api-get-api-admin-media-health-scan"></a>
-
-### GET /api/admin/media-health/scan
-
-- 用途：读取 admin / media health / scan；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query mode 可选 string；limit 可选 string；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_health_scan`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 401, 403, 429。HTTP 400/401/403 分支；触发条件见领域说明。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media-health/scan?limit=100"
-```
-
-<a id="api-post-api-admin-media-health-cleanup"></a>
-
-### POST /api/admin/media-health/cleanup
-
-- 用途：创建/提交/触发 admin / media health / cleanup；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：targets 可选 object[]；mode 可选 string。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_health_cleanup`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429。HTTP 400: 请选择要清理的媒体记录。
-
-```bash
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"targets":[{"recordType":"imageMap","id":"REPLACE_WITH_IMAGE_MAP_ID"}],"mode":"dry-run"}' "$BASE_URL/api/admin/media-health/cleanup"
-```
-
 <a id="api-get-api-admin-dashboard"></a>
 
 ### GET /api/admin/dashboard
@@ -5098,77 +4986,6 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/admin/disk/monito
 
 ```bash
 curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/admin/disk/monitor/resume"
-```
-
-<a id="api-get-api-admin-variants-stats"></a>
-
-### GET /api/admin/variants/stats
-
-- 用途：读取 admin / variants / stats；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_variants_stats`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>、<code>timestamp</code>。
-- HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: Failed to get variant generator stats。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/variants/stats"
-```
-
-<a id="api-get-api-admin-cloud-sync-stats"></a>
-
-### GET /api/admin/cloud-sync/stats
-
-- 用途：读取 admin / cloud sync / stats；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_cloud_sync_stats`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>、<code>lskyProAvailable</code>、<code>timestamp</code>。
-- HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: Failed to get cloud sync stats。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/cloud-sync/stats"
-```
-
-<a id="api-post-api-admin-rebuild-all-variants"></a>
-
-### POST /api/admin/rebuild-all-variants
-
-- 用途：创建/提交/触发 admin / rebuild all variants；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；application/json：type 可选 "imageMap"|"songCover"|"albumCover"|"all"；scope 可选 "all"|"failed"|"missing"|"outdated"；batchSize 可选 number；dryRun 必填 boolean；force 可选 boolean。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_rebuild_all_variants`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>jobId</code>、<code>status</code>、<code>summary</code>、<code>message</code>、<code>timestamp</code>、<code>estimatedTimeSeconds</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429, 500。HTTP 400: batchSize must be an integer between 1 and 1000 / dryRun and force must be boolean values；HTTP 500: Failed to initiate variant rebuild。
-
-```bash
-# Resource-intensive or external side effect; use only in an isolated service environment.
-curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"type":"imageMap","scope":"missing","batchSize":1,"dryRun":true,"force":false}' "$BASE_URL/api/admin/rebuild-all-variants"
-```
-
-<a id="api-get-api-admin-rebuild-status-jobid"></a>
-
-### GET /api/admin/rebuild-status/:jobId
-
-- 用途：读取 admin / rebuild status；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path jobId 必填 string；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_rebuild_status_jobId`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>jobId</code>、<code>status</code>、<code>queueLength</code>、<code>processingCount</code>、<code>completedToday</code>、<code>failedToday</code>、<code>timestamp</code>。
-- HTTP 状态/失败：200, 401, 403, 429。HTTP 401/403 分支；触发条件见领域说明。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/rebuild-status/REPLACE_JOBID"
-```
-
-<a id="api-get-api-admin-cleanup-stats"></a>
-
-### GET /api/admin/cleanup/stats
-
-- 用途：读取 admin / cleanup / stats；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_cleanup_stats`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>、<code>timestamp</code>。
-- HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: Failed to get variant statistics。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/cleanup/stats"
 ```
 
 <a id="api-get-api-config-gallery-access"></a>
@@ -5727,4 +5544,214 @@ curl --fail-with-body -X POST -H 'Content-Type: application/json' --data '{"disp
 
 ```bash
 unset API_KEY AUTH_HEADER
+```
+
+<a id="api-get-api-admin-media-overview"></a>
+
+### GET /api/admin/media/overview
+
+- 用途：获取媒体总览体检快照；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_overview`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media/overview"
+```
+
+<a id="api-get-api-admin-media-cloud-sync-stats"></a>
+
+### GET /api/admin/media/cloud-sync/stats
+
+- 用途：获取云同步队列与存储能力状态；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_cloud_sync_stats`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media/cloud-sync/stats"
+```
+
+<a id="api-get-api-admin-media-variants-stats"></a>
+
+### GET /api/admin/media/variants/stats
+
+- 用途：获取三类变体统计与孤儿变体计数；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query includeOrphans 可选 0|1|true|false；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_variants_stats`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media/variants/stats"
+```
+
+<a id="api-post-api-admin-media-variants-rebuild"></a>
+
+### POST /api/admin/media/variants/rebuild
+
+- 用途：批量或单条变体预览与重建；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：type/scope/batchSize/dryRun/force/targetId。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_variants_rebuild`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/variants/rebuild"
+```
+
+<a id="api-get-api-admin-media-missing-originals"></a>
+
+### GET /api/admin/media/missing-originals
+
+- 用途：诊断本地缺失原图与自愈途径；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_missing_originals`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media/missing-originals"
+```
+
+<a id="api-post-api-admin-media-missing-originals-repair"></a>
+
+### POST /api/admin/media/missing-originals/repair
+
+- 用途：预览或执行缺失原图自愈；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：mode/strategy/targetIds。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_missing_originals_repair`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/missing-originals/repair"
+```
+
+<a id="api-post-api-admin-media-repair-reconcile"></a>
+
+### POST /api/admin/media/repair/reconcile
+
+- 用途：规范化媒体关系并收敛旧 URL；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：mode/cursor/batchSize/type。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_repair_reconcile`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/repair/reconcile"
+```
+
+<a id="api-post-api-admin-media-repair-bind-legacy"></a>
+
+### POST /api/admin/media/repair/bind-legacy
+
+- 用途：绑定历史媒体记录；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：mode/cursor/batchSize/type。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_repair_bind_legacy`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/repair/bind-legacy"
+```
+
+<a id="api-post-api-admin-media-repair-localize"></a>
+
+### POST /api/admin/media/repair/localize
+
+- 用途：本地化远程图片；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：mode/cursor/batchSize/type。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_repair_localize`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/repair/localize"
+```
+
+<a id="api-get-api-admin-media-cleanup-records"></a>
+
+### GET /api/admin/media/cleanup/records
+
+- 用途：扫描缺失与未使用的媒体数据库记录；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query mode/limit；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_cleanup_records`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media/cleanup/records"
+```
+
+<a id="api-post-api-admin-media-cleanup-records"></a>
+
+### POST /api/admin/media/cleanup/records
+
+- 用途：安全软清理未使用的媒体数据库记录；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：mode/targets。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_cleanup_records`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/cleanup/records"
+```
+
+<a id="api-post-api-admin-media-cleanup-orphans-preview"></a>
+
+### POST /api/admin/media/cleanup/orphans/preview
+
+- 用途：预览磁盘孤儿文件（原图/孤儿变体/封面缩略图）；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；application/json：cursor/batchSize/olderThanHours/scope。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_cleanup_orphans_preview`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/cleanup/orphans/preview"
+```
+
+<a id="api-post-api-admin-media-cleanup-orphans-delete"></a>
+
+### POST /api/admin/media/cleanup/orphans/delete
+
+- 用途：物理删除当前预览批次中的孤儿文件；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：超级管理员。
+- 参数契约：path 无；query 无；application/json：previewToken/storageKeys。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_cleanup_orphans_delete`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/cleanup/orphans/delete"
+```
+
+<a id="api-get-api-admin-media-cleanup-lifecycle"></a>
+
+### GET /api/admin/media/cleanup/lifecycle
+
+- 用途：查询过期上传会话、退役媒体与外部图床待清理清单；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：管理员。
+- 参数契约：path 无；query 无；无请求体。详见 [OpenAPI 规范](/openapi.json) 的 `get_api_admin_media_cleanup_lifecycle`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/media/cleanup/lifecycle"
+```
+
+<a id="api-post-api-admin-media-cleanup-lifecycle-run"></a>
+
+### POST /api/admin/media/cleanup/lifecycle/run
+
+- 用途：手动执行过期会话清理与退役媒体回收；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
+- 权限：超级管理员。
+- 参数契约：path 无；query 无；application/json：target/includeGracePeriod。详见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_media_cleanup_lifecycle_run`。
+- 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>。
+- HTTP 状态/失败：200, 400, 401, 403, 409, 413, 429。
+
+```bash
+curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{}' "$BASE_URL/api/admin/media/cleanup/lifecycle/run"
 ```

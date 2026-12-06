@@ -275,6 +275,62 @@ export interface MediaHealthReference {
   id?: string
   field: string
   value: string
+  sourceLabel?: string
+  entityTitle?: string | null
+  displayLabel?: string
+  linkPath?: string | null
+}
+
+export interface EnrichedMediaReference extends MediaHealthReference {
+  sourceLabel: string
+  entityTitle: string | null
+  displayLabel: string
+  linkPath: string | null
+}
+
+export interface ImageMapReferenceDetail {
+  imageMapId: string
+  md5: string
+  localUrl: string
+  s3Url: string | null
+  externalUrl: string | null
+  thumbnailUrl: string | null
+  mediaAssets: Array<{
+    id: string
+    ownerUid: string
+    ownerName: string | null
+    fileName: string
+    storageKey: string | null
+    publicUrl: string | null
+    status: string
+    createdAt: string
+  }>
+  references: EnrichedMediaReference[]
+}
+
+export interface ImageMapListItem {
+  id: string
+  md5: string
+  localUrl: string
+  externalUrl?: string | null
+  s3Url?: string | null
+  thumbnailUrl?: string | null
+  storageType?: 'local' | 's3' | 'external'
+  blurhash?: string | null
+  thumbhash?: string | null
+  variantStatus?: string
+  cloudSyncStatus?: string
+  localFileMissing?: boolean
+  thumbnailFileMissing?: boolean
+  createdAt: string
+}
+
+export interface ImageMapStats {
+  total: number
+  stats: { local: number; external: number; s3: number }
+  missingBlurhash?: number
+  missingThumbnail?: number
+  pendingS3Migration?: number
 }
 
 export interface MediaHealthMissingLocalFile {
@@ -892,15 +948,20 @@ export interface VariantStats extends AdminDashboardVariantStats {
     songCover: VariantTypeStats
     albumCover: VariantTypeStats
   }
+  orphanVariantDirectories?: number
+  orphanVariantFiles?: number
+  orphanMusicCoverThumbnails?: number
 }
 
-export interface VariantCleanupStats {
-  totalImages: number
-  completedVariants: number
-  failedVariants: number
-  pendingOrProcessing: number
-  missingVariantFiles: number
-  estimatedOrphanedDirectories: number
+export interface CloudSyncAdminStats {
+  queueLength: number
+  processingCount: number
+  completedToday: number
+  failedToday: number
+  averageProcessingTime: number
+  lskyProAvailable: boolean
+  s3Enabled: boolean
+  pendingS3Migration: number
 }
 
 export interface VariantRebuildBreakdown {
@@ -1027,14 +1088,10 @@ export interface TextSearchResponse {
 export type MediaMaintenanceMode = 'dry-run' | 'apply'
 export type MediaMaintenanceType = 'all' | 'gallery' | 'song' | 'album'
 export type MediaMaintenanceOperation =
-  | 'scan'
-  | 'reconcile'
-  | 'bind-legacy'
-  | 'localize'
-  | 'repair-thumbnails'
-  | 'orphans/preview'
-  | 'orphans/delete'
+  'reconcile' | 'bind-legacy' | 'localize' | 'orphans/preview' | 'orphans/delete'
 export type MediaMaintenanceResultMode = MediaMaintenanceMode | 'strict' | 'business'
+export type MediaOrphanScope = 'all' | 'originals' | 'variants'
+export type MediaOrphanKind = 'original' | 'variant' | 'music-cover-thumbnail'
 
 export interface MediaMaintenanceDetail {
   id: string
@@ -1060,24 +1117,10 @@ export interface MediaMaintenanceBatchResult {
   conflicts?: number
 }
 
-export interface MediaMaintenanceScanResult extends MediaMaintenanceBatchResult {
-  counts: {
-    unboundMediaAssets: number
-    legacyUrlOnlyRecords: number
-    missingThumbnails: number
-    remoteCandidates: number
-    orphanFiles: number
-    orphanBytes: number
-    sharedImageMaps: number
-    activeUploadSessions: number
-    missingLocalFiles: number
-    retiredMedia: number
-  }
-  health: MediaHealthScanResult
-}
-
 export interface MediaMaintenanceOrphanEntry {
   storageKey: string
+  kind: MediaOrphanKind
+  previewUrl: string
   sizeBytes: number
   mtimeMs: number
   sha256: string
@@ -1088,9 +1131,176 @@ export interface MediaMaintenanceOrphanPreview extends MediaMaintenanceBatchResu
   storageKeys: string[]
   entries: MediaMaintenanceOrphanEntry[]
   totalBytes: number
-  includeVariants: boolean
+  scope: MediaOrphanScope
 }
+
 export interface MediaMaintenanceOrphanDelete extends MediaMaintenanceBatchResult {
   deletedBytes: number
   deletedKeys: string[]
+}
+
+export type MissingOriginalRepairStrategy = 'md5_relink' | 'remote_restore' | 'unrecoverable'
+
+export interface MissingOriginalDiagnosisItem {
+  recordType: 'imageMap' | 'mediaAsset'
+  id: string
+  md5: string | null
+  expectedLocalUrl: string
+  expectedStorageKey: string | null
+  repairStrategy: MissingOriginalRepairStrategy
+  matchedLocalCandidate?: {
+    storageKey: string
+    publicUrl: string
+    sizeBytes: number
+    fromReference: boolean
+  }
+  remoteFallback?: {
+    source: 's3' | 'external'
+    url: string
+  }
+  residualThumbnail?: {
+    url: string
+    sizeBytes: number
+  }
+  references: EnrichedMediaReference[]
+  canSoftCleanup: boolean
+}
+
+export interface MissingOriginalDiagnosisSummary {
+  total: number
+  repairableByMd5: number
+  recoverableFromRemote: number
+  unrecoverable: number
+  withResidualThumbnail: number
+}
+
+export interface MediaRelationCounts {
+  unboundMediaAssets: number
+  legacyUrlOnlyRecords: number
+  remoteCandidates: number
+  remoteByType: {
+    gallery: number
+    song: number
+    album: number
+    other: number
+  }
+}
+
+export interface MissingOriginalDiagnosisResult {
+  generatedAt: string
+  summary: MissingOriginalDiagnosisSummary
+  items: MissingOriginalDiagnosisItem[]
+  relationCounts?: MediaRelationCounts
+}
+
+export interface MissingOriginalRepairDetail {
+  id: string
+  status: 'processed' | 'skipped' | 'failed'
+  strategy: 'md5-relink' | 'remote-restore' | 'none'
+  reason: string
+  repairedUrl?: string
+}
+
+export interface MissingOriginalRepairResult {
+  mode: 'dry-run' | 'apply'
+  strategy: 'auto' | 'md5-relink' | 'remote-restore'
+  scanned: number
+  processed: number
+  skipped: number
+  failed: number
+  details: MissingOriginalRepairDetail[]
+}
+
+export interface MediaLifecycleOverview {
+  expiredUploadSessions: Array<{
+    id: string
+    ownerUid: string
+    status: string
+    uploadedFiles: number
+    expiresAt: string
+  }>
+  retiredMedia: Array<{
+    id: string
+    localUrl: string
+    s3Url: string | null
+    externalUrl: string | null
+    retiredAt: string
+    readyForGc: boolean
+  }>
+  externalObjectsPendingManualCleanup: Array<{
+    id: string
+    url: string
+    retiredAt: string
+  }>
+  summary: {
+    expiredUploadSessions: number
+    retiredMediaTotal: number
+    retiredMediaReady: number
+    retiredMediaInGrace: number
+    externalObjectsPendingManualCleanup: number
+  }
+}
+
+export interface MediaLifecycleRunStepResult {
+  processed: number
+  succeeded: number
+  skipped: number
+  failed: number
+  errors: string[]
+  externalObjectsPendingManualCleanup: string[]
+}
+
+export interface MediaLifecycleRunResponse {
+  target: 'expired-sessions' | 'retired-media' | 'all'
+  includeGracePeriod: boolean
+  expiredSessions: MediaLifecycleRunStepResult | null
+  retiredMedia: MediaLifecycleRunStepResult | null
+}
+
+export interface MediaOverviewData {
+  generatedAt: string
+  images: {
+    total: number
+    local: number
+    s3: number
+    external: number
+    missingBlurhash: number
+    missingThumbnail: number
+    pendingS3Migration: number
+  }
+  cloudSync: CloudSyncAdminStats
+  variants: VariantStats
+  integrity: MissingOriginalDiagnosisSummary
+  relations: MediaRelationCounts
+  cleanup: {
+    unusedMediaAssets: number
+    unusedImageMaps: number
+    cleanupCandidates: number
+    blockedRecords: number
+    activeUploadSessions: number
+    sharedImageMaps: number
+    orphanOriginalFiles: number
+    orphanOriginalBytes: number
+    orphanVariantDirectories: number
+    orphanVariantFiles: number
+    orphanVariantBytes: number
+    orphanMusicCoverThumbnails: number
+    orphanMusicCoverThumbnailBytes: number
+    totalOrphanFiles: number
+    totalOrphanBytes: number
+    expiredUploadSessions: number
+    retiredMediaTotal: number
+    retiredMediaReady: number
+    retiredMediaInGrace: number
+    externalObjectsPendingManualCleanup: number
+  }
+  disk: {
+    status: 'healthy' | 'warning' | 'critical'
+    totalSpaceGB: number
+    freeSpaceGB: number
+    usedSpaceGB: number
+    usagePercent: number
+    uploadsDir: { fileCount: number; totalSizeMB: number } | null
+    variantsDir: { fileCount: number; totalSizeMB: number } | null
+  } | null
 }

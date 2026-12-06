@@ -18,29 +18,22 @@ const defaultVariantStats = {
     songCover: { total: 40, completed: 40, failed: 0, pending: 0, missingFile: 0 },
     albumCover: { total: 12, completed: 11, failed: 1, pending: 0, missingFile: 0 },
   },
-}
-
-const defaultCleanupStats = {
-  totalImages: 186,
-  completedVariants: 186,
-  failedVariants: 0,
-  pendingOrProcessing: 0,
-  missingVariantFiles: 3,
-  estimatedOrphanedDirectories: 2,
+  orphanVariantDirectories: 2,
+  orphanVariantFiles: 2,
+  orphanMusicCoverThumbnails: 0,
 }
 
 beforeEach(async () => {
   api = await createAppApi()
-  api.json('/api/admin/variants/stats', { success: true, data: defaultVariantStats })
-  api.json('/api/admin/cleanup/stats', { success: true, data: defaultCleanupStats })
+  api.json('/api/admin/media/variants/stats', { success: true, data: defaultVariantStats })
 })
 
 afterEach(async () => closeAppApi(api))
 
-describe('AdminVariantManager', () => {
-  it('展示本地文件缺失告警与各类型健康统计，支持无副作用预览影响范围', async () => {
+describe('AdminMediaVariants', () => {
+  it('展示本地文件缺失告警、各类型健康统计与孤儿变体清理引导，支持无副作用预览', async () => {
     const receivedBodies: Array<Record<string, unknown>> = []
-    api.handlers.set('/api/admin/rebuild-all-variants', async (req, res) => {
+    api.handlers.set('/api/admin/media/variants/rebuild', async (req, res) => {
       const body = await readBody(req)
       receivedBodies.push(body)
       res.setHeader('Content-Type', 'application/json')
@@ -60,14 +53,16 @@ describe('AdminVariantManager', () => {
       )
     })
 
-    renderAppAt('/admin/variant-manager')
+    renderAppAt('/admin/media/variants')
 
-    // 应展示本地文件缺失的告警与卡片标识
     expect(await screen.findByText('检测到需要关注的变体异常', {}, { timeout: 5000 })).toBeVisible()
     expect(screen.getByText('缺失 3 个文件')).toBeVisible()
     expect(screen.getByText('1 条失败')).toBeVisible()
+    expect(screen.getByRole('link', { name: /孤儿变体目录：2/ })).toHaveAttribute(
+      'href',
+      '/admin/media/cleanup?tab=orphans&scope=variants'
+    )
 
-    // 点击预览影响范围：不弹确认框、发送 dryRun=true 且 force=false
     fireEvent.click(screen.getByRole('button', { name: '预览影响范围' }))
 
     expect(await screen.findByText('预览结果（未入队）')).toBeVisible()
@@ -83,7 +78,7 @@ describe('AdminVariantManager', () => {
 
   it('选择强制全部重建并确认执行时必须附带 force=true 与所选目标类型', async () => {
     const receivedBodies: Array<Record<string, unknown>> = []
-    api.handlers.set('/api/admin/rebuild-all-variants', async (req, res) => {
+    api.handlers.set('/api/admin/media/variants/rebuild', async (req, res) => {
       const body = await readBody(req)
       receivedBodies.push(body)
       res.setHeader('Content-Type', 'application/json')
@@ -104,14 +99,12 @@ describe('AdminVariantManager', () => {
       )
     })
 
-    renderAppAt('/admin/variant-manager')
+    renderAppAt('/admin/media/variants')
 
     await screen.findByText('批量重建工作台', {}, { timeout: 5000 })
 
-    // 切换目标类型为全部资源，策略为强制全部重建
     fireEvent.click(screen.getByRole('button', { name: '全部资源' }))
     fireEvent.click(screen.getByRole('button', { name: '强制全部重建' }))
-
     fireEvent.click(screen.getByRole('button', { name: '执行强制全部重建' }))
 
     const confirmDialog = await screen.findByRole('alertdialog', { name: '确认强制全部重建' })

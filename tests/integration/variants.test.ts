@@ -95,10 +95,11 @@ describe('Admin variant engine API', () => {
       adminUser.plainPassword
     )
 
-    const beforeQueueLength = (await agent.get('/api/admin/variants/stats')).body.data.queueLength
+    const beforeQueueLength = (await agent.get('/api/admin/media/variants/stats')).body.data
+      .queueLength
 
     const rebuildResponse = await agent
-      .post('/api/admin/rebuild-all-variants')
+      .post('/api/admin/media/variants/rebuild')
       .set('X-XSRF-TOKEN', xsrfToken)
       .send({ type: 'songCover', scope: 'missing', dryRun: true })
 
@@ -110,10 +111,10 @@ describe('Admin variant engine API', () => {
     )
 
     // dryRun 不得把任务放进变体队列
-    const queueLength = (await agent.get('/api/admin/variants/stats')).body.data.queueLength
+    const queueLength = (await agent.get('/api/admin/media/variants/stats')).body.data.queueLength
     expect(queueLength).toBe(beforeQueueLength)
 
-    const statsResponse = await agent.get('/api/admin/variants/stats')
+    const statsResponse = await agent.get('/api/admin/media/variants/stats')
 
     expect(statsResponse.status).toBe(200)
     expect(statsResponse.body.data).toMatchObject({
@@ -147,7 +148,7 @@ describe('Admin variant engine API', () => {
     )
 
     const response = await agent
-      .post('/api/admin/rebuild-all-variants')
+      .post('/api/admin/media/variants/rebuild')
       .set('X-XSRF-TOKEN', xsrfToken)
       .send({ type: 'bogus' })
 
@@ -171,7 +172,7 @@ describe('Admin variant engine API', () => {
     )
 
     const response = await agent
-      .post('/api/admin/rebuild-all-variants')
+      .post('/api/admin/media/variants/rebuild')
       .set('X-XSRF-TOKEN', xsrfToken)
       .send({ scope: 'missing', dryRun: true })
 
@@ -231,7 +232,7 @@ describe('Admin variant engine API', () => {
     )
 
     const rebuildResponse = await agent
-      .post('/api/admin/rebuild-all-variants')
+      .post('/api/admin/media/variants/rebuild')
       .set('X-XSRF-TOKEN', xsrfToken)
       .send({ type: 'imageMap', scope: 'missing', dryRun: true })
 
@@ -240,14 +241,22 @@ describe('Admin variant engine API', () => {
 
     // 强制全部重建（force=true）应扫描包含 completed 在内的全部未删除记录
     const forceAllResponse = await agent
-      .post('/api/admin/rebuild-all-variants')
+      .post('/api/admin/media/variants/rebuild')
       .set('X-XSRF-TOKEN', xsrfToken)
       .send({ type: 'imageMap', scope: 'all', force: true, dryRun: true })
 
     expect(forceAllResponse.status).toBe(200)
     expect(forceAllResponse.body.summary.breakdown.forceOverwrite).toBeGreaterThanOrEqual(3)
 
-    // 统计与清理统计接口应同步上报缺失本地变体文件数量，且 completed + thumbnailUrl: null 不计入 completed
+    // 单图重建 dryRun（供图片资源库单图重建使用）
+    const singleRebuild = await agent
+      .post('/api/admin/media/variants/rebuild')
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ type: 'imageMap', targetId: missingId, dryRun: true })
+    expect(singleRebuild.status).toBe(200)
+    expect(singleRebuild.body.summary.totalScanned).toBe(1)
+
+    // 统一变体统计接口应上报缺失本地变体文件与孤儿变体计数，且 completed + thumbnailUrl: null 不计入 completed
     const nullThumbCompletedId = `test-variants-completed-null-${suffix}`
     await prisma.imageMap.create({
       data: {
@@ -259,17 +268,11 @@ describe('Admin variant engine API', () => {
       },
     })
 
-    const [statsRes, cleanupStatsRes] = await Promise.all([
-      agent.get('/api/admin/variants/stats'),
-      agent.get('/api/admin/cleanup/stats'),
-    ])
+    const statsRes = await agent.get('/api/admin/media/variants/stats')
     expect(statsRes.status).toBe(200)
     expect(statsRes.body.data.byType.imageMap.missingFile).toBeGreaterThanOrEqual(1)
-    expect(statsRes.body.data.byType.imageMap.completed).toBe(
-      cleanupStatsRes.body.data.completedVariants
-    )
     expect(statsRes.body.data.byType.imageMap.pending).toBeGreaterThanOrEqual(1)
-    expect(cleanupStatsRes.status).toBe(200)
-    expect(cleanupStatsRes.body.data.missingVariantFiles).toBeGreaterThanOrEqual(1)
+    expect(statsRes.body.data.orphanVariantDirectories).toEqual(expect.any(Number))
+    expect(statsRes.body.data.orphanMusicCoverThumbnails).toEqual(expect.any(Number))
   })
 })

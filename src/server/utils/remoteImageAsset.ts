@@ -1,4 +1,6 @@
+import dns from 'node:dns/promises'
 import fs from 'fs/promises'
+import net from 'node:net'
 import path from 'path'
 import sharp from 'sharp'
 
@@ -29,12 +31,13 @@ type LocalizeRemoteImageOptions = {
   requireOwner?: boolean
 }
 
-const IMAGE_EXTENSION_BY_FORMAT: Record<string, string> = {
+export const IMAGE_EXTENSION_BY_FORMAT: Record<string, string> = {
   jpeg: '.jpg',
   jpg: '.jpg',
   png: '.png',
   webp: '.webp',
   gif: '.gif',
+  bmp: '.bmp',
   heif: '.heic',
   avif: '.avif',
   tiff: '.tiff',
@@ -109,13 +112,84 @@ async function resolveMediaAssetOwnerUid(ownerUid: string | undefined, requireOw
   return user.uid
 }
 
-async function downloadRemoteImageBuffer(url: URL) {
-  const response = await fetch(url, {
+function isPrivateOrBlockedIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number)
+    const [a, b] = parts
+    if (a === 0 || a === 10 || a === 127) return true
+    if (a === 100 && b >= 64 && b <= 127) return true // CGNAT
+    if (a === 169 && b === 254) return true // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a >= 224) return true // multicast / reserved
+    return false
+  }
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase()
+    if (lower === '::' || lower === '::1') return true
+    if (lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true
+    if (lower.startsWith('::ffff:')) {
+      return isPrivateOrBlockedIp(lower.slice('::ffff:'.length))
+    }
+    return false
+  }
+  return true
+}
+
+/**
+ * 校验远端回拉 URL 的安全性，拦截非 HTTP(S) 协议和内网/回环/元数据地址
+ */
+export async function assertSafeRemoteRestoreUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl.trim())
+  } catch {
+    throw new Error('远端图片 URL 格式无效')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('仅支持 HTTP/HTTPS 远端地址')
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('禁止访问内网或本地主机地址')
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrBlockedIp(host)) throw new Error('禁止访问私网或回环 IP 地址')
+    return parsed
+  }
+  const resolved = await dns.lookup(host, { all: true })
+  if (resolved.length === 0) throw new Error('无法解析远端域名')
+  for (const item of resolved) {
+    if (isPrivateOrBlockedIp(item.address)) {
+      throw new Error('远端域名解析到受限内网地址')
+    }
+  }
+  return parsed
+}
+
+export interface DownloadRemoteImageOptions {
+  enforceSsrfCheck?: boolean
+  redirect?: RequestRedirect
+  timeoutMs?: number
+}
+
+export async function downloadRemoteImageBuffer(
+  url: URL | string,
+  options: DownloadRemoteImageOptions = {}
+) {
+  const targetUrl = options.enforceSsrfCheck
+    ? await assertSafeRemoteRestoreUrl(typeof url === 'string' ? url : url.toString())
+    : typeof url === 'string'
+      ? new URL(url)
+      : url
+
+  const response = await fetch(targetUrl, {
     headers: {
       Accept: [...ALLOWED_IMAGE_MIME_TYPES].join(','),
       'User-Agent': 'huangshifu-wiki/1.0',
     },
-    signal: AbortSignal.timeout(15000),
+    ...(options.redirect ? { redirect: options.redirect } : {}),
+    signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
   })
 
   if (!response.ok) {
@@ -125,6 +199,10 @@ async function downloadRemoteImageBuffer(url: URL) {
   const contentLength = Number(response.headers.get('content-length') || 0)
   if (contentLength > UPLOAD_MAX_FILE_SIZE_BYTES) {
     throw new Error('图片超过 20MB 限制')
+  }
+
+  if (!response.body) {
+    throw new Error('远端响应体为空')
   }
 
   const chunks: Buffer[] = []
