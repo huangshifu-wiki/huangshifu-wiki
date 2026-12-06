@@ -1,21 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import App from '../../src/App'
 import { ToastProvider } from '../../src/components/Toast'
-import { clearApiCache } from '../../src/lib/apiClient'
-import { resetAuthStateForTests } from '../../src/lib/auth'
 import { createLocalApi, type LocalApi } from '../setup/localApi'
+import { closeAppApi } from '../setup/localApp'
 
 let api: LocalApi
 afterEach(async () => {
-  cleanup()
-  await api.close()
-  vi.unstubAllGlobals()
+  await closeAppApi(api)
   vi.restoreAllMocks()
-  clearApiCache()
-  resetAuthStateForTests()
-  window.history.replaceState(null, '', '/')
 })
 
 async function mount(path: string, role: 'user' | 'admin' = 'admin') {

@@ -293,11 +293,26 @@ export const AppRouter = ({ children }: { children: React.ReactNode }) => (
 )
 
 function RetainedApplication() {
-  const { user, profile, isBanned } = useAuth()
+  const { user, profile, isBanned, loading } = useAuth()
+  const resolvedScope = `${user?.uid ?? 'guest'}:${profile?.role ?? user?.role ?? ''}:${isBanned}`
+  const [scopeKey, setScopeKey] = React.useState('initial')
+  const settledScopeRef = React.useRef<string | null>(null)
+
+  // 首次认证完成后锁定初始身份，避免首屏交互中途因 scopeKey 变化被整页重挂载清空；后续身份变化仍清空保留页
+  React.useLayoutEffect(() => {
+    if (loading) return
+    if (settledScopeRef.current === null) {
+      settledScopeRef.current = resolvedScope
+      return
+    }
+    if (settledScopeRef.current !== resolvedScope) {
+      settledScopeRef.current = resolvedScope
+      setScopeKey(resolvedScope)
+    }
+  }, [loading, resolvedScope])
+
   return (
-    <RouteRetentionProvider
-      scopeKey={`${user?.uid ?? 'guest'}:${profile?.role ?? user?.role ?? ''}:${isBanned}`}
-    >
+    <RouteRetentionProvider scopeKey={scopeKey}>
       <RouteScrollBoundary>
         <MainLayout />
       </RouteScrollBoundary>

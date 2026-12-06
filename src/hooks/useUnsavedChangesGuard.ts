@@ -25,6 +25,8 @@ import { useRouteActive } from '../lib/routeActivity'
  */
 
 const GUARD_STATE_KEY = '__hsfGuard'
+// history.go(-steps) 的 popstate 兜底超时：正常路径由 popstate 立即触发，留足余量避免主线程繁忙时误超时
+const COLLAPSE_HISTORY_TIMEOUT_MS = 1500
 
 export const UNSAVED_CHANGES_CONFIRM_OPTIONS = {
   title: '离开此页面？',
@@ -153,7 +155,7 @@ function collapseHistory(steps = 1): Promise<void> {
       window.removeEventListener('popstate', onPop)
       ignorePopCount = Math.max(0, ignorePopCount - 1)
       resolve()
-    }, 100)
+    }, COLLAPSE_HISTORY_TIMEOUT_MS)
     window.addEventListener('popstate', onPop, { once: true })
     window.history.go(-steps)
   })
