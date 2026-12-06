@@ -1277,6 +1277,13 @@ html:has([data-route-shell='admin'][data-route-active='true'] .admin-shell) {
   scrollbar-gutter: auto;
 }
 
+/* 预留滚动条轨道时，取消 react-remove-scroll-bar 的宽度补偿，避免弹窗打开时背景双重左移 */
+@supports (scrollbar-gutter: stable) {
+  html body[data-scroll-locked] {
+    margin-right: 0 !important;
+  }
+}
+
 [data-route-shell][hidden],
 [data-retained-page][hidden] {
   display: none !important;
