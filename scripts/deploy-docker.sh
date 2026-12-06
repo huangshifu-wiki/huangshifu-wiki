@@ -126,7 +126,6 @@ validate_env() {
   [[ -n "${POSTGRES_PASSWORD:-}" ]] || missing+=('POSTGRES_PASSWORD')
   [[ -n "${DATABASE_URL:-}" ]] || missing+=('DATABASE_URL')
   [[ -n "${JWT_SECRET:-}" ]] || missing+=('JWT_SECRET')
-  [[ -n "${BACKUP_PASSWORD:-}" ]] || missing+=('BACKUP_PASSWORD')
   [[ -n "${SECRETS_ENCRYPTION_KEY:-}" ]] || missing+=('SECRETS_ENCRYPTION_KEY')
 
   if (( ${#missing[@]} > 0 )); then
