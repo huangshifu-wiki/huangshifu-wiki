@@ -47,7 +47,7 @@ import type {
   EventTimeSlot,
   EventTimeStatus,
 } from '../../types/entities'
-import { Button, IconButton, LoadErrorState, TagInput } from '@/src/components/ui'
+import { Button, IconButton, Input, LoadErrorState, TagInput } from '@/src/components/ui'
 import { runInBatches } from '../../utils/asyncBatch'
 import { hasFormChanges } from '../../utils/formDirty'
 import { getCoverImageSrc } from '../../utils/imageFormat'
@@ -1122,17 +1122,15 @@ const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventE
                     <option value="datetime">日期时间</option>
                     <option value="date">仅日期</option>
                   </select>
-                  <input
+                  <Input
                     type={slot.type === 'date' ? 'date' : 'datetime-local'}
                     value={slot.start}
                     onChange={(event) => updateTimeSlot(index, { start: event.target.value })}
-                    className={bookCompactInputClass}
                   />
-                  <input
+                  <Input
                     type={slot.type === 'date' ? 'date' : 'datetime-local'}
                     value={slot.end || ''}
                     onChange={(event) => updateTimeSlot(index, { end: event.target.value })}
-                    className={bookCompactInputClass}
                   />
                   <IconButton
                     variant="secondary"
@@ -1189,7 +1187,7 @@ const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventE
                   key={index}
                   className="grid min-w-0 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                 >
-                  <input
+                  <Input
                     type="datetime-local"
                     value={item.time}
                     onChange={(event) =>
@@ -1201,7 +1199,6 @@ const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventE
                         ),
                       })
                     }
-                    className={bookCompactInputClass}
                   />
                   <input
                     value={item.note || ''}

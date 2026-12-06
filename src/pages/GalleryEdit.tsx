@@ -905,7 +905,7 @@ const GalleryEdit = () => {
                   </BookFormField>
 
                   <BookFormField label="拍摄/发生日期" htmlFor="gallery-event-date">
-                    <input
+                    <Input
                       id="gallery-event-date"
                       type="date"
                       value={draft.eventDate}
@@ -914,7 +914,6 @@ const GalleryEdit = () => {
                           prev ? { ...prev, eventDate: event.target.value } : prev
                         )
                       }
-                      className={bookInputClass}
                     />
                   </BookFormField>
 

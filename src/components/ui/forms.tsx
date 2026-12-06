@@ -125,16 +125,35 @@ export const useFieldProps = (
   }
 }
 
+// 浏览器对原生日期/时间输入默认允许最多 6 位年份，缺省时统一限制为 4 位年份
+const DATE_INPUT_DEFAULT_MAX: Partial<Record<React.HTMLInputTypeAttribute, string>> = {
+  date: '9999-12-31',
+  'datetime-local': '9999-12-31T23:59',
+  month: '9999-12',
+  week: '9999-W52',
+}
+
 export const Input = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
 >(
   (
-    { className, id, 'aria-describedby': describedBy, 'aria-invalid': invalid, required, ...props },
+    {
+      className,
+      id,
+      'aria-describedby': describedBy,
+      'aria-invalid': invalid,
+      required,
+      type,
+      max,
+      ...props
+    },
     ref
   ) => (
     <input
       ref={ref}
+      type={type}
+      max={max ?? (type ? DATE_INPUT_DEFAULT_MAX[type] : undefined)}
       className={controlVariants(className)}
       {...useFieldProps(id, describedBy, invalid, required)}
       {...props}

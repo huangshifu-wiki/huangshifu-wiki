@@ -780,3 +780,22 @@ it('跨手机断点保持同一任务表单、文件和草稿', async () => {
     device.restore()
   }
 })
+
+it('Input 对日期和时间类型默认限制为 4 位年份，且允许自定义 max 覆盖', () => {
+  render(
+    <>
+      <Input type="date" aria-label="日期" />
+      <Input type="datetime-local" aria-label="日期时间" />
+      <Input type="month" aria-label="月份" />
+      <Input type="week" aria-label="周次" />
+      <Input type="date" max="2099-12-31" aria-label="自定义上限日期" />
+      <Input type="text" aria-label="普通文本" />
+    </>
+  )
+  expect(screen.getByLabelText('日期')).toHaveAttribute('max', '9999-12-31')
+  expect(screen.getByLabelText('日期时间')).toHaveAttribute('max', '9999-12-31T23:59')
+  expect(screen.getByLabelText('月份')).toHaveAttribute('max', '9999-12')
+  expect(screen.getByLabelText('周次')).toHaveAttribute('max', '9999-W52')
+  expect(screen.getByLabelText('自定义上限日期')).toHaveAttribute('max', '2099-12-31')
+  expect(screen.getByLabelText('普通文本')).not.toHaveAttribute('max')
+})
