@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  AlertCircle,
   ZoomIn,
   ZoomOut,
   Maximize,
@@ -29,6 +30,16 @@ interface LightboxProps {
   onClose: () => void
 }
 
+type ImageLoadState =
+  { status: 'loading' } | { status: 'loaded' } | { status: 'error'; reason: string }
+
+const LOADING_IMAGE_STATE: ImageLoadState = { status: 'loading' }
+const LOADED_IMAGE_STATE: ImageLoadState = { status: 'loaded' }
+const INVALID_IMAGE_URL_STATE: ImageLoadState = { status: 'error', reason: '图片地址无效' }
+
+const TOOLBAR_BUTTON_CLASS =
+  'text-white/70 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed h-8 flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black rounded'
+
 const MIN_PIXEL_SCALE = 0.05
 const MAX_PIXEL_SCALE = 5
 const ZOOM_RATIO = 0.1
@@ -44,7 +55,8 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
   const [pixelScale, setPixelScale] = useState(1)
   const [translateX, setTranslateX] = useState(0)
   const [translateY, setTranslateY] = useState(0)
-  const [isImageLoading, setIsImageLoading] = useState(true)
+  const [imageLoadState, setImageLoadState] = useState<ImageLoadState>(LOADING_IMAGE_STATE)
+  const [openSession, setOpenSession] = useState(0)
   const [imageNaturalWidth, setImageNaturalWidth] = useState(0)
   const [imageNaturalHeight, setImageNaturalHeight] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
@@ -76,23 +88,59 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
     if (openingIndex !== null) setActiveIndex(openingIndex)
   }
 
-  const activeImage = images[activeIndex]
-  const currentImageUrl = activeImage?.originalUrl || activeImage?.url || ''
+  const resolvedActiveIndex =
+    openingIndex !== previousOpeningIndex && openingIndex !== null ? openingIndex : activeIndex
+  const activeImage = images[resolvedActiveIndex]
+  const currentImageUrl = (activeImage?.originalUrl || activeImage?.url || '').trim()
 
-  const resetImageState = useCallback(() => {
-    setIsImageLoading(true)
-    setImageNaturalWidth(0)
-    setImageNaturalHeight(0)
-    setPixelScale(1)
+  // 切图、图片地址变化或重新打开时同步重置加载与变换状态，避免重复挂载 img。
+  const imageSessionKey = open ? `${resolvedActiveIndex}:${currentImageUrl}` : null
+  const [previousImageSessionKey, setPreviousImageSessionKey] = useState<string | null>(
+    imageSessionKey
+  )
+  if (imageSessionKey !== previousImageSessionKey) {
+    setPreviousImageSessionKey(imageSessionKey)
+    if (imageSessionKey !== null) {
+      setImageLoadState(LOADING_IMAGE_STATE)
+      setImageNaturalWidth(0)
+      setImageNaturalHeight(0)
+      setPixelScale(1)
+      setTranslateX(0)
+      setTranslateY(0)
+      setIsDragging(false)
+      if (previousImageSessionKey === null) {
+        setOpenSession((session) => session + 1)
+      }
+    }
+  }
+
+  const effectiveLoadState = currentImageUrl ? imageLoadState : INVALID_IMAGE_URL_STATE
+  const isImageLoading = effectiveLoadState.status === 'loading'
+  const isImageLoaded = effectiveLoadState.status === 'loaded'
+
+  const applyLoadedImage = useCallback((img: HTMLImageElement) => {
+    setImageNaturalWidth(img.naturalWidth)
+    setImageNaturalHeight(img.naturalHeight)
+    setImageLoadState(LOADED_IMAGE_STATE)
+    const fit = getFitScaleUtil(
+      img.naturalWidth,
+      img.naturalHeight,
+      window.innerWidth,
+      window.innerHeight
+    )
+    setPixelScale(fit)
     setTranslateX(0)
     setTranslateY(0)
-    setIsDragging(false)
   }, [])
 
+  // 兜底：缓存命中时图片可能在监听挂上前已完成加载，同步切到已加载状态。
   useLayoutEffect(() => {
-    if (!open) return
-    resetImageState()
-  }, [initialIndex, open, resetImageState])
+    if (!open || imageLoadState.status !== 'loading' || !currentImageUrl) return
+    const img = imageRef.current
+    if (img && img.complete && img.naturalWidth > 0) {
+      applyLoadedImage(img)
+    }
+  }, [open, imageLoadState.status, currentImageUrl, openSession, applyLoadedImage])
 
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
@@ -116,14 +164,12 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
   const prev = useCallback(() => {
     if (images.length <= 1) return
     setActiveIndex((idx) => (idx - 1 + images.length) % images.length)
-    resetImageState()
-  }, [images.length, resetImageState])
+  }, [images.length])
 
   const next = useCallback(() => {
     if (images.length <= 1) return
     setActiveIndex((idx) => (idx + 1) % images.length)
-    resetImageState()
-  }, [images.length, resetImageState])
+  }, [images.length])
 
   const prevRef = useRef(prev)
   prevRef.current = prev
@@ -218,12 +264,16 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
   }, [])
 
   // Wheel zoom
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    e.preventDefault()
-    setPixelScale((scale) =>
-      computeNextScale(scale, e.deltaY < 0, ZOOM_RATIO, MIN_PIXEL_SCALE, MAX_PIXEL_SCALE)
-    )
-  }, [])
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (!isImageLoaded) return
+      e.preventDefault()
+      setPixelScale((scale) =>
+        computeNextScale(scale, e.deltaY < 0, ZOOM_RATIO, MIN_PIXEL_SCALE, MAX_PIXEL_SCALE)
+      )
+    },
+    [isImageLoaded]
+  )
 
   // Mouse drag — use refs + direct DOM to avoid re-renders on every pixel
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -316,20 +366,22 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
     }
   }, [isDragging])
 
-  const onImageLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
-    const img = e.currentTarget
-    setImageNaturalWidth(img.naturalWidth)
-    setImageNaturalHeight(img.naturalHeight)
-    setIsImageLoading(false)
-    const fit = getFitScaleUtil(
-      img.naturalWidth,
-      img.naturalHeight,
-      window.innerWidth,
-      window.innerHeight
-    )
-    setPixelScale(fit)
-    setTranslateX(0)
-    setTranslateY(0)
+  const onImageLoad = useCallback(
+    (e: React.SyntheticEvent<HTMLImageElement>) => {
+      if (e.currentTarget !== imageRef.current) return
+      applyLoadedImage(e.currentTarget)
+    },
+    [applyLoadedImage]
+  )
+
+  const onImageError = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
+    if (e.currentTarget !== imageRef.current) return
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    setImageLoadState({
+      status: 'error',
+      reason: offline ? '网络连接已断开' : '图片资源不存在或网络异常',
+    })
+    setIsDragging(false)
   }, [])
 
   // Toolbar actions
@@ -353,7 +405,7 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
     setTranslateY(0)
   }, [])
 
-  const displayScale = isImageLoading ? null : Math.round(pixelScale * 100)
+  const displayScale = isImageLoaded ? Math.round(pixelScale * 100) : null
 
   if (!presence.mounted || !images || images.length === 0) {
     return null
@@ -370,7 +422,7 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
       onMouseLeave={handleMouseUp}
       role="dialog"
       aria-modal="true"
-      aria-label={`图片查看器 ${activeIndex + 1} / ${images.length}`}
+      aria-label={`图片查看器 ${resolvedActiveIndex + 1} / ${images.length}`}
       aria-hidden={!open}
       onClick={(event) => {
         if (isBackdropClick(event)) close()
@@ -378,6 +430,7 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
     >
       {/* Close button */}
       <button
+        type="button"
         ref={closeButtonRef}
         onClick={close}
         className="absolute top-4 right-4 z-30 p-2 rounded bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
@@ -393,13 +446,14 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
         aria-live="polite"
         aria-atomic="true"
       >
-        {activeIndex + 1} / {images.length}
+        {resolvedActiveIndex + 1} / {images.length}
       </div>
 
       {/* Prev / Next buttons */}
       {images.length > 1 && (
         <>
           <button
+            type="button"
             onClick={prev}
             className="absolute left-4 top-1/2 -translate-y-1/2 z-30 p-3 rounded bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
             aria-label="上一张"
@@ -407,6 +461,7 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
             <ChevronLeft size={28} />
           </button>
           <button
+            type="button"
             onClick={next}
             className="absolute right-4 top-1/2 -translate-y-1/2 z-30 p-3 rounded bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
             aria-label="下一张"
@@ -423,12 +478,24 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
         </div>
       )}
 
+      {/* Error state */}
+      {effectiveLoadState.status === 'error' && (
+        <div
+          role="alert"
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center text-white pointer-events-none"
+        >
+          <AlertCircle size={32} className="mb-3 text-[var(--color-error)]" aria-hidden="true" />
+          <p className="text-base font-medium">图片无法加载</p>
+          <p className="mt-1.5 text-sm text-white/60">{effectiveLoadState.reason}</p>
+        </div>
+      )}
+
       {/* Image container */}
       <div className="relative z-10 flex items-center justify-center pointer-events-none shrink-0">
-        {activeImage && (
+        {activeImage && currentImageUrl && effectiveLoadState.status !== 'error' && (
           <img
             ref={imageRef}
-            key={currentImageUrl}
+            key={`${openSession}-${resolvedActiveIndex}-${currentImageUrl}`}
             src={currentImageUrl}
             alt={activeImage.name || ''}
             className={[
@@ -450,6 +517,7 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
             onLoad={onImageLoad}
+            onError={onImageError}
           />
         )}
       </div>
@@ -457,8 +525,10 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
       {/* Bottom toolbar */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-black/40 rounded px-4 py-2 z-30">
         <button
+          type="button"
           onClick={zoomOut}
-          className="text-white/70 hover:text-white w-8 h-8 flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black rounded"
+          disabled={!isImageLoaded}
+          className={`${TOOLBAR_BUTTON_CLASS} w-8`}
           title="缩小"
           aria-label="缩小"
         >
@@ -470,8 +540,10 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
         </div>
 
         <button
+          type="button"
           onClick={zoomIn}
-          className="text-white/70 hover:text-white w-8 h-8 flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black rounded"
+          disabled={!isImageLoaded}
+          className={`${TOOLBAR_BUTTON_CLASS} w-8`}
           title="放大"
           aria-label="放大"
         >
@@ -481,8 +553,10 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
         <div className="w-px h-5 bg-white/20 mx-1" />
 
         <button
+          type="button"
           onClick={zoomToActual}
-          className="text-white/70 hover:text-white px-2 h-8 flex items-center justify-center transition-colors text-sm font-medium cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black rounded"
+          disabled={!isImageLoaded}
+          className={`${TOOLBAR_BUTTON_CLASS} px-2 text-sm font-medium`}
           title="实际大小 (1:1)"
           aria-label="实际大小"
         >
@@ -490,25 +564,38 @@ export const Lightbox = ({ open, images, initialIndex, onClose }: LightboxProps)
         </button>
 
         <button
+          type="button"
           onClick={zoomToFit}
-          className="text-white/70 hover:text-white w-8 h-8 flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black rounded"
+          disabled={!isImageLoaded}
+          className={`${TOOLBAR_BUTTON_CLASS} w-8`}
           title="适应屏幕"
           aria-label="适应屏幕"
         >
           <Maximize size={18} />
         </button>
 
-        <a
-          href={currentImageUrl}
-          download
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[var(--color-theme-text-inverse)] opacity-70 hover:opacity-100 w-8 h-8 flex items-center justify-center transition-opacity cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-theme-text-inverse)] rounded"
-          title="下载原图"
-          aria-label="下载原图"
-        >
-          <Download size={20} />
-        </a>
+        {currentImageUrl ? (
+          <a
+            href={currentImageUrl}
+            download
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[var(--color-theme-text-inverse)] opacity-70 hover:opacity-100 w-8 h-8 flex items-center justify-center transition-opacity cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-theme-text-inverse)] rounded"
+            title="下载原图"
+            aria-label="下载原图"
+          >
+            <Download size={20} />
+          </a>
+        ) : (
+          <span
+            className="text-[var(--color-theme-text-inverse)] opacity-35 w-8 h-8 flex items-center justify-center cursor-not-allowed rounded"
+            title="下载原图"
+            aria-label="下载原图"
+            aria-disabled="true"
+          >
+            <Download size={20} />
+          </span>
+        )}
       </div>
     </div>
   )
