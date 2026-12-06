@@ -978,8 +978,8 @@ const GalleryEdit = () => {
                 <input
                   ref={addFolderInputRef}
                   type="file"
-                  // @ts-expect-error webkitdirectory is required for folder upload support.
                   webkitdirectory=""
+                  // @ts-expect-error directory is required for non-webkit folder upload fallback.
                   directory=""
                   multiple
                   className="hidden"
