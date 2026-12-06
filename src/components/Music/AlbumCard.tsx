@@ -51,7 +51,7 @@ const AlbumCard = React.memo(function AlbumCard({ album, viewMode = 'grid' }: Al
               )}
             </p>
             {album.description && (
-              <p className="mt-1 hidden line-clamp-2 text-[0.75rem] leading-relaxed text-text-muted/70 md:block">
+              <p className="mt-1 hidden text-[0.75rem] leading-relaxed text-text-muted/70 md:line-clamp-2">
                 {album.description}
               </p>
             )}

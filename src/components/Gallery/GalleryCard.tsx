@@ -82,7 +82,7 @@ export const GalleryCard = React.memo(function GalleryCard({
               </span>
               <GalleryStatusBadge gallery={gallery} />
             </div>
-            <p className="hidden line-clamp-2 text-[0.8125rem] leading-relaxed text-text-muted/80 md:block">
+            <p className="hidden text-[0.8125rem] leading-relaxed text-text-muted/80 md:line-clamp-2">
               {summarizeSeoText(gallery.description, '暂无描述')}
             </p>
             <div className="mt-1 md:mt-2">
