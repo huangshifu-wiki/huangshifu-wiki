@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useSearchParams, useLocation, useNavigate } from 'react-router-dom'
+import { useSearchParams, useLocation, useNavigate, type NavigateOptions } from 'react-router-dom'
 import { Video } from '@/src/components/icons'
-import { LoadErrorState, Spinner, useToast } from '@/src/components/ui'
+import { Button, EmptyState, LoadErrorState, Spinner, useToast } from '@/src/components/ui'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
 import { MobileTagFilters } from '../components/MobileTagFilters'
 import Pagination from '../components/Pagination'
@@ -43,16 +43,29 @@ const Videos = () => {
   const [platforms, setPlatforms] = useState<string[]>([])
   const [videos, setVideos] = useState<VideoItem[]>([])
   const [videoDetail, setVideoDetail] = useState<VideoItem | null>(null)
-  const selectedVideo = active && videoDetail?.id === queryVideoId ? videoDetail : null
   const [detailError, setDetailError] = useState<{ id: string; error: unknown }>()
   const [detailRetry, setDetailRetry] = useState(0)
   const detailTrigger = useRef<HTMLElement | null>(null)
-  const [totalPagesState, setTotalPages] = useState<{ scope: string; total: number }>()
+  const [metaState, setMetaState] = useState<{
+    scope: string
+    totalPages: number
+    total?: number
+  }>()
   const scope = JSON.stringify([filter, platform, sortOrder])
-  const totalPages = totalPagesState?.scope === scope ? totalPagesState.total : undefined
+  const totalPages = metaState?.scope === scope ? metaState.totalPages : undefined
+  const totalCount = metaState?.scope === scope ? metaState.total : undefined
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<unknown | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
+
+  // 详情接口未出错时，优先使用详情结果，其次回退到当前列表项减少打开弹窗时的等待闪烁
+  const hasDetailError = Boolean(queryVideoId && detailError?.id === queryVideoId)
+  const selectedVideo =
+    active && queryVideoId && !hasDetailError
+      ? videoDetail?.id === queryVideoId
+        ? videoDetail
+        : (videos.find((item) => item.id === queryVideoId) ?? null)
+      : null
 
   const { getScopedViewMode, setScopedViewMode } = useUserPreferences()
   const storedViewMode = getScopedViewMode('videos')
@@ -69,6 +82,17 @@ const Videos = () => {
     pageSizeParam: null,
     showPageSizeSelector: false,
   })
+
+  const updateQuery = useCallback(
+    (mutate: (next: URLSearchParams) => void, options: NavigateOptions = { replace: true }) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        mutate(next)
+        return next
+      }, options)
+    },
+    [setSearchParams]
+  )
 
   useEffect(() => {
     if (!active) return
@@ -105,7 +129,11 @@ const Videos = () => {
       .then((data) => {
         if (cancelled) return
         setVideos(data.videos || [])
-        setTotalPages({ scope, total: data.totalPages || 1 })
+        setMetaState({
+          scope,
+          totalPages: data.totalPages || 1,
+          total: typeof data.total === 'number' ? data.total : undefined,
+        })
       })
       .catch((error) => {
         if (cancelled) return
@@ -127,15 +155,8 @@ const Videos = () => {
       navigate(-1)
       return
     }
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.delete('videoId')
-        return next
-      },
-      { replace: true }
-    )
-  }, [navigate, setSearchParams, videoOrigin])
+    updateQuery((next) => next.delete('videoId'))
+  }, [navigate, updateQuery, videoOrigin])
 
   useLayoutEffect(() => {
     setVideoDetail(null)
@@ -168,44 +189,51 @@ const Videos = () => {
   }, [active, queryVideoId, detailRetry, handleCloseModal, show])
 
   const handlePlatformChange = (nextPlatform: string) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        if (nextPlatform) next.set('platform', nextPlatform)
-        else next.delete('platform')
-        next.delete('page')
-        return next
-      },
-      { replace: true }
-    )
+    if (nextPlatform === platform) return
+    updateQuery((next) => {
+      if (nextPlatform) next.set('platform', nextPlatform)
+      else next.delete('platform')
+      next.delete('page')
+    })
   }
 
   const handleSortOrderChange = (nextSortOrder: DateSortOrder) => {
     if (nextSortOrder === sortOrder) return
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        if (nextSortOrder === 'asc') next.set('sortOrder', 'asc')
-        else next.delete('sortOrder')
-        next.delete('page')
-        return next
-      },
-      { replace: true }
-    )
+    updateQuery((next) => {
+      if (nextSortOrder === 'asc') next.set('sortOrder', 'asc')
+      else next.delete('sortOrder')
+      next.delete('page')
+    })
+  }
+
+  const handleResetFilters = () => {
+    updateQuery((next) => {
+      next.delete('platform')
+      next.delete('tag')
+      next.delete('tagMode')
+      next.delete('page')
+    })
   }
 
   const handleSelectVideo = (video: VideoItem) => {
     detailTrigger.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.set('videoId', video.id)
-        return next
-      },
-      { state: { videoOrigin: location.key } }
-    )
+    updateQuery((next) => next.set('videoId', video.id), {
+      state: { videoOrigin: location.key },
+    })
   }
+
+  const handleSelectTagFromModal = (tag: string) => {
+    updateQuery((next) => {
+      next.delete('videoId')
+      next.delete('page')
+      if (!next.getAll('tag').includes(tag)) {
+        next.append('tag', tag)
+      }
+    })
+  }
+
+  const hasActiveFilters = Boolean(platform || filter.tags.length > 0)
 
   const tagPanelProps = {
     tags,
@@ -246,6 +274,7 @@ const Videos = () => {
                 <VideoFilters
                   platform={platform}
                   platforms={platforms}
+                  total={totalCount}
                   sortOrder={sortOrder}
                   viewMode={viewMode}
                   onPlatformChange={handlePlatformChange}
@@ -260,9 +289,27 @@ const Videos = () => {
                   onRetry={videosState.retry}
                   staleDescription="当前数据可能不是最新内容。"
                   empty={
-                    <div className="border-y border-[var(--book-ink-line)] py-20 text-center">
-                      <p className="text-[0.9375rem] tracking-[0.08em] text-text-muted">暂无视频</p>
-                    </div>
+                    <EmptyState
+                      className="border-y border-[var(--book-ink-line)] py-16"
+                      title="暂无视频"
+                      description={
+                        hasActiveFilters
+                          ? '当前筛选条件下暂无匹配内容，可尝试切换平台或重置筛选。'
+                          : undefined
+                      }
+                      action={
+                        hasActiveFilters ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={handleResetFilters}
+                          >
+                            重置筛选
+                          </Button>
+                        ) : undefined
+                      }
+                    />
                   }
                 >
                   <>
@@ -297,6 +344,7 @@ const Videos = () => {
         open={active && Boolean(queryVideoId)}
         video={selectedVideo}
         onClose={handleCloseModal}
+        onSelectTag={handleSelectTagFromModal}
         onCloseAutoFocus={(event) => {
           const trigger = detailTrigger.current
           detailTrigger.current = null
@@ -305,11 +353,9 @@ const Videos = () => {
           trigger.focus()
         }}
       >
-        {detailError?.id === queryVideoId ? (
+        {hasDetailError ? (
           <LoadErrorState error={detailError.error} onRetry={() => setDetailRetry((n) => n + 1)} />
-        ) : (
-          <p role="status">正在读取视频…</p>
-        )}
+        ) : null}
       </VideoDetailModal>
     </>
   )

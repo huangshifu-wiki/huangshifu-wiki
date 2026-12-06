@@ -1,20 +1,55 @@
-import { Calendar, Video } from '@/src/components/icons'
-import { Dialog, DialogContent } from '@/src/components/ui'
+import { Calendar, ExternalLink, Video } from '@/src/components/icons'
+import { Button, Dialog, DialogContent, Skeleton } from '@/src/components/ui'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { isInternalLinkPath } from '../../lib/contentLinks'
 import { formatVideoDateTime, formatVideoPlatforms } from '../../lib/videoFormat'
 import { getCoverImageSrc } from '../../utils/imageFormat'
-import type { VideoItem } from '../../types/entities'
-import { ContentLinkList } from '../ContentLinkList'
+import type { ContentLink, VideoItem } from '../../types/entities'
 import { CoverPlaceholder } from '../CoverPlaceholder'
 import { SmartImage } from '../SmartImage'
 
 export interface VideoDetailModalProps {
   open: boolean
-  children: ReactNode
+  children?: ReactNode
   video: VideoItem | null
   onClose: () => void
   onCloseAutoFocus: (event: Event) => void
+  onSelectTag: (tag: string) => void
 }
+
+const VideoDetailSkeleton = () => (
+  <div role="status" aria-label="正在读取视频" className="space-y-4 p-5">
+    <Skeleton className="aspect-video w-full" />
+    <div className="flex gap-2">
+      <Skeleton className="h-8 w-20" />
+      <Skeleton className="h-8 w-24" />
+    </div>
+    <div className="space-y-2 pt-1">
+      <Skeleton className="h-4 w-3/4" />
+      <Skeleton className="h-4 w-1/2" />
+    </div>
+  </div>
+)
+
+const PlatformLinkButton = ({ link }: { link: ContentLink }) => (
+  <Button asChild variant="secondary" appearance="plain" size="sm">
+    {isInternalLinkPath(link.url) ? (
+      <Link to={link.url} data-press-feedback="inline">
+        <span
+          aria-hidden="true"
+          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-brand-gold opacity-75"
+        />
+        {link.label}
+      </Link>
+    ) : (
+      <a href={link.url} target="_blank" rel="noopener noreferrer" data-press-feedback="inline">
+        <ExternalLink size={13} className="shrink-0 text-text-muted" aria-hidden="true" />
+        {link.label}
+      </a>
+    )}
+  </Button>
+)
 
 export const VideoDetailModal = ({
   open,
@@ -22,16 +57,17 @@ export const VideoDetailModal = ({
   children,
   onClose,
   onCloseAutoFocus,
+  onSelectTag,
 }: VideoDetailModalProps) => {
   const coverSrc = video ? getCoverImageSrc(video, true) : ''
   const formattedTime = video ? formatVideoDateTime(video.videoTime, { includeWeekday: false }) : ''
-  const links = video?.platforms.filter(({ url }) => url)
+  const links = video?.platforms.filter(({ url }) => url) ?? []
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DialogContent
@@ -41,11 +77,11 @@ export const VideoDetailModal = ({
         description={
           video && (
             <span className="inline-flex flex-wrap items-center gap-2">
-              <span className="theme-tag rounded px-2 py-0.5 text-xs font-medium">
+              <span className="theme-tag rounded-sm px-2 py-0.5 text-xs font-medium">
                 {formatVideoPlatforms(video.platforms)}
               </span>
               {formattedTime && (
-                <span className="inline-flex items-center gap-1 text-xs text-text-muted">
+                <span className="inline-flex items-center gap-1 text-xs tabular-nums text-text-muted">
                   <Calendar size={12} aria-hidden="true" />
                   {formattedTime}
                 </span>
@@ -69,18 +105,18 @@ export const VideoDetailModal = ({
               )}
             </div>
 
-            {video.tags.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {video.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center rounded-full border border-[var(--book-ink-line)] bg-[var(--book-panel-bg)] px-2.5 py-0.5 text-xs text-text-secondary"
-                  >
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            )}
+            <section className="space-y-2 border-y border-[var(--book-ink-line)]/70 py-3.5">
+              <h3 className="text-xs font-semibold tracking-[0.1em] text-text-muted">相关平台</h3>
+              {links.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {links.map((link, index) => (
+                    <PlatformLinkButton key={`${link.label}-${index}`} link={link} />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-text-muted">仅作条目存档，暂无可用平台链接</p>
+              )}
+            </section>
 
             {video.description.trim() && (
               <section className="space-y-1.5">
@@ -100,16 +136,32 @@ export const VideoDetailModal = ({
               </section>
             )}
 
-            {!links?.length && <p className="text-text-muted">暂无可用平台链接</p>}
-            {!!links?.length && (
-              <ContentLinkList
-                title={<h3 className="text-sm font-semibold text-text-primary">相关平台</h3>}
-                links={links}
-              />
+            {video.tags.length > 0 && (
+              <section className="space-y-2">
+                <h3 className="text-xs font-semibold tracking-[0.1em] text-text-muted">标签</h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {video.tags.map((tag) => (
+                    <Button
+                      key={tag}
+                      type="button"
+                      variant="secondary"
+                      appearance="plain"
+                      soft
+                      size="sm"
+                      onClick={() => onSelectTag(tag)}
+                      className="min-h-7 px-2 py-0.5 text-xs"
+                    >
+                      #{tag}
+                    </Button>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
-        ) : (
+        ) : children ? (
           <div className="px-5 py-4">{children}</div>
+        ) : (
+          <VideoDetailSkeleton />
         )}
       </DialogContent>
     </Dialog>

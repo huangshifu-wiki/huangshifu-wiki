@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../src/components/ui'
@@ -121,8 +121,9 @@ describe('Videos 页面与更多入口', () => {
     renderWithRoutes(['/videos'])
     expect(await screen.findByText('春日音乐会现场')).toBeInTheDocument()
 
-    const select = screen.getByLabelText('筛选平台')
-    fireEvent.change(select, { target: { value: '微博' } })
+    const platformGroup = screen.getByRole('group', { name: '筛选平台' })
+    const weiboButton = within(platformGroup).getByRole('button', { name: '微博' })
+    fireEvent.click(weiboButton)
 
     await waitFor(() => {
       expect(screen.queryByText('春日音乐会现场')).not.toBeInTheDocument()
@@ -134,20 +135,21 @@ describe('Videos 页面与更多入口', () => {
 
     await waitFor(() => {
       expect(new URLSearchParams(window.location.search).get('sortOrder')).toBe('asc')
-      expect(screen.getByLabelText('筛选平台')).toHaveValue('微博')
+      expect(weiboButton).toHaveAttribute('aria-pressed', 'true')
     })
   })
 
-  it('点击视频卡片弹出详情，展示公开备注与各平台外链', async () => {
+  it('点击视频卡片弹出详情，展示简介、备注与各平台外链，卡片本身保持简洁不展示简介', async () => {
     renderWithRoutes(['/videos?platform=B站&page=2'])
     const cardButton = await screen.findByRole('button', { name: /春日音乐会现场/ })
-    // 列表卡片只展示日期，不展示星期几与具体时间
+    // 列表卡片只展示日期，不展示星期几、具体时间与冗长简介
     expect(cardButton).toHaveTextContent('2025-05-01')
-    expect(cardButton).not.toHaveTextContent(/周四|19:30/)
+    expect(cardButton).not.toHaveTextContent(/周四|19:30|高清现场片段整理/)
     cardButton.focus()
     fireEvent.click(cardButton)
 
     expect(await screen.findByText('含多机位切换说明')).toBeInTheDocument()
+    expect(screen.getByText('高清现场片段整理')).toBeInTheDocument()
     // 详情弹窗展示日期与时间，但不展示星期几
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveTextContent('2025-05-01 19:30')
@@ -162,7 +164,29 @@ describe('Videos 页面与更多入口', () => {
     await act(async () => window.history.back())
     await waitFor(() => expect(cardButton).toHaveFocus())
     expect(new URLSearchParams(window.location.search).get('page')).toBe('2')
-    expect(screen.getByLabelText('筛选平台')).toHaveValue('B站')
+    expect(screen.getByRole('button', { name: 'B站', pressed: true })).toBeInTheDocument()
+  })
+
+  it('在详情弹窗点击标签会关闭弹窗并按该标签筛选，筛选无结果时可一键重置', async () => {
+    renderWithRoutes(['/videos'])
+    fireEvent.click(await screen.findByRole('button', { name: /春日音乐会现场/ }))
+    const tagButton = await screen.findByRole('button', { name: '#现场' })
+    fireEvent.click(tagButton)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(new URLSearchParams(window.location.search).getAll('tag')).toEqual(['现场'])
+    })
+
+    // 切到不存在匹配项的平台，验证空状态重置按钮
+    api.json('/api/videos', { videos: [], total: 0, page: 1, limit: 12, totalPages: 1 })
+    fireEvent.click(screen.getByRole('button', { name: '微博' }))
+    const resetButton = await screen.findByRole('button', { name: '重置筛选' })
+    fireEvent.click(resetButton)
+
+    await waitFor(() => {
+      expect(window.location.search).toBe('')
+    })
   })
 
   it('携带 ?videoId= 深链接时自动拉取并打开详情弹窗；不存在时提示错误', async () => {
