@@ -40,6 +40,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    env:
+      # 限制 vmThreads 并发数，避免覆盖率模式下懒加载路由与异步状态流争抢 CPU 引发超时
+      VERIFY_MAX_WORKERS: 2
+
     steps:
       - uses: actions/checkout@v7
 

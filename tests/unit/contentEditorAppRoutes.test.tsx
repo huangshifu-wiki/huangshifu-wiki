@@ -53,9 +53,8 @@ afterEach(async () => closeAppApi(api))
 it.each([true, false])('手机图集新建，站内来源：%s；取消返回正确页码', async (fromList) => {
   vi.stubGlobal('innerWidth', 767)
   renderAppAt(fromList ? '/gallery?page=2' : '/gallery/new')
-  if (fromList)
-    fireEvent.click(await screen.findByRole('link', { name: '上传图集' }, { timeout: 5000 }))
-  const editor = await screen.findByRole('dialog', { name: '上传新图集' }, { timeout: 5000 })
+  if (fromList) fireEvent.click(await screen.findByRole('link', { name: '上传图集' }))
+  const editor = await screen.findByRole('dialog', { name: '上传新图集' })
   expect(screen.queryByRole('navigation', { name: '底部导航' })).toBeNull()
   expect(window.location.pathname).toBe('/gallery/new')
   fireEvent.click(within(editor).getByRole('button', { name: '取消' }))
@@ -75,7 +74,7 @@ it.each(['返回按钮', '系统后退'])(
   async (exit) => {
     vi.stubGlobal('innerWidth', 360)
     renderAppAt('/gallery/new')
-    const trigger = await screen.findByRole('button', { name: '全屏编辑' }, { timeout: 5000 })
+    const trigger = await screen.findByRole('button', { name: '全屏编辑' })
     trigger.focus()
     fireEvent.click(trigger)
     const task = await screen.findByRole('dialog', { name: '图集描述' })
@@ -119,7 +118,7 @@ it('从详情编辑图集，保存后读取同一图集的新标题', async () =
   })
   api.json(`/api/galleries/${contentRow.id}/comments`, { comments: [] })
   renderAppAt('/gallery/1001')
-  await screen.findByRole('heading', { name: '正常内容' }, { timeout: 5000 })
+  await screen.findByRole('heading', { name: '正常内容' })
   fireEvent.click(screen.getByRole('link', { name: /编辑/ }))
   const input = await screen.findByDisplayValue('正常内容')
   fireEvent.change(input, { target: { value: '新图集标题' } })
@@ -133,7 +132,7 @@ it.each([
   ['/admin/wiki', '百科管理'],
 ])('直接打开 %s 显示对应页面', async (path, title) => {
   renderAppAt(path)
-  expect(await screen.findByRole('heading', { name: title }, { timeout: 5000 })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: title })).toBeVisible()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 it.each([
@@ -146,7 +145,7 @@ it.each([
   async (tab, heading, createLabel, path, createTitle, editTitle) => {
     const origin = `/admin/${tab}?page=2&pageSize=20#results`
     renderAppAt(origin)
-    await screen.findByRole('heading', { name: heading }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: heading })
     const edit = await screen.findByRole('link', { name: '编辑' })
     expect(screen.getAllByRole('link', { name: '编辑' })).toHaveLength(1)
     for (const [entry, title, suffix] of [
@@ -154,7 +153,7 @@ it.each([
       ['编辑', editTitle, '/1001/edit'],
     ]) {
       fireEvent.click(entry === '编辑' ? edit : screen.getByRole('link', { name: entry }))
-      const modal = await screen.findByRole('dialog', { name: title }, { timeout: 5000 })
+      const modal = await screen.findByRole('dialog', { name: title })
       expect(window.location.pathname).toBe(path + suffix)
       fireEvent.click(within(modal).getByRole('button', { name: '取消' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -165,7 +164,7 @@ it.each([
 it('普通账号直达后台新建仍可从拒绝页返回', async () => {
   api.json('/api/auth/me', { user: { uid: 'user', publicId: '13', role: 'user' } })
   renderAppAt('/admin/events/new')
-  const panel = await screen.findByRole('dialog', { name: '访问受限' }, { timeout: 5000 })
+  const panel = await screen.findByRole('dialog', { name: '访问受限' })
   fireEvent.click(within(panel).getByRole('button', { name: '取消' }))
   expect(await screen.findByText('当前账号没有权限访问此页面。')).toBeVisible()
   expect(window.location.pathname).toBe('/admin/events')
@@ -187,19 +186,16 @@ it.each(['直达新建', '从保留的列表进入新建'])('%s：保存后管�
     renderAppAt(origin)
     fireEvent.click(await screen.findByRole('link', { name: '新增活动' }))
   }
-  const title = await screen.findByPlaceholderText('活动标题', {}, { timeout: 5000 })
+  const title = await screen.findByPlaceholderText('活动标题')
   fireEvent.change(title, { target: { value: '新活动' } })
   fireEvent.change(screen.getByLabelText('时间状态'), { target: { value: 'pending' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
-  await waitFor(
-    () => {
-      expect(window.location.pathname).toBe('/admin/events')
-      const link = screen.getByRole('link', { name: '新活动' })
-      expect(link).toBeVisible()
-      expect(link).toHaveAttribute('href', `/events/${contentRow.slug}`)
-    },
-    { timeout: 5000 }
-  )
+  await waitFor(() => {
+    expect(window.location.pathname).toBe('/admin/events')
+    const link = screen.getByRole('link', { name: '新活动' })
+    expect(link).toBeVisible()
+    expect(link).toHaveAttribute('href', `/events/${contentRow.slug}`)
+  })
   if (entry !== '直达新建') expect(window.location.pathname + window.location.search).toBe(origin)
   expect(events).toMatchObject([{ title: '新活动', timeStatus: 'pending' }])
 })

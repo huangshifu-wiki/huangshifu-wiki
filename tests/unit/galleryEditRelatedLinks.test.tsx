@@ -61,7 +61,7 @@ describe('GalleryEdit 相关链接', () => {
   afterEach(async () => closeAppApi(api))
   const renderPage = async () => {
     renderAppAt('/gallery/1024/edit')
-    await screen.findByDisplayValue('春日图集', {}, { timeout: 5000 })
+    await screen.findByDisplayValue('春日图集')
   }
   it('回填已有链接，新增空白行并在保存时丢弃', async () => {
     await renderPage()

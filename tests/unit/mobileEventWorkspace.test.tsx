@@ -61,7 +61,7 @@ async function mount(path: string, role: 'user' | 'admin' = 'admin') {
 
 it('手机活动编辑保存失败时保留草稿，重试后仍在原筛选列表', async () => {
   const event = await mount('/admin/events?includeDeleted=true')
-  fireEvent.click(await screen.findByRole('button', { name: '编辑' }, { timeout: 5000 }))
+  fireEvent.click(await screen.findByRole('button', { name: '编辑' }))
   const input = await screen.findByDisplayValue('春日演出')
   fireEvent.change(input, { target: { value: '秋日专场' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -103,7 +103,7 @@ it('普通账号直达活动编辑不能读取记录或提交', async () => {
 
 it('手机后台从侧栏打开授权的栏目，导航不会跳到目录页', async () => {
   await mount('/admin/events')
-  await screen.findByRole('link', { name: '春日演出' }, { timeout: 5000 })
+  await screen.findByRole('link', { name: '春日演出' })
   fireEvent.click(screen.getByRole('button', { name: '打开管理菜单' }))
   expect(screen.getByRole('button', { name: '关闭管理菜单' })).toBeVisible()
   expect(screen.queryByRole('link', { name: '数据库备份' })).toBeNull()

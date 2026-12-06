@@ -22,7 +22,7 @@ Object.defineProperty(HTMLMediaElement.prototype, 'play', {
 const { cleanup, configure } = await import('@testing-library/react')
 
 // 全量并发测试下 React.lazy 路由首次加载可能超过默认 1000ms，放宽异步等待超时避免抖动误红
-configure({ asyncUtilTimeout: 5000 })
+configure({ asyncUtilTimeout: 10000 })
 
 const flushScheduler = async () => {
   await Promise.resolve()
