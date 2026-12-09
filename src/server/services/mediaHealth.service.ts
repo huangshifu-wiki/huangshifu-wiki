@@ -225,7 +225,9 @@ async function collectPagedText<T extends Record<string, string | null>>(
   }
 }
 
-async function collectBusinessReferences(prisma: PrismaClient) {
+type MediaHealthPrismaClient = PrismaClient | Prisma.TransactionClient
+
+async function collectBusinessReferences(prisma: MediaHealthPrismaClient) {
   const references = createReferenceIndex()
   const [users, galleryImages, events, eventPosters, videos, songCovers, albumCovers] =
     await Promise.all([
@@ -394,7 +396,7 @@ async function collectBusinessReferences(prisma: PrismaClient) {
   return references
 }
 
-async function collectStrictReferences(prisma: PrismaClient) {
+async function collectStrictReferences(prisma: MediaHealthPrismaClient) {
   const references = await collectBusinessReferences(prisma)
   const pageSize = 500
 
@@ -443,7 +445,10 @@ async function collectStrictReferences(prisma: PrismaClient) {
   return references
 }
 
-async function collectCurrentTextReferences(prisma: PrismaClient, references: ReferenceIndex) {
+async function collectCurrentTextReferences(
+  prisma: MediaHealthPrismaClient,
+  references: ReferenceIndex
+) {
   const pageSize = 500
 
   await collectPagedText(
@@ -548,7 +553,7 @@ async function collectCurrentTextReferences(prisma: PrismaClient, references: Re
   )
 }
 
-export function collectReferences(prisma: PrismaClient, mode: MediaHealthScanMode) {
+export function collectReferences(prisma: MediaHealthPrismaClient, mode: MediaHealthScanMode) {
   return mode === 'business' ? collectBusinessReferences(prisma) : collectStrictReferences(prisma)
 }
 

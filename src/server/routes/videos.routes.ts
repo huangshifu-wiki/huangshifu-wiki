@@ -17,12 +17,7 @@ import {
   toVideoListResponse,
   buildTagFilterWhere,
 } from '../utils'
-import {
-  assertUploadSessionAssets,
-  getCanonicalMediaUrl,
-  getReadyAssetForOwner,
-  MediaAssetRequestError,
-} from '../services/mediaAssetService'
+import { resolveCoverMediaData } from '../services/mediaAssetService'
 import {
   cleanupVideoCover,
   invalidateVideoCaches,
@@ -37,19 +32,6 @@ const router = createRouter()
 const PRESET_PLATFORM_ORDER = new Map<string, number>(
   VIDEO_PLATFORM_PRESETS.map((platform, index) => [platform, index])
 )
-
-async function resolveCoverData(
-  tx: Prisma.TransactionClient,
-  coverAssetId: string | null,
-  ownerUid: string
-) {
-  const asset = coverAssetId ? await getReadyAssetForOwner(tx, coverAssetId, ownerUid) : null
-  return {
-    coverAssetId,
-    coverUrl: asset ? getCanonicalMediaUrl(asset) : null,
-    coverName: asset?.fileName ?? null,
-  }
-}
 
 router.get(
   '/',
@@ -154,42 +136,26 @@ router.post(
   requireAdmin,
   validateBody(videoWriteSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
-    try {
-      const { coverAssetId, uploadSessionId, platforms, ...fields } = req.body as VideoWriteInput
-      const uid = req.authUser!.uid
-      const video = await prisma.$transaction(async (tx) => {
-        const cover = await resolveCoverData(tx, coverAssetId, uid)
-        if (uploadSessionId) {
-          await assertUploadSessionAssets(
-            tx,
-            uploadSessionId,
-            uid,
-            coverAssetId ? [coverAssetId] : []
-          )
-        }
-        return tx.video.create({
-          data: {
-            ...fields,
-            ...cover,
-            platforms: {
-              createMany: { data: platforms.map((link, position) => ({ ...link, position })) },
-            },
-            createdByUid: uid,
-            updatedByUid: uid,
+    const { coverAssetId, platforms, ...fields } = req.body as VideoWriteInput
+    const uid = req.authUser!.uid
+    const video = await prisma.$transaction(async (tx) => {
+      const cover = await resolveCoverMediaData(tx, coverAssetId)
+      return tx.video.create({
+        data: {
+          ...fields,
+          ...cover,
+          platforms: {
+            createMany: { data: platforms.map((link, position) => ({ ...link, position })) },
           },
-          include: videoInclude,
-        })
+          createdByUid: uid,
+          updatedByUid: uid,
+        },
+        include: videoInclude,
       })
+    })
 
-      invalidateVideoCaches()
-      res.status(201).json({ video: await toVideoResponse(video) })
-    } catch (error) {
-      if (error instanceof MediaAssetRequestError) {
-        res.status(error.statusCode).json({ error: error.message })
-        return
-      }
-      throw error
-    }
+    invalidateVideoCaches()
+    res.status(201).json({ video: await toVideoResponse(video) })
   })
 )
 
@@ -198,63 +164,47 @@ router.put(
   requireAdmin,
   validateBody(videoWriteSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
-    try {
-      const { coverAssetId, uploadSessionId, platforms, ...fields } = req.body as VideoWriteInput
-      const { id } = req.params
-      const uid = req.authUser!.uid
-      const result = await prisma.$transaction(async (tx) => {
-        const [current] = await tx.$queryRaw<
-          Array<{ coverAssetId: string | null; coverUrl: string | null }>
-        >`SELECT "coverAssetId", "coverUrl" FROM "Video"
-          WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`
-        if (!current) return null
+    const { coverAssetId, platforms, ...fields } = req.body as VideoWriteInput
+    const { id } = req.params
+    const uid = req.authUser!.uid
+    const result = await prisma.$transaction(async (tx) => {
+      const [current] = await tx.$queryRaw<
+        Array<{ coverAssetId: string | null; coverUrl: string | null }>
+      >`SELECT "coverAssetId", "coverUrl" FROM "Video"
+        WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`
+      if (!current) return null
 
-        // 未更换的封面可以由其他管理员继续使用。
-        const cover =
-          coverAssetId && coverAssetId === current.coverAssetId
-            ? {}
-            : await resolveCoverData(tx, coverAssetId, uid)
-        if (uploadSessionId) {
-          await assertUploadSessionAssets(
-            tx,
-            uploadSessionId,
-            uid,
-            coverAssetId ? [coverAssetId] : []
-          )
-        }
-        const video = await tx.video.update({
-          where: { id },
-          data: {
-            ...fields,
-            ...cover,
-            updatedByUid: uid,
-            platforms: {
-              deleteMany: {},
-              createMany: { data: platforms.map((link, position) => ({ ...link, position })) },
-            },
+      // 未更换封面时跳过无谓行锁与覆盖写
+      const cover =
+        coverAssetId && coverAssetId === current.coverAssetId
+          ? {}
+          : await resolveCoverMediaData(tx, coverAssetId)
+      const video = await tx.video.update({
+        where: { id },
+        data: {
+          ...fields,
+          ...cover,
+          updatedByUid: uid,
+          platforms: {
+            deleteMany: {},
+            createMany: { data: platforms.map((link, position) => ({ ...link, position })) },
           },
-          include: videoInclude,
-        })
-        return { current, video }
+        },
+        include: videoInclude,
       })
-      if (!result) {
-        res.status(404).json({ error: '视频不存在' })
-        return
-      }
-      const { current, video } = result
-
-      invalidateVideoCaches()
-      if (current.coverAssetId !== video.coverAssetId || current.coverUrl !== video.coverUrl) {
-        await cleanupVideoCover(id, current)
-      }
-      res.json({ video: await toVideoResponse(video) })
-    } catch (error) {
-      if (error instanceof MediaAssetRequestError) {
-        res.status(error.statusCode).json({ error: error.message })
-        return
-      }
-      throw error
+      return { current, video }
+    })
+    if (!result) {
+      res.status(404).json({ error: '视频不存在' })
+      return
     }
+    const { current, video } = result
+
+    invalidateVideoCaches()
+    if (current.coverAssetId !== video.coverAssetId || current.coverUrl !== video.coverUrl) {
+      await cleanupVideoCover(id, current)
+    }
+    res.json({ video: await toVideoResponse(video) })
   })
 )
 

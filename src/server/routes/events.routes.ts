@@ -26,12 +26,11 @@ import {
   cleanupUntrackedUploadImageByUrl,
 } from '../services/mediaAssetCleanupService'
 import {
-  assertUploadSessionAssets,
   getCanonicalMediaUrl,
-  getReadyAssetForOwner,
-  getReadyAssetsForOwner,
+  getReadyMediaAssets,
   MediaAssetRequestError,
   releaseMediaAsset,
+  toCoverMediaData,
 } from '../services/mediaAssetService'
 import type { EventWriteInput } from '../schemas/event.schema'
 
@@ -59,23 +58,23 @@ function deriveEventSortFields(timeSlots: EventWriteInput['timeSlots']) {
   }
 }
 
-async function buildPosterCreateData(
+async function resolveEventMediaData(
+  coverAssetId: string | null | undefined,
   posters: EventWriteInput['posters'],
-  ownerUid: string,
   tx: Prisma.TransactionClient,
   currentEventId?: string
 ) {
   const existingIds = posters
     .filter((poster): poster is { imageId: string } => 'imageId' in poster)
     .map((poster) => poster.imageId)
-  const assetIds = posters
+  const posterAssetIds = posters
     .filter((poster): poster is { assetId: string } => 'assetId' in poster)
     .map((poster) => poster.assetId)
 
   if (new Set(existingIds).size !== existingIds.length) {
     throw new MediaAssetRequestError(400, '海报列表包含重复图片')
   }
-  if (new Set(assetIds).size !== assetIds.length) {
+  if (new Set(posterAssetIds).size !== posterAssetIds.length) {
     throw new MediaAssetRequestError(400, '海报列表包含重复资源')
   }
 
@@ -96,9 +95,12 @@ async function buildPosterCreateData(
     throw new MediaAssetRequestError(400, '海报列表包含无效图片')
   }
 
+  // 合并封面与新海报资产 ID 一次性按序加锁读取，消除交叉死锁与重复查询
+  const combinedAssetIds = [...(coverAssetId ? [coverAssetId] : []), ...posterAssetIds]
   const assetMap = new Map(
-    (await getReadyAssetsForOwner(tx, assetIds, ownerUid)).map((asset) => [asset.id, asset])
+    (await getReadyMediaAssets(tx, combinedAssetIds)).map((asset) => [asset.id, asset])
   )
+  const cover = toCoverMediaData(coverAssetId ? assetMap.get(coverAssetId) : null)
   const posterMap = new Map(existingPosters.map((poster) => [poster.id, poster]))
   const createData = posters.map((poster, index) => {
     if ('imageId' in poster) {
@@ -115,7 +117,7 @@ async function buildPosterCreateData(
     }
 
     const asset = assetMap.get(poster.assetId)
-    if (!asset) throw new MediaAssetRequestError(400, '海报列表包含无效或无权限的资源')
+    if (!asset) throw new MediaAssetRequestError(400, '海报列表包含无效资源')
     return {
       assetId: asset.id,
       imageMapId: asset.imageMapId,
@@ -128,7 +130,10 @@ async function buildPosterCreateData(
   if (new Set(createData.map((poster) => poster.imageMapId)).size !== createData.length) {
     throw new MediaAssetRequestError(400, '海报列表包含重复图片内容')
   }
-  return createData.map(({ imageMapId: _imageMapId, ...poster }) => poster)
+  return {
+    cover,
+    posterCreateData: createData.map(({ imageMapId: _imageMapId, ...poster }) => poster),
+  }
 }
 function isString(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.length > 0
@@ -312,55 +317,39 @@ router.post(
   requireAdmin,
   validateBody(eventWriteSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
-    try {
-      const input = req.body as EventWriteInput
-      const sortFields = deriveEventSortFields(input.timeSlots)
-      const event = await prisma.$transaction(async (tx) => {
-        const coverAsset = input.coverAssetId
-          ? await getReadyAssetForOwner(tx, input.coverAssetId, req.authUser!.uid)
-          : null
-        const posterCreateData = await buildPosterCreateData(input.posters, req.authUser!.uid, tx)
-        const assetIds = [
-          ...(coverAsset?.id ? [coverAsset.id] : []),
-          ...posterCreateData.map((poster) => poster.assetId).filter(isString),
-        ]
-        if (input.uploadSessionId) {
-          await assertUploadSessionAssets(tx, input.uploadSessionId, req.authUser!.uid, assetIds)
-        }
-        const slug = await allocateNumericSlug(tx, 'Event')
-        return tx.event.create({
-          data: {
-            slug,
-            title: input.title,
-            location: input.location,
-            content: input.content,
-            timeSlots: input.timeSlots,
-            timeStatus: input.timeStatus,
-            ticketPrices: input.ticketPrices,
-            saleTimes: input.saleTimes,
-            lineup: input.lineup,
-            tags: input.tags,
-            externalLinks: input.externalLinks,
-            relatedLinks: input.relatedLinks,
-            ...sortFields,
-            coverAssetId: coverAsset?.id || null,
-            coverUrl: coverAsset ? getCanonicalMediaUrl(coverAsset) : null,
-            coverName: coverAsset?.fileName || null,
-            createdByUid: req.authUser!.uid,
-            updatedByUid: req.authUser!.uid,
-            posters: { create: posterCreateData },
-          },
-          include: eventInclude,
-        })
+    const input = req.body as EventWriteInput
+    const sortFields = deriveEventSortFields(input.timeSlots)
+    const event = await prisma.$transaction(async (tx) => {
+      const { cover, posterCreateData } = await resolveEventMediaData(
+        input.coverAssetId,
+        input.posters,
+        tx
+      )
+      const slug = await allocateNumericSlug(tx, 'Event')
+      return tx.event.create({
+        data: {
+          slug,
+          title: input.title,
+          location: input.location,
+          content: input.content,
+          timeSlots: input.timeSlots,
+          timeStatus: input.timeStatus,
+          ticketPrices: input.ticketPrices,
+          saleTimes: input.saleTimes,
+          lineup: input.lineup,
+          tags: input.tags,
+          externalLinks: input.externalLinks,
+          relatedLinks: input.relatedLinks,
+          ...sortFields,
+          ...cover,
+          createdByUid: req.authUser!.uid,
+          updatedByUid: req.authUser!.uid,
+          posters: { create: posterCreateData },
+        },
+        include: eventInclude,
       })
-      res.status(201).json({ event: await toEventResponse(event) })
-    } catch (error) {
-      if (error instanceof MediaAssetRequestError) {
-        res.status(error.statusCode).json({ error: error.message })
-        return
-      }
-      throw error
-    }
+    })
+    res.status(201).json({ event: await toEventResponse(event) })
   })
 )
 
@@ -369,91 +358,78 @@ router.put(
   requireAdmin,
   validateBody(eventWriteSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
-    try {
-      const input = req.body as EventWriteInput
-      const current = await prisma.event.findUnique({
-        where: { id: req.params.id },
+    const input = req.body as EventWriteInput
+    const sortFields = deriveEventSortFields(input.timeSlots)
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT id FROM "Event" WHERE id = ${req.params.id} AND "deletedAt" IS NULL FOR UPDATE`
+      )
+      const current = await tx.event.findFirst({
+        where: { id: req.params.id, deletedAt: null },
         include: { posters: true },
       })
-      if (!current || current.deletedAt) {
-        res.status(404).json({ error: '活动不存在' })
-        return
-      }
-      const sortFields = deriveEventSortFields(input.timeSlots)
-      const event = await prisma.$transaction(async (tx) => {
-        const coverAsset = input.coverAssetId
-          ? await getReadyAssetForOwner(tx, input.coverAssetId, req.authUser!.uid)
-          : null
-        const posterCreateData = await buildPosterCreateData(
-          input.posters,
-          req.authUser!.uid,
-          tx,
-          current.id
-        )
-        const assetIds = [
-          ...(coverAsset?.id ? [coverAsset.id] : []),
-          ...posterCreateData.map((poster) => poster.assetId).filter(isString),
-        ]
-        if (input.uploadSessionId) {
-          await assertUploadSessionAssets(tx, input.uploadSessionId, req.authUser!.uid, assetIds)
-        }
-        await tx.eventPoster.deleteMany({ where: { eventId: current.id } })
-        return tx.event.update({
-          where: { id: current.id },
-          data: {
-            title: input.title,
-            location: input.location,
-            content: input.content,
-            timeSlots: input.timeSlots,
-            timeStatus: input.timeStatus,
-            ticketPrices: input.ticketPrices,
-            saleTimes: input.saleTimes,
-            lineup: input.lineup,
-            tags: input.tags,
-            externalLinks: input.externalLinks,
-            relatedLinks: input.relatedLinks,
-            ...sortFields,
-            coverAssetId: coverAsset?.id || null,
-            coverUrl: coverAsset ? getCanonicalMediaUrl(coverAsset) : null,
-            coverName: coverAsset?.fileName || null,
-            updatedByUid: req.authUser!.uid,
-            posters: { create: posterCreateData },
-          },
-          include: eventInclude,
-        })
+      if (!current) return null
+
+      const { cover, posterCreateData } = await resolveEventMediaData(
+        input.coverAssetId,
+        input.posters,
+        tx,
+        current.id
+      )
+      await tx.eventPoster.deleteMany({ where: { eventId: current.id } })
+      const event = await tx.event.update({
+        where: { id: current.id },
+        data: {
+          title: input.title,
+          location: input.location,
+          content: input.content,
+          timeSlots: input.timeSlots,
+          timeStatus: input.timeStatus,
+          ticketPrices: input.ticketPrices,
+          saleTimes: input.saleTimes,
+          lineup: input.lineup,
+          tags: input.tags,
+          externalLinks: input.externalLinks,
+          relatedLinks: input.relatedLinks,
+          ...sortFields,
+          ...cover,
+          updatedByUid: req.authUser!.uid,
+          posters: { create: posterCreateData },
+        },
+        include: eventInclude,
       })
-
-      const nextPosterAssetIds = new Set(
-        event.posters.map((poster) => poster.assetId).filter(isString)
-      )
-      const nextPosterUrlsWithoutAsset = new Set(
-        event.posters.filter((poster) => !poster.assetId).map((poster) => poster.url)
-      )
-      const removedPosterAssets = current.posters
-        .filter((poster) =>
-          poster.assetId
-            ? !nextPosterAssetIds.has(poster.assetId)
-            : !nextPosterUrlsWithoutAsset.has(poster.url)
-        )
-        .map((poster) => ({ assetId: poster.assetId, url: poster.url }))
-      const removedCoverAsset =
-        current.coverAssetId !== event.coverAssetId || current.coverUrl !== event.coverUrl
-          ? [{ assetId: current.coverAssetId, url: current.coverUrl }]
-          : []
-
-      await cleanupRemovedAssetReferences([...removedPosterAssets, ...removedCoverAsset]).catch(
-        (error) =>
-          logger.error({ err: error, eventId: current.id }, 'Cleanup removed event images error')
-      )
-      invalidateTicketListingCaches()
-      res.json({ event: await toEventResponse(event) })
-    } catch (error) {
-      if (error instanceof MediaAssetRequestError) {
-        res.status(error.statusCode).json({ error: error.message })
-        return
-      }
-      throw error
+      return { current, event }
+    })
+    if (!result) {
+      res.status(404).json({ error: '活动不存在' })
+      return
     }
+    const { current, event } = result
+
+    const nextPosterAssetIds = new Set(
+      event.posters.map((poster) => poster.assetId).filter(isString)
+    )
+    const nextPosterUrlsWithoutAsset = new Set(
+      event.posters.filter((poster) => !poster.assetId).map((poster) => poster.url)
+    )
+    const removedPosterAssets = current.posters
+      .filter((poster) =>
+        poster.assetId
+          ? !nextPosterAssetIds.has(poster.assetId)
+          : !nextPosterUrlsWithoutAsset.has(poster.url)
+      )
+      .map((poster) => ({ assetId: poster.assetId, url: poster.url }))
+    const removedCoverAsset =
+      current.coverAssetId !== event.coverAssetId || current.coverUrl !== event.coverUrl
+        ? [{ assetId: current.coverAssetId, url: current.coverUrl }]
+        : []
+
+    await cleanupRemovedAssetReferences([...removedPosterAssets, ...removedCoverAsset]).catch(
+      (error) =>
+        logger.error({ err: error, eventId: current.id }, 'Cleanup removed event images error')
+    )
+    invalidateTicketListingCaches()
+    res.json({ event: await toEventResponse(event) })
   })
 )
 
@@ -461,25 +437,21 @@ router.delete(
   '/:id',
   requireAdmin,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
-    const event = await prisma.event.findUnique({
-      where: { id: req.params.id },
-      select: {
-        id: true,
-        deletedAt: true,
-        coverAssetId: true,
-        posters: { select: { assetId: true } },
-      },
-    })
-    if (!event || event.deletedAt) {
-      res.status(404).json({ error: '活动不存在' })
-      return
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.event.update({
-        where: { id: event.id },
+    const deletedEvent = await prisma.$transaction(async (tx) => {
+      const event = await tx.event.findFirst({
+        where: { id: req.params.id, deletedAt: null },
+        select: {
+          id: true,
+          coverAssetId: true,
+          posters: { select: { assetId: true } },
+        },
+      })
+      if (!event) return null
+      const updated = await tx.event.updateMany({
+        where: { id: event.id, deletedAt: null },
         data: softDeleteData(req.authUser!.uid),
       })
+      if (updated.count !== 1) return null
       await tx.moderationLog.create({
         data: {
           targetType: 'event',
@@ -489,18 +461,23 @@ router.delete(
           note: null,
         },
       })
+      return event
     })
+    if (!deletedEvent) {
+      res.status(404).json({ error: '活动不存在' })
+      return
+    }
     const assetIds = [
-      ...(event.coverAssetId ? [event.coverAssetId] : []),
-      ...event.posters.map((poster) => poster.assetId).filter(isString),
+      ...new Set([
+        ...(deletedEvent.coverAssetId ? [deletedEvent.coverAssetId] : []),
+        ...deletedEvent.posters.map((poster) => poster.assetId).filter(isString),
+      ]),
     ]
-    await Promise.all(
-      [...new Set(assetIds)].map((assetId) =>
-        releaseMediaAsset(assetId).catch((error) =>
-          console.error('Release deleted event media asset error:', error)
-        )
+    for (const assetId of assetIds) {
+      await releaseMediaAsset(assetId).catch((error) =>
+        console.error('Release deleted event media asset error:', error)
       )
-    )
+    }
 
     invalidateTicketListingCaches()
     res.json({ success: true })

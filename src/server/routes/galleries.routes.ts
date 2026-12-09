@@ -48,12 +48,11 @@ import {
   cleanupUntrackedUploadImageByUrl,
 } from '../services/mediaAssetCleanupService'
 import {
-  assertUploadSessionAssets,
   getCanonicalMediaUrl,
-  getReadyAssetsForOwner,
+  getReadyMediaAssets,
   MediaAssetRequestError,
+  resolveReadyMediaAssets,
 } from '../services/mediaAssetService'
-import type { ReadyMediaAsset } from '../services/mediaAssetService'
 function isGalleryAdminOnly(): boolean {
   return runtimeConfigService.getConfig().galleryAdminOnly
 }
@@ -130,14 +129,6 @@ async function fetchGalleryForResponse(galleryId: string) {
       },
     },
   })
-}
-
-function parseAppendAssetIdList(value: unknown) {
-  if (!Array.isArray(value)) {
-    return [] as string[]
-  }
-
-  return value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
 }
 
 function resolveGalleryRequestedStatus(
@@ -709,7 +700,6 @@ router.post(
         tags,
         images,
         assetIds,
-        uploadSessionId,
         locationCode,
         locationDetail,
         copyright,
@@ -720,7 +710,6 @@ router.post(
         tags?: string[]
         images?: Array<{ assetId?: string; url?: string; name?: string }>
         assetIds?: string[]
-        uploadSessionId?: string
         locationCode?: string
         locationDetail?: string
         copyright?: string
@@ -759,8 +748,22 @@ router.post(
       const imageAssetIds = rawImages
         .map((image) => (typeof image?.assetId === 'string' ? image.assetId.trim() : ''))
         .filter(Boolean)
-      const normalizedAssetIds = parseAssetIdList(assetIds)
+      const normalizedAssetIds = assetIds === undefined ? [] : parseAssetIdList(assetIds)
+      if (!normalizedAssetIds) {
+        res.status(400).json({ error: '图片列表包含无效资源' })
+        return
+      }
       const requestedAssetIds = normalizedAssetIds.length ? normalizedAssetIds : imageAssetIds
+      const finalTitle = typeof title === 'string' && title.trim() ? title.trim() : '默认图集'
+      const finalDescription = typeof description === 'string' ? description.trim() : ''
+      const finalTags = normalizeTagList(tags)
+      const nextStatus = resolveGalleryRequestedStatus(
+        req.body as Record<string, unknown>,
+        req.authUser!
+      )
+
+      let normalizedUrlImages: Array<{ url: string; name: string }> = []
+      const namesByAssetId = new Map<string, string>()
 
       if (requestedAssetIds.length > 0) {
         if (new Set(requestedAssetIds).size !== requestedAssetIds.length) {
@@ -769,143 +772,81 @@ router.post(
         if (rawImages.length > 0 && imageAssetIds.length !== rawImages.length) {
           throw new MediaAssetRequestError(400, '图片列表包含无效资源')
         }
-
-        const namesByAssetId = new Map(
-          rawImages
-            .filter((image) => typeof image?.assetId === 'string' && image.assetId.trim())
-            .map((image) => [image.assetId!.trim(), image.name?.trim() || ''])
-        )
-        const finalTitle = typeof title === 'string' && title.trim() ? title.trim() : '默认图集'
-        const finalDescription = typeof description === 'string' ? description.trim() : ''
-        const finalTags = normalizeTagList(tags)
-        const nextStatus = resolveGalleryRequestedStatus(
-          req.body as Record<string, unknown>,
-          req.authUser!
-        )
-
-        const { gallery } = await prisma.$transaction(async (tx) => {
-          if (uploadSessionId) {
-            await assertUploadSessionAssets(
-              tx,
-              uploadSessionId,
-              req.authUser!.uid,
-              requestedAssetIds
-            )
+        for (const image of rawImages) {
+          if (typeof image?.assetId === 'string' && image.assetId.trim()) {
+            namesByAssetId.set(image.assetId.trim(), image.name?.trim() || '')
           }
-          const orderedAssets = await getReadyAssetsForOwner(
-            tx,
-            requestedAssetIds,
-            req.authUser!.uid
-          )
-          if (
-            new Set(orderedAssets.map((asset) => asset.imageMapId)).size !== orderedAssets.length
-          ) {
-            throw new MediaAssetRequestError(400, '图片列表包含重复图片内容')
-          }
-          const slug = await allocateNumericSlug(tx, 'Gallery')
-          const created = await tx.gallery.create({
-            data: {
-              slug,
-              title: finalTitle,
-              description: finalDescription,
-              authorUid: req.authUser!.uid,
-              authorName: req.authUser!.displayName,
-              tags: finalTags,
-              relatedLinks,
-              eventDate: normalizedEventDate,
-              locationCode: locationCode?.trim() || null,
-              locationDetail: locationDetail?.trim() || null,
-              copyright: normalizedCopyright,
-              ...galleryStatusData(nextStatus),
-              images: {
-                create: orderedAssets.map((asset, index) => ({
-                  assetId: asset.id,
-                  url: getCanonicalMediaUrl(asset),
-                  name: namesByAssetId.get(asset.id) || asset.fileName || `image-${index + 1}`,
-                  sortOrder: index,
-                })),
-              },
-            },
-            include: {
-              images: {
-                orderBy: { sortOrder: 'asc' },
-                include: { asset: { include: { imageMap: true } } },
-              },
-            },
+        }
+      } else {
+        if (!rawImages.length) {
+          res.status(400).json({ error: '图集至少需要一张图片' })
+          return
+        }
+        normalizedUrlImages = rawImages
+          .map((image, index) => {
+            if (!image || typeof image.url !== 'string') return null
+            const url = image.url.trim()
+            if (!url || !url.startsWith('/uploads/')) return null
+            const name = image.name?.trim() || `image-${index + 1}`
+            if (
+              url.length > CONTENT_LIMITS.gallery.imageUrl ||
+              name.length > CONTENT_LIMITS.gallery.imageName
+            ) {
+              return null
+            }
+            return { url, name }
           })
-          const submissionLog = gallerySubmissionLogData(created.id, nextStatus, req.authUser!)
-          if (submissionLog) await tx.moderationLog.create({ data: submissionLog })
-          return { gallery: created }
-        })
-
-        res.status(201).json({ gallery: await toGalleryResponse(gallery) })
-        return
-      }
-
-      if (!rawImages.length) {
-        res.status(400).json({ error: '图集至少需要一张图片' })
-        return
-      }
-      const normalizedTitle = typeof title === 'string' && title.trim() ? title.trim() : '默认图集'
-      const normalizedDescription = typeof description === 'string' ? description.trim() : ''
-      const normalizedTags = normalizeTagList(tags)
-      const nextStatus = resolveGalleryRequestedStatus(
-        req.body as Record<string, unknown>,
-        req.authUser!
-      )
-      const normalizedImages = rawImages
-        .map((image, index) => {
-          if (!image || typeof image.url !== 'string') return null
-          const url = image.url.trim()
-          if (!url || !url.startsWith('/uploads/')) return null
-          const name = image.name?.trim() || `image-${index + 1}`
-          if (
-            url.length > CONTENT_LIMITS.gallery.imageUrl ||
-            name.length > CONTENT_LIMITS.gallery.imageName
-          ) {
-            return null
-          }
-          return { url, name }
-        })
-        .filter((item): item is { url: string; name: string } => Boolean(item))
-      if (normalizedImages.length !== rawImages.length) {
-        res.status(400).json({ error: '图片地址不合法，请重新上传' })
-        return
-      }
-
-      const fallbackAssets = await prisma.mediaAsset.findMany({
-        where: {
-          ownerUid: req.authUser!.uid,
-          status: 'ready',
-          publicUrl: { in: normalizedImages.map((image) => image.url) },
-        },
-        select: { id: true, publicUrl: true },
-      })
-      const assetByUrl = new Map(fallbackAssets.map((asset) => [asset.publicUrl, asset.id]))
-      if (assetByUrl.size !== normalizedImages.length) {
-        res.status(400).json({ error: '图片地址未关联当前用户的媒体资源，请重新上传' })
-        return
-      }
-      const fallbackAssetIds = normalizedImages.map((image) => assetByUrl.get(image.url)!)
-      if (new Set(fallbackAssetIds).size !== fallbackAssetIds.length) {
-        res.status(400).json({ error: '图片列表包含重复资源' })
-        return
+          .filter((item): item is { url: string; name: string } => Boolean(item))
+        if (normalizedUrlImages.length !== rawImages.length) {
+          res.status(400).json({ error: '图片地址不合法，请重新上传' })
+          return
+        }
+        if (
+          new Set(normalizedUrlImages.map((item) => item.url)).size !== normalizedUrlImages.length
+        ) {
+          throw new MediaAssetRequestError(400, '图片列表包含重复资源')
+        }
       }
 
       const gallery = await prisma.$transaction(async (tx) => {
-        if (uploadSessionId) {
-          await assertUploadSessionAssets(tx, uploadSessionId, req.authUser!.uid, fallbackAssetIds)
+        let orderedItems: Array<{
+          asset: Awaited<ReturnType<typeof getReadyMediaAssets>>[number]
+          name: string
+        }>
+        if (requestedAssetIds.length > 0) {
+          const orderedAssets = await getReadyMediaAssets(tx, requestedAssetIds)
+          orderedItems = orderedAssets.map((asset, index) => ({
+            asset,
+            name: namesByAssetId.get(asset.id) || asset.fileName || `image-${index + 1}`,
+          }))
+        } else {
+          const { assetByUrl } = await resolveReadyMediaAssets(tx, {
+            publicUrls: normalizedUrlImages.map((image) => image.url),
+          })
+          if (assetByUrl.size !== normalizedUrlImages.length) {
+            throw new MediaAssetRequestError(400, '图片地址未关联可用媒体资源，请重新上传')
+          }
+          orderedItems = normalizedUrlImages.map((image) => ({
+            asset: assetByUrl.get(image.url)!,
+            name: image.name,
+          }))
         }
-        const orderedAssets = await getReadyAssetsForOwner(tx, fallbackAssetIds, req.authUser!.uid)
+
+        if (
+          new Set(orderedItems.map((item) => item.asset.imageMapId)).size !== orderedItems.length
+        ) {
+          throw new MediaAssetRequestError(400, '图片列表包含重复图片内容')
+        }
+
         const slug = await allocateNumericSlug(tx, 'Gallery')
         const created = await tx.gallery.create({
           data: {
             slug,
-            title: normalizedTitle,
-            description: normalizedDescription,
+            title: finalTitle,
+            description: finalDescription,
             authorUid: req.authUser!.uid,
             authorName: req.authUser!.displayName,
-            tags: normalizedTags,
+            tags: finalTags,
             relatedLinks,
             eventDate: normalizedEventDate,
             locationCode: locationCode?.trim() || null,
@@ -913,10 +854,10 @@ router.post(
             copyright: normalizedCopyright,
             ...galleryStatusData(nextStatus),
             images: {
-              create: orderedAssets.map((asset, index) => ({
+              create: orderedItems.map(({ asset, name }, index) => ({
                 assetId: asset.id,
                 url: getCanonicalMediaUrl(asset),
-                name: normalizedImages[index].name,
+                name,
                 sortOrder: index,
               })),
             },
@@ -1074,8 +1015,6 @@ router.patch(
           }
           return null
         }) ?? undefined
-      const uploadSessionId =
-        typeof req.body?.uploadSessionId === 'string' ? req.body.uploadSessionId.trim() : ''
 
       const data: {
         title?: string
@@ -1167,7 +1106,7 @@ router.patch(
               | { kind: 'url'; url: string; name: string } => Boolean(item)
           )
           if (validatedInstructions.length !== imageInstructions.length) {
-            throw new Error('图片保存数据无效')
+            throw new MediaAssetRequestError(400, '图片保存数据无效')
           }
 
           const existingImages = await tx.galleryImage.findMany({
@@ -1187,50 +1126,32 @@ router.patch(
             )
             .map((item) => item.imageId)
           if (new Set(existingIdsInPayload).size !== existingIdsInPayload.length) {
-            throw new Error('排序列表包含重复图片')
+            throw new MediaAssetRequestError(400, '排序列表包含重复图片')
           }
           if (existingIdsInPayload.some((imageId) => !existingImageMap.has(imageId))) {
-            throw new Error('排序列表包含无效图片')
+            throw new MediaAssetRequestError(400, '排序列表包含无效图片')
           }
 
           const assetIdsInPayload = validatedInstructions
             .filter((item): item is { kind: 'asset'; assetId: string } => item?.kind === 'asset')
             .map((item) => item.assetId)
           if (new Set(assetIdsInPayload).size !== assetIdsInPayload.length) {
-            throw new Error('图片列表包含重复资源')
+            throw new MediaAssetRequestError(400, '图片列表包含重复资源')
           }
           const urlsInPayload = validatedInstructions
             .filter(
               (item): item is { kind: 'url'; url: string; name: string } => item?.kind === 'url'
             )
             .map((item) => item.url)
-          const urlRows = urlsInPayload.length
-            ? await tx.mediaAsset.findMany({
-                select: { id: true, publicUrl: true },
-                where: {
-                  ownerUid: req.authUser!.uid,
-                  status: 'ready',
-                  publicUrl: { in: urlsInPayload },
-                },
-              })
-            : []
-          const allAssetIds = [...assetIdsInPayload, ...urlRows.map((row) => row.id)]
-          const assetMap = new Map<string, ReadyMediaAsset>()
-          const readyAssets = await getReadyAssetsForOwner(tx, allAssetIds, req.authUser!.uid)
-          for (const asset of readyAssets) assetMap.set(asset.id, asset)
-          const assetByUrl = new Map<string, ReadyMediaAsset>()
-          for (const row of urlRows) {
-            const asset = assetMap.get(row.id)
-            if (asset && row.publicUrl) assetByUrl.set(row.publicUrl, asset)
+          if (new Set(urlsInPayload).size !== urlsInPayload.length) {
+            throw new MediaAssetRequestError(400, '图片列表包含重复资源')
           }
+          const { assetById: assetMap, assetByUrl } = await resolveReadyMediaAssets(tx, {
+            assetIds: assetIdsInPayload,
+            publicUrls: urlsInPayload,
+          })
           if (assetByUrl.size !== urlsInPayload.length) {
-            throw new MediaAssetRequestError(400, '图片地址未关联当前用户的媒体资源，请重新上传')
-          }
-          if (uploadSessionId) {
-            await assertUploadSessionAssets(tx, uploadSessionId, req.authUser!.uid, [
-              ...assetIdsInPayload,
-              ...[...assetByUrl.values()].map((asset) => asset.id),
-            ])
+            throw new MediaAssetRequestError(400, '图片地址未关联可用媒体资源，请重新上传')
           }
 
           const finalImageMapIds = validatedInstructions.map((instruction) => {
@@ -1257,7 +1178,7 @@ router.patch(
             assetIdsInPayload.length === 0 &&
             urlsInPayload.length === 0
           ) {
-            throw new Error('图集至少需要保留一张图片')
+            throw new MediaAssetRequestError(400, '图集至少需要保留一张图片')
           }
 
           if (removedImages.length) {
@@ -1278,7 +1199,7 @@ router.patch(
             if (instruction.kind === 'url') {
               const asset = assetByUrl.get(instruction.url)
               if (!asset) {
-                throw new Error('图片地址未关联本站媒体资源，请重新上传')
+                throw new MediaAssetRequestError(400, '图片地址未关联可用媒体资源，请重新上传')
               }
               const created = await tx.galleryImage.create({
                 data: {
@@ -1296,7 +1217,7 @@ router.patch(
 
             const asset = assetMap.get(instruction.assetId)
             if (!asset) {
-              throw new Error('图片列表包含无效或无权限的资源')
+              throw new MediaAssetRequestError(400, '图片列表包含无效资源')
             }
             const created = await tx.galleryImage.create({
               data: {
@@ -1349,15 +1270,6 @@ router.patch(
         return
       }
       console.error('Update gallery error:', error)
-      if (
-        error instanceof Error &&
-        (error.message.includes('图片') ||
-          error.message.includes('图集至少需要保留一张图片') ||
-          error.message.includes('排序列表'))
-      ) {
-        res.status(400).json({ error: error.message })
-        return
-      }
       res.status(500).json({ error: '更新图集失败' })
     }
   })
@@ -1559,7 +1471,11 @@ router.post(
         return
       }
 
-      const assetIds = parseAppendAssetIdList(req.body?.assetIds)
+      const assetIds = parseAssetIdList(req.body?.assetIds)
+      if (!assetIds) {
+        res.status(400).json({ error: '图片列表包含无效资源' })
+        return
+      }
       if (!assetIds.length) {
         res.status(400).json({ error: '请提供至少一个图片资源' })
         return
@@ -1568,13 +1484,7 @@ router.post(
         res.status(400).json({ error: '图片列表包含重复资源' })
         return
       }
-      const uploadSessionId =
-        typeof req.body?.uploadSessionId === 'string' ? req.body.uploadSessionId.trim() : ''
-
       const updated = await prisma.$transaction(async (tx) => {
-        if (uploadSessionId) {
-          await assertUploadSessionAssets(tx, uploadSessionId, req.authUser!.uid, assetIds)
-        }
         const lockedGallery = await tx.gallery.findUnique({
           where: { id: gallery.id },
           select: {
@@ -1604,7 +1514,7 @@ router.post(
             .map((image) => image.asset?.imageMapId)
             .filter((id): id is string => Boolean(id))
         )
-        const orderedAssets = await getReadyAssetsForOwner(tx, assetIds, req.authUser!.uid)
+        const orderedAssets = await getReadyMediaAssets(tx, assetIds)
         const requestedImageMapIds = orderedAssets.map((asset) => asset.imageMapId)
         if (
           new Set(requestedImageMapIds).size !== requestedImageMapIds.length ||

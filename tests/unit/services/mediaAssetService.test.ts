@@ -132,7 +132,6 @@ describe('mediaAssetService', () => {
     const { createOrReuseUploadedAsset } =
       await import('../../../src/server/services/mediaAssetService')
     const result = await createOrReuseUploadedAsset({
-      ownerUid: 'user-1',
       tempFilePath,
       originalFileName: 'upload.jpg',
       mimeType: 'image/jpeg',
@@ -196,7 +195,6 @@ describe('mediaAssetService', () => {
     const { createOrReuseUploadedAsset } =
       await import('../../../src/server/services/mediaAssetService')
     const result = await createOrReuseUploadedAsset({
-      ownerUid: 'user-2',
       tempFilePath,
       originalFileName: 'duplicate.jpg',
       mimeType: 'image/jpeg',
@@ -207,5 +205,52 @@ describe('mediaAssetService', () => {
     expect(result).toMatchObject({ imageMapId: 'map-existing', reused: true })
     await expect(fs.access(tempFilePath)).rejects.toThrow()
     expect(mocks.mediaAssetCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('ensureMediaAssetForImageMap 直接复用同一 ImageMap 下的公开就绪资产', async () => {
+    const imageMap = {
+      id: 'map-shared',
+      md5: '0123456789abcdef0123456789abcdef',
+      localUrl: '/uploads/shared.jpg',
+      externalUrl: null,
+      s3Url: null,
+      s3Key: null,
+      storageType: 'local',
+      thumbnailUrl: null,
+      blurhash: null,
+      thumbhash: null,
+      variantStatus: 'completed',
+      cloudSyncStatus: 'completed',
+      deletedAt: null,
+      retiredAt: null,
+    }
+    mocks.imageMapFindUnique.mockResolvedValue(imageMap)
+    mocks.mediaAssetFindFirst.mockResolvedValue({
+      id: 'asset-shared',
+      imageMapId: 'map-shared',
+      publicUrl: '/uploads/shared.jpg',
+      storageKey: 'shared.jpg',
+      fileName: 'shared.jpg',
+      mimeType: 'image/jpeg',
+      sizeBytes: 16,
+      status: 'ready',
+    })
+
+    const { ensureMediaAssetForImageMap } =
+      await import('../../../src/server/services/mediaAssetService')
+    const result = await ensureMediaAssetForImageMap({
+      imageMapId: 'map-shared',
+      fileName: 'another-name.jpg',
+      mimeType: 'image/jpeg',
+      sizeBytes: 16,
+    })
+
+    expect(result).toMatchObject({ assetId: 'asset-shared', reused: true })
+    expect(mocks.mediaAssetCreate).not.toHaveBeenCalled()
+    expect(mocks.mediaAssetFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { imageMapId: 'map-shared', status: 'ready' },
+      })
+    )
   })
 })

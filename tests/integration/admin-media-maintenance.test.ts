@@ -127,7 +127,6 @@ describe('Admin unified media API (/api/admin/media)', () => {
     await prisma.mediaAsset.create({
       data: {
         id: assetId,
-        ownerUid: adminUser.user.uid,
         imageMapId,
         storageKey: lostKey,
         publicUrl: `/uploads/${lostKey}`,

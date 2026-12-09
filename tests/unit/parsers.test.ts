@@ -350,17 +350,19 @@ describe('parsers', () => {
   })
 
   describe('parseAssetIdList', () => {
-    it('returns empty array for non-array', () => {
-      expect(parseAssetIdList(null)).toEqual([])
-      expect(parseAssetIdList('id1')).toEqual([])
+    it('returns null for non-array', () => {
+      expect(parseAssetIdList(null)).toBeNull()
+      expect(parseAssetIdList('id1')).toBeNull()
     })
 
-    it('deduplicates and trims strings', () => {
-      expect(parseAssetIdList([' a ', ' b ', ' a ', '  '])).toEqual(['a', 'b'])
+    it('trims valid strings and preserves duplicates for caller validation', () => {
+      expect(parseAssetIdList([' a ', ' b ', ' a '])).toEqual(['a', 'b', 'a'])
     })
 
-    it('filters out non-string items', () => {
-      expect(parseAssetIdList([123, null, 'id1', undefined, 'id1'])).toEqual(['id1'])
+    it('returns null for blank or non-string items', () => {
+      expect(parseAssetIdList([' a ', '  '])).toBeNull()
+      expect(parseAssetIdList([123, 'id1'])).toBeNull()
+      expect(parseAssetIdList([null, 'id1'])).toBeNull()
     })
 
     it('returns empty array for empty input', () => {

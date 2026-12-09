@@ -78,7 +78,6 @@ describe('music cover localization', () => {
     mockResolveLyric.mockResolvedValue('')
     mockPrisma.mediaAsset.findUnique.mockResolvedValue({
       id: 'asset-1',
-      ownerUid: 'music-test-owner',
       storageKey: 'music-covers/songs/cover.jpg',
       publicUrl: '/uploads/music-covers/songs/cover.jpg',
       status: 'ready',
@@ -188,7 +187,6 @@ describe('music cover localization', () => {
   it('localizes remote album covers and enqueues albumCover thumbnail generation', async () => {
     mockPrisma.mediaAsset.findUnique.mockResolvedValue({
       id: 'asset-1',
-      ownerUid: 'music-test-owner',
       storageKey: 'music-covers/albums/album.jpg',
       publicUrl: '/uploads/music-covers/albums/album.jpg',
       status: 'ready',

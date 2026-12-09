@@ -360,3 +360,55 @@ export async function createTestGallery(input: CreateTestGalleryInput) {
     },
   })
 }
+
+export interface CleanupTestMediaAssetsInput {
+  ids?: string[]
+  sessionIds?: string[]
+  storageKeyPrefix?: string
+  imageMapIds?: string[]
+  imageMapIdPrefix?: string
+  localUrlPrefix?: string
+}
+
+/** 统一按外键顺序清理测试创建的 MediaAsset 与关联 ImageMap。 */
+export async function cleanupTestMediaAssets(input: CleanupTestMediaAssetsInput) {
+  const assetFilters: Array<Record<string, unknown>> = []
+  const ids = [...new Set(input.ids || [])]
+  const sessionIds = [...new Set(input.sessionIds || [])]
+  if (ids.length) assetFilters.push({ id: { in: ids } })
+  if (sessionIds.length) assetFilters.push({ sessionId: { in: sessionIds } })
+  if (input.storageKeyPrefix) {
+    assetFilters.push({ storageKey: { startsWith: input.storageKeyPrefix } })
+  }
+  if (input.imageMapIdPrefix) {
+    assetFilters.push({ imageMapId: { startsWith: input.imageMapIdPrefix } })
+  }
+
+  const matchedAssets = assetFilters.length
+    ? await prisma.mediaAsset.findMany({
+        where: { OR: assetFilters },
+        select: { id: true, imageMapId: true },
+      })
+    : []
+
+  const allAssetIds = [...new Set([...ids, ...matchedAssets.map((asset) => asset.id)])]
+  const allMapIds = [
+    ...new Set([
+      ...(input.imageMapIds || []),
+      ...matchedAssets.map((asset) => asset.imageMapId).filter((id): id is string => Boolean(id)),
+    ]),
+  ]
+
+  if (allAssetIds.length) {
+    await prisma.mediaAsset.deleteMany({ where: { id: { in: allAssetIds } } })
+  }
+
+  const mapFilters: Array<Record<string, unknown>> = []
+  if (allMapIds.length) mapFilters.push({ id: { in: allMapIds } })
+  if (input.imageMapIdPrefix) mapFilters.push({ id: { startsWith: input.imageMapIdPrefix } })
+  if (input.localUrlPrefix) mapFilters.push({ localUrl: { startsWith: input.localUrlPrefix } })
+
+  if (mapFilters.length) {
+    await prisma.imageMap.deleteMany({ where: { OR: mapFilters } })
+  }
+}

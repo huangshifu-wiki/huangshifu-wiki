@@ -24,7 +24,6 @@ export const videoWriteSchema = z.object({
     .default([])
     .transform((tags) => normalizeStringListInput(tags)),
   coverAssetId: z.string().trim().min(1).nullable().optional().default(null),
-  uploadSessionId: z.string().trim().min(1).nullable().optional(),
 })
 
 export type VideoWriteInput = z.infer<typeof videoWriteSchema>

@@ -92,7 +92,7 @@ Express JSON 请求体上限 1 MiB；一般请求超时 30 秒，备份等长任
 | wikiCreateSchema / wikiUpdateSchema                                                      | title/content 非空，上限200/500 KiB；category最多80；tags最多30/每项50；relations最多80条；eventDate最多32；地点字段有长度限额。Create 要 title/content/category，Update schema partial 但 handler仍强制 title/content/category。               |
 | wikiRevisionSchema                                                                       | title/content/category 非空；tags/relations与 Wiki schema 同限制；eventDate 可 null；isAutoSave 为 boolean 可选。                                                                                                                               |
 | ticketListingWriteSchema                                                                 | strict object；type=offer\|request；quantity整数1–10000；ticketTier必填最多100；seat最多200/默认空；description最多500 KiB/默认空；contact必填最多100 KiB；eventId 与 customEventName 必须二选一；status=draft\|pending\|published。            |
-| eventWriteSchema                                                                         | title必填最多200；location最多200默认空；content最多500 KiB默认空；timeSlots、ticketPrices、saleTimes最多30项；lineup最多50项/单项100；tags最多30项/单项50；links最多20项/label最多80；coverAssetId/uploadSessionId/posters可选。               |
+| eventWriteSchema                                                                         | title必填最多200；location最多200默认空；content最多500 KiB默认空；timeSlots、ticketPrices、saleTimes最多30项；lineup最多50项/单项100；tags最多30项/单项50；links最多20项/label最多80；coverAssetId/posters可选。                               |
 | galleryDeleteSchema                                                                      | reason 可选，最多1000；图库管理接口另有本人/管理员判断。                                                                                                                                                                                        |
 | adminBatchGalleryImagesSchema / adminBatchSongCoversSchema / adminBatchAlbumCoversSchema | 对应 imageIds/coverIds 数组必填 1–200；每项 trim 后非空，重复项去重。                                                                                                                                                                           |
 | adminAlbumTrackReorderSchema                                                             | updatedAt 必填 ISO 8601 时间，取当前专辑响应；tracks最多20项；每碟 disc 为 1–20 唯一整数、name trim 后非空最多120、songs最多5000；歌曲 songDocId 非空最多191，trackOrder整数0–5000；歌曲不能跨位置重复。快照替换现有曲目关系，版本冲突返回409。 |
@@ -534,7 +534,7 @@ curl --fail-with-body -H 'Content-Type: application/json' \
 
 - GET /api/users/me：认证且未封禁，返回 {user}；包含 uid/publicId、邮箱、角色、资料、头像 asset ID、邮箱验证与时间戳。
 - GET /api/users/status：需认证，读取自己的 status、role、banReason、bannedAt、preferences 等状态；404 表示账户不存在。
-- PATCH /api/users/me：需认证且未封禁，仅更新提交字段：displayName、signature、bio、preferences、photoURL、photoAssetId。displayName最多50字符、signature最多120、bio最多500 KiB、preferences最多2 KiB；空 body 400。preferences 对象与现有对象浅合并；本站上传头像需同时提供本人的 ready assetId 与对应 URL，清除头像使用两个 null。成功 {user}。
+- PATCH /api/users/me：需认证且未封禁，仅更新提交字段：displayName、signature、bio、preferences、photoURL、photoAssetId。displayName最多50字符、signature最多120、bio最多500 KiB、preferences最多2 KiB；空 body 400。preferences 对象与现有对象浅合并；本站上传头像需同时提供已就绪的公开 ready assetId 与对应 URL，清除头像使用两个 null。成功 {user}。
 - PUT /api/users/name：body displayName；按统一名称规则校验。
 - PUT /api/users/email：body currentPassword、newEmail；需要当前密码；邮箱变更会清除 emailVerifiedAt 并使未用验证 token 失效。邮箱冲突 409。
 - PUT /api/users/password：body currentPassword、newPassword；当前密码错误 401，新密码按服务端规则校验。Bearer 调用只返回 {success:true}，不会签发网页登录会话；不撤销 API key。
@@ -1876,11 +1876,11 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/wiki/REPLACE_SLUG
 ### 图库与图片列表
 
 - GET /api/galleries：仅返回已发布图库，page/limit 分页；返回 galleries 与分页元数据。GET /tags 返回可见标签。GET /:slug 用公开数字 slug，未发布但有权查看的详情需遵守 canViewGallery，存在但不可见为 403。
-- POST /api/galleries：需认证、未封禁，并受 galleryAdminOnly 运行时开关限制。body 支持 title、description、tags、eventDate(YYYY-MM-DD/null)、locationCode/locationDetail、copyright、relatedLinks、status/published、uploadSessionId，以及 images 或 assetIds。title≤200，description≤5000，tags≤30项/每项≤50，locationCode≤64，locationDetail≤200，copyright≤200。relatedLinks≤20条、label≤80、URL≤2048；站内路径只允许 /wiki、/forum、/gallery、/events、/tickets、/music、/album、/search、/announcements、/more、/users 内容根目录。至少一张图片。本站图片须是当前用户 ready asset，不能提交任意外部 URL；图片内容不能重复。未给 title 时用“默认图集”。201 {gallery}。
+- POST /api/galleries：需认证、未封禁，并受 galleryAdminOnly 运行时开关限制。body 支持 title、description、tags、eventDate(YYYY-MM-DD/null)、locationCode/locationDetail、copyright、relatedLinks、status/published，以及 images 或 assetIds。title≤200，description≤5000，tags≤30项/每项≤50，locationCode≤64，locationDetail≤200，copyright≤200。relatedLinks≤20条、label≤80、URL≤2048；站内路径只允许 /wiki、/forum、/gallery、/events、/tickets、/music、/album、/search、/announcements、/more、/users 内容根目录。至少一张图片。本站图片须是已就绪的公开 ready asset，不能提交任意外部 URL；图片内容不能重复。未给 title 时用“默认图集”。201 {gallery}。
 - PATCH /api/galleries/:id：owner/admin；只更新出现的字段。省略字段不改；tags=[] 与 relatedLinks=[] 可整体清空；eventDate:null 清除日期；locationCode/locationDetail/copyright 的空值清除。images 若提交则是完整图片指令快照：existing imageId 保留并排序，assetId/url 新增，没列出的旧图会删除；至少保留一张图。不能把上传会话 ID 当资源 ID。
 - PATCH /api/galleries/:id/publish：body published 布尔/可解析布尔值；管理者与作者仍受审核状态规则影响。POST /:id/submit 提交审核。DELETE /:id 为软删除；删除他人图库须 reason。
 - POST /:id/like|dislike、DELETE 同路径反向操作；需登录且未封禁，赞/踩互斥，返回状态和计数。
-- POST /:id/images：body assetIds 非空数组，可选 uploadSessionId，向现有图库追加图片；不可重复已有资源/内容；返回更新后的 {gallery}。
+- POST /:id/images：body assetIds 非空数组，向现有图库追加图片；不可重复已有资源/内容；返回更新后的 {gallery}。
 - DELETE /:id/images：body imageIds，最多 200 个去重 id；需保留至少一张图片，返回 {deleted,gallery}。DELETE /:id/images/:imageId 单张删除也需保留至少一张。
 - PATCH /:id/images/reorder：body imageIds 必须恰好包含图库当前所有图片一次；部分顺序或重复 ID 返回 400；成功 {gallery}。
 
@@ -1906,8 +1906,8 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" \
 - GET /sessions/:sessionId：仅会话 owner；会话超时后读取会把状态标成 expired。
 - POST /sessions/:sessionId/files：multipart file 必填；201 返回 session、asset（id/imageMapId/publicUrl/storageKey/fileName/mimeType/sizeBytes/md5/status/reused）、storageErrors；query tripleStorage=true 时另含各存储 URL。必须属于本人且会话可接收文件。
 - POST /sessions/:sessionId/finalize：空会话 400，过期 410，已完成重复调用仍返回 finalized session，竞态状态变化 409；成功把会话下上传资源置 ready。
-- POST /assets/reuse：body imageMapId/fileName/mimeType/sizeBytes；复用本人可用映射，201 {asset,storageErrors}。
-- DELETE /assets/:assetId：释放当前用户 media claim，不保证删除被引用的物理图片。
+- POST /assets/reuse：body imageMapId/fileName/mimeType/sizeBytes；复用或创建公开可用映射资源，201 {asset,storageErrors}。
+- DELETE /assets/:assetId：释放未被引用的媒体资源（普通用户仅可释放自己上传会话内的资产，管理员可释放任意未引用资产），不保证删除被引用的物理图片。
 - DELETE /sessions/:sessionId：只可取消本人 open/expired 会话；finalized 返回 409；会释放会话资源并删除会话。
 - DELETE /superbed：管理员，body imageIds 非空数组最多 1000，要求配置 Superbed token；外部图床删除是破坏性操作，成功 {success,deletedCount}。
 
@@ -2129,9 +2129,9 @@ curl --fail-with-body -X DELETE -H "$AUTH_HEADER" "$BASE_URL/api/galleries/REPLA
 
 - 用途：创建/提交/触发 galleries；目标资源与完整业务约束见第 8 章「图库与媒体上传」。
 - 权限：已认证且未封禁。限流器 galleryWriteLimiter。
-- 参数契约：path 无；query 无；application/json：title 可选 string ≤200 字符；description 可选 string ≤5000 字符；tags 可选 string[]；images 可选 object[]；assetIds 可选 string[]；uploadSessionId 可选 string；locationCode 可选 string ≤64 字符；locationDetail 可选 string ≤200 字符；copyright 可选 string ≤200 字符；eventDate 可选 string|null；relatedLinks 可选 object[]，默认 []。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_galleries`。
+- 参数契约：path 无；query 无；application/json：title 可选 string ≤200 字符；description 可选 string ≤5000 字符；tags 可选 string[]；images 可选 object[]；assetIds 可选 string[]；locationCode 可选 string ≤64 字符；locationDetail 可选 string ≤200 字符；copyright 可选 string ≤200 字符；eventDate 可选 string|null；relatedLinks 可选 object[]，默认 []。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_galleries`。
 - 成功响应：HTTP 201：application/json <code>gallery</code>。
-- HTTP 状态/失败：201, 400, 401, 403, 429, 500, default。HTTP 400: 日期格式无效，请使用 yyyy-MM-dd 格式 / 图集至少需要一张图片 / 图片地址不合法，请重新上传 / 图片地址未关联当前用户的媒体资源，请重新上传 / 图片列表包含重复资源；HTTP 403: 当前图集已临时限制为仅管理员可操作；HTTP 500: 创建图集失败。
+- HTTP 状态/失败：201, 400, 401, 403, 429, 500, default。HTTP 400: 日期格式无效，请使用 yyyy-MM-dd 格式 / 图集至少需要一张图片 / 图片地址不合法，请重新上传 / 图片地址未关联可用媒体资源，请重新上传 / 图片列表包含重复资源；HTTP 403: 当前图集已临时限制为仅管理员可操作；HTTP 500: 创建图集失败。
 
 ```bash
 curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/json' --data '{"title":"隔离图库","assetIds":["REPLACE_WITH_ASSET_ID"],"tags":[]}' "$BASE_URL/api/galleries"
@@ -2143,7 +2143,7 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/js
 
 - 用途：部分更新 galleries；目标资源与完整业务约束见第 8 章「图库与媒体上传」。
 - 权限：已认证且未封禁。
-- 参数契约：path id 必填 string；query 无；application/json：title 可选 string ≤200 字符；description 可选 string ≤5000 字符；tags 可选 string[]；locationCode 可选 string ≤64 字符；locationDetail 可选 string ≤200 字符；copyright 可选 string ≤200 字符；eventDate 可选 string；relatedLinks 可选 object[]，默认 []；status 可选 string；published 可选 boolean；images 可选 object[]；uploadSessionId 可选 string。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `patch_api_galleries_identifier`。
+- 参数契约：path id 必填 string；query 无；application/json：title 可选 string ≤200 字符；description 可选 string ≤5000 字符；tags 可选 string[]；locationCode 可选 string ≤64 字符；locationDetail 可选 string ≤200 字符；copyright 可选 string ≤200 字符；eventDate 可选 string；relatedLinks 可选 object[]，默认 []；status 可选 string；published 可选 boolean；images 可选 object[]。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `patch_api_galleries_identifier`。
 - 成功响应：HTTP 200：application/json <code>gallery</code>。
 - HTTP 状态/失败：200, 400, 401, 403, 404, 429, 500, default。HTTP 400: 日期格式无效，请使用 yyyy-MM-dd 格式 / 图片保存数据无效 / 没有可更新的字段；HTTP 403: 当前图集已临时限制为仅管理员可操作 / 无权限编辑该图集；HTTP 404: 图集不存在；HTTP 500: 更新图集失败。
 
@@ -2199,7 +2199,7 @@ curl --fail-with-body -X DELETE -H "$AUTH_HEADER" -H 'Content-Type: application/
 
 - 用途：创建/提交/触发 galleries / images；目标资源与完整业务约束见第 8 章「图库与媒体上传」。
 - 权限：已认证且未封禁。
-- 参数契约：path id 必填 string；query 无；application/json：assetIds 必填 string[]；uploadSessionId 可选 string。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_galleries_id_images`。
+- 参数契约：path id 必填 string；query 无；application/json：assetIds 必填 string[]。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_galleries_id_images`。
 - 成功响应：HTTP 200：application/json <code>gallery</code>。
 - HTTP 状态/失败：200, 400, 401, 403, 404, 429, 500, default。HTTP 400: 请提供至少一个图片资源 / 图片列表包含重复资源；HTTP 403: 当前图集已临时限制为仅管理员可操作 / 无权限编辑该图集；HTTP 404: 图集不存在；HTTP 500: 追加图集图片失败。
 
@@ -2304,7 +2304,7 @@ POST /api/music/parse-url 管理员 body {url}，仅解析预览、不写库；�
 ### 歌曲封面、专辑关联、伴奏和自定义链接
 
 - GET /:docId/covers：{covers:[{id,assetId,storageKey,url,thumbnailUrl,isDefault,sortOrder}]}。
-- POST /:docId/covers：管理员 body assetId、isDefault 可选，assetId 必须是本人的 ready media asset；201 {cover}。
+- POST /:docId/covers：管理员 body assetId、isDefault 可选，assetId 必须是已就绪的公开 ready media asset；201 {cover}。
 - DELETE /:docId/covers：管理员 body coverIds（1–200 个唯一字符串），循环逐项处理，返回 {success,deleted}；缺一项不会使其他成功项自动回滚。DELETE /:docId/covers/:coverId 单删；PATCH /:docId/covers/:coverId/default 设默认并清除 coverAlbumDocId。
 - GET /:docId/albums：{relations:[{id,songDocId,albumDocId,discNumber,trackOrder,isDisplay,album}]}；读取时若已有关系但没有展示关系，会将排序首项补为展示关系。
 - POST /:docId/albums：管理员 body albumDocId 必填，discNumber 默认1、范围1–20；trackOrder 默认0、范围0–5000；isDisplay 默认false。创建关系而非创建专辑；重复关联 409。成功 201 {song}，同时同步专辑 tracks。
@@ -3080,10 +3080,10 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/js
 ### 活动
 
 - GET /api/events：公开，query 可重复 tag、tagMode=any|all（默认any，并集；all为交集）、sortOrder=asc|upcoming|desc（默认desc）、page、limit；标签按完整词匹配，任一标签超过50字符返回400，无标签时不限制；upcoming 按未来时间排序；返回 events,total,page,limit,totalPages,hasMore。GET /tags 返回全站未删除活动标签。GET /:slug 使用公开数字 slug。
-- POST /api/events 与 PUT /api/events/:id：管理员，使用完整写入 schema。title 必填；location/content/timeSlots/timeStatus/ticketPrices/saleTimes/lineup/tags/externalLinks/relatedLinks/coverAssetId/uploadSessionId/posters 可选并按 schema 默认空值。至少提供 timeSlots 或 timeStatus=pending|postponed，不能同时有明确时间和待定/推迟。
+- POST /api/events 与 PUT /api/events/:id：管理员，使用完整写入 schema。title 必填；location/content/timeSlots/timeStatus/ticketPrices/saleTimes/lineup/tags/externalLinks/relatedLinks/coverAssetId/posters 可选并按 schema 默认空值。至少提供 timeSlots 或 timeStatus=pending|postponed，不能同时有明确时间和待定/推迟。
   - timeSlots 元素：{type:date|datetime,start,end?}；date 用 YYYY-MM-DD，datetime 用 YYYY-MM-DDTHH:mm。
   - saleTimes 元素：{time:YYYY-MM-DDTHH:mm,note?}；ticketPrices 元素严格为 {description?,price:number>=0}。
-  - externalLinks/relatedLinks 元素 {label?,url?}，各最多20条、label最多80字符；外部 URL 只允许有效 http/https（最多2048字符），空行丢弃，非空行 label/url 必须同时提供；活动链接不允许站内相对路径；图片封面/海报使用 assetId/imageId 并可传 uploadSessionId，不提交任意图片 URL 替代资产。
+  - externalLinks/relatedLinks 元素 {label?,url?}，各最多20条、label最多80字符；外部 URL 只允许有效 http/https（最多2048字符），空行丢弃，非空行 label/url 必须同时提供；活动链接不允许站内相对路径；图片封面/海报使用 assetId/imageId，不提交任意图片 URL 替代资产。
   - POST 返回 201 {event}；PUT 是完整覆盖写入，海报会先删除再创建新集合，未传 cover/posters 等默认内容可能被清除。修改后会尝试释放不再引用的旧媒体资源。
 - DELETE /:id 管理员软删除并释放关联媒体；POST /:id/restore 恢复已删除活动；DELETE /:id/permanent 永久删除，先把关联票务改为自定义活动名称再删除活动。永久删除不可逆。
 
@@ -3242,7 +3242,7 @@ curl --fail-with-body "$BASE_URL/api/events/REPLACE_SLUG"
 
 - 用途：创建/提交/触发 events；目标资源与完整业务约束见第 11 章「活动与票务」。
 - 权限：管理员。
-- 参数契约：path 无；query 无；application/json：title 必填 string ≤200 字符；location 可选 string ≤200 字符，默认 ""；content 可选 string ≤512000 字符，默认 ""；timeSlots 可选 object[]，默认 []；timeStatus 可选 pending|postponed|null，默认 null；ticketPrices 可选 object[]；saleTimes 可选 object[]；lineup 可选 string[]，默认 []；tags 可选 string[]；externalLinks 可选 object[]，默认 []；relatedLinks 可选 object[]，默认 []；coverAssetId 可选 string|null；uploadSessionId 可选 string；posters 可选 object|object[]，默认 []。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_events`。
+- 参数契约：path 无；query 无；application/json：title 必填 string ≤200 字符；location 可选 string ≤200 字符，默认 ""；content 可选 string ≤512000 字符，默认 ""；timeSlots 可选 object[]，默认 []；timeStatus 可选 pending|postponed|null，默认 null；ticketPrices 可选 object[]；saleTimes 可选 object[]；lineup 可选 string[]，默认 []；tags 可选 string[]；externalLinks 可选 object[]，默认 []；relatedLinks 可选 object[]，默认 []；coverAssetId 可选 string|null；posters 可选 object|object[]，默认 []。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_events`。
 - 成功响应：HTTP 201：application/json <code>event</code>。
 - HTTP 状态/失败：201, 400, 401, 403, 429, default。HTTP 400/401/403 分支；触发条件见领域说明。
 
@@ -3256,7 +3256,7 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/js
 
 - 用途：更新/执行 events；目标资源与完整业务约束见第 11 章「活动与票务」。
 - 权限：管理员。
-- 参数契约：path id 必填 string；query 无；application/json：title 必填 string ≤200 字符；location 可选 string ≤200 字符，默认 ""；content 可选 string ≤512000 字符，默认 ""；timeSlots 可选 object[]，默认 []；timeStatus 可选 pending|postponed|null，默认 null；ticketPrices 可选 object[]；saleTimes 可选 object[]；lineup 可选 string[]，默认 []；tags 可选 string[]；externalLinks 可选 object[]，默认 []；relatedLinks 可选 object[]，默认 []；coverAssetId 可选 string|null；uploadSessionId 可选 string；posters 可选 object|object[]，默认 []。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `put_api_events_identifier`。
+- 参数契约：path id 必填 string；query 无；application/json：title 必填 string ≤200 字符；location 可选 string ≤200 字符，默认 ""；content 可选 string ≤512000 字符，默认 ""；timeSlots 可选 object[]，默认 []；timeStatus 可选 pending|postponed|null，默认 null；ticketPrices 可选 object[]；saleTimes 可选 object[]；lineup 可选 string[]，默认 []；tags 可选 string[]；externalLinks 可选 object[]，默认 []；relatedLinks 可选 object[]，默认 []；coverAssetId 可选 string|null；posters 可选 object|object[]，默认 []。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `put_api_events_identifier`。
 - 成功响应：HTTP 200：application/json <code>event</code>。
 - HTTP 状态/失败：200, 400, 401, 403, 404, 429, default。HTTP 404: 活动不存在。
 
@@ -3352,7 +3352,7 @@ curl --fail-with-body -X DELETE -H "$AUTH_HEADER" "$BASE_URL/api/events/REPLACE_
 
 - 用途：创建/提交/触发 videos；新增站外视频元信息记录。
 - 权限：管理员。
-- 参数契约：path 无；query 无；application/json：title 必填 string ≤200；platforms 必填（1–20 条），每条包含 label（平台名称，必填 string ≤50）和 url（可选 HTTP/HTTPS 地址 ≤2048）；videoTime 可选 string|null；description 可选 string；note 可选 string；tags 可选 string[]；coverAssetId 可选 string|null；uploadSessionId 可选 string|null。
+- 参数契约：path 无；query 无；application/json：title 必填 string ≤200；platforms 必填（1–20 条），每条包含 label（平台名称，必填 string ≤50）和 url（可选 HTTP/HTTPS 地址 ≤2048）；videoTime 可选 string|null；description 可选 string；note 可选 string；tags 可选 string[]；coverAssetId 可选 string|null。
 - 成功响应：HTTP 201：application/json <code>video</code>。
 - HTTP 状态/失败：201, 400, 401, 403, 429, default。
 

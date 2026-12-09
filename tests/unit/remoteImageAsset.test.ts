@@ -7,9 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const tmpUploadsDir = path.join(os.tmpdir(), `huangshifu-remote-image-${process.pid}`)
 
 const mockPrisma = vi.hoisted(() => ({
-  user: {
-    findFirst: vi.fn(),
-  },
   mediaAsset: {
     create: vi.fn(),
     findUnique: vi.fn(),
@@ -68,7 +65,6 @@ describe('remote image asset localization', () => {
       sizeBytes: 68,
       status: 'ready',
     })
-    mockPrisma.user.findFirst.mockResolvedValue({ uid: 'user-1' })
     mockPrisma.mediaAsset.create.mockResolvedValue({
       id: 'asset-1',
       storageKey: 'music-covers/songs/cover.png',

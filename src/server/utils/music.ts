@@ -27,7 +27,7 @@ import type {
   PlayUrlCacheValue,
 } from '../types'
 import { parseMusicUrl, type MusicPlatform as ParsedMusicPlatform } from '../music/musicUrlParser'
-import { getMediaStorageSnapshot, getReadyAssetForOwner } from '../services/mediaAssetService'
+import { getMediaStorageSnapshot, getReadyMediaAsset } from '../services/mediaAssetService'
 import {
   getMusicResourcePreview,
   getMusicTrackMetadata,
@@ -750,118 +750,94 @@ export async function applyAlbumTracksToRelations(
   if (db === prisma) await prisma.$transaction((tx) => sync(tx))
   else await sync(db)
 }
-async function getReadyCoverAsset(
-  tx: Prisma.TransactionClient,
+async function addMusicCoverFromAsset(
+  kind: 'song' | 'album',
+  docId: string,
   assetId: string,
-  ownerUid?: string
-) {
-  return getReadyAssetForOwner(tx, assetId, ownerUid)
-}
-
-export async function addSongCoverFromAsset(
-  songDocId: string,
-  assetId: string,
-  markDefault = false,
-  ownerUid?: string
+  markDefault = false
 ) {
   const cover = await prisma.$transaction(async (tx) => {
-    const asset = await getReadyCoverAsset(tx, assetId, ownerUid)
+    const asset = await getReadyMediaAsset(tx, assetId)
     const snapshot = getMediaStorageSnapshot(asset)
-    const currentCount = await tx.songCover.count({ where: { songDocId } })
-    const cover = await tx.songCover.create({
-      data: {
-        songDocId,
-        assetId: asset.id,
-        storageKey: snapshot.storageKey || '',
-        publicUrl: snapshot.publicUrl,
-        variantStatus: snapshot.storageKey ? 'pending' : 'completed',
-        sortOrder: currentCount,
-        isDefault: markDefault,
-      },
-    })
-
-    if (markDefault) {
-      await tx.songCover.updateMany({
-        where: { songDocId, id: { not: cover.id }, isDefault: true },
-        data: { isDefault: false },
-      })
-      await tx.musicTrack.update({
-        where: { docId: songDocId },
-        data: { coverId: cover.id, coverAlbumDocId: null },
-      })
+    const commonData = {
+      assetId: asset.id,
+      storageKey: snapshot.storageKey || '',
+      publicUrl: snapshot.publicUrl,
+      variantStatus: (snapshot.storageKey ? 'pending' : 'completed') as 'pending' | 'completed',
+      isDefault: markDefault,
     }
-    return cover
-  })
-  if (cover.storageKey) await enqueueMusicCoverThumbnail('songCover', cover.id, cover.storageKey)
-  return cover
-}
 
-export async function addSongCoverFromUrl(
-  songDocId: string,
-  publicUrl: string,
-  markDefault = false,
-  ownerUid?: string
-) {
-  const url = publicUrl.trim()
-  if (!url) return null
-  const asset = await localizeImageUrlAsMediaAsset(url, {
-    namespace: 'music-covers/songs',
-    fallbackName: `${songDocId}.jpg`,
-    ...(ownerUid ? { ownerUid } : {}),
-  })
-  return addSongCoverFromAsset(songDocId, asset.assetId, markDefault, ownerUid)
-}
+    if (kind === 'song') {
+      const currentCount = await tx.songCover.count({ where: { songDocId: docId } })
+      const created = await tx.songCover.create({
+        data: { songDocId: docId, ...commonData, sortOrder: currentCount },
+      })
+      if (markDefault) {
+        await tx.songCover.updateMany({
+          where: { songDocId: docId, id: { not: created.id }, isDefault: true },
+          data: { isDefault: false },
+        })
+        await tx.musicTrack.update({
+          where: { docId },
+          data: { coverId: created.id, coverAlbumDocId: null },
+        })
+      }
+      return created
+    }
 
-export async function addAlbumCoverFromAsset(
-  albumDocId: string,
-  assetId: string,
-  markDefault = false,
-  ownerUid?: string
-) {
-  const cover = await prisma.$transaction(async (tx) => {
-    const asset = await getReadyCoverAsset(tx, assetId, ownerUid)
-    const snapshot = getMediaStorageSnapshot(asset)
-    const currentCount = await tx.albumCover.count({ where: { albumDocId } })
-    const cover = await tx.albumCover.create({
-      data: {
-        albumDocId,
-        assetId: asset.id,
-        storageKey: snapshot.storageKey || '',
-        publicUrl: snapshot.publicUrl,
-        variantStatus: snapshot.storageKey ? 'pending' : 'completed',
-        sortOrder: currentCount,
-        isDefault: markDefault,
-      },
+    const currentCount = await tx.albumCover.count({ where: { albumDocId: docId } })
+    const created = await tx.albumCover.create({
+      data: { albumDocId: docId, ...commonData, sortOrder: currentCount },
     })
-
     if (markDefault) {
       await tx.albumCover.updateMany({
-        where: { albumDocId, id: { not: cover.id }, isDefault: true },
+        where: { albumDocId: docId, id: { not: created.id }, isDefault: true },
         data: { isDefault: false },
       })
-      await tx.album.update({ where: { docId: albumDocId }, data: { coverId: cover.id } })
+      await tx.album.update({ where: { docId }, data: { coverId: created.id } })
     }
-    return cover
+    return created
   })
 
-  if (cover.storageKey) await enqueueMusicCoverThumbnail('albumCover', cover.id, cover.storageKey)
+  if (cover.storageKey) {
+    await enqueueMusicCoverThumbnail(
+      kind === 'song' ? 'songCover' : 'albumCover',
+      cover.id,
+      cover.storageKey
+    )
+  }
   return cover
 }
 
-export async function addAlbumCoverFromUrl(
-  albumDocId: string,
+async function addMusicCoverFromUrl(
+  kind: 'song' | 'album',
+  docId: string,
   publicUrl: string,
-  markDefault = false,
-  ownerUid?: string
+  markDefault = false
 ) {
   const url = publicUrl.trim()
   if (!url) return null
   const asset = await localizeImageUrlAsMediaAsset(url, {
-    namespace: 'music-covers/albums',
-    fallbackName: `${albumDocId}.jpg`,
-    ...(ownerUid ? { ownerUid } : {}),
+    namespace: kind === 'song' ? 'music-covers/songs' : 'music-covers/albums',
+    fallbackName: `${docId}.jpg`,
   })
-  return addAlbumCoverFromAsset(albumDocId, asset.assetId, markDefault, ownerUid)
+  return addMusicCoverFromAsset(kind, docId, asset.assetId, markDefault)
+}
+
+export function addSongCoverFromAsset(songDocId: string, assetId: string, markDefault = false) {
+  return addMusicCoverFromAsset('song', songDocId, assetId, markDefault)
+}
+
+export function addSongCoverFromUrl(songDocId: string, publicUrl: string, markDefault = false) {
+  return addMusicCoverFromUrl('song', songDocId, publicUrl, markDefault)
+}
+
+export function addAlbumCoverFromAsset(albumDocId: string, assetId: string, markDefault = false) {
+  return addMusicCoverFromAsset('album', albumDocId, assetId, markDefault)
+}
+
+export function addAlbumCoverFromUrl(albumDocId: string, publicUrl: string, markDefault = false) {
+  return addMusicCoverFromUrl('album', albumDocId, publicUrl, markDefault)
 }
 
 async function maybeAddImportedSongCover(songDocId: string, coverUrl: string, markDefault = true) {

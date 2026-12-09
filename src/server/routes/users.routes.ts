@@ -47,7 +47,7 @@ import {
   isUserPublicId,
 } from '../utils'
 import {
-  getReadyAssetForOwner,
+  getReadyMediaAsset,
   MediaAssetRequestError,
   releaseMediaAsset,
 } from '../services/mediaAssetService'
@@ -894,7 +894,7 @@ router.patch(
         normalizedPhotoAssetId =
           typeof photoAssetId === 'string' && photoAssetId.trim() ? photoAssetId.trim() : null
         if (normalizedPhotoUrl?.startsWith('/uploads/') && !normalizedPhotoAssetId) {
-          res.status(400).json({ error: '本站头像必须提交拥有的媒体资源 ID' })
+          res.status(400).json({ error: '本站头像必须提交有效的媒体资源 ID' })
           return
         }
         if (!normalizedPhotoUrl && normalizedPhotoAssetId) {
@@ -916,7 +916,7 @@ router.patch(
           select: { photoAssetId: true },
         })
         if (normalizedPhotoAssetId) {
-          const asset = await getReadyAssetForOwner(tx, normalizedPhotoAssetId, req.authUser!.uid)
+          const asset = await getReadyMediaAsset(tx, normalizedPhotoAssetId)
           const allowedUrls = [
             asset.imageMap.localUrl,
             asset.imageMap.externalUrl,
@@ -939,10 +939,10 @@ router.patch(
         oldPhotoAssetId &&
         oldPhotoAssetId !== normalizedPhotoAssetId
       ) {
-        await releaseMediaAsset(oldPhotoAssetId, req.authUser!.uid).catch((error) =>
+        await releaseMediaAsset(oldPhotoAssetId).catch((error) =>
           logger.error(
             { err: error, assetId: oldPhotoAssetId },
-            'Failed to release old avatar claim'
+            'Failed to release old avatar asset'
           )
         )
       }
@@ -991,10 +991,10 @@ router.delete(
 
       clearUserCache(req.authUser!.uid)
       if (oldPhotoAssetId) {
-        await releaseMediaAsset(oldPhotoAssetId, req.authUser!.uid).catch((error) =>
+        await releaseMediaAsset(oldPhotoAssetId).catch((error) =>
           logger.error(
             { err: error, assetId: oldPhotoAssetId },
-            'Failed to release account avatar claim'
+            'Failed to release account avatar asset'
           )
         )
       }

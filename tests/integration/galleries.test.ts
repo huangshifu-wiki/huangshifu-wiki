@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import crypto from 'node:crypto'
 import request from 'supertest'
 import { app } from '../../server'
-import { prisma, createTestGallery, createTestUser } from './setup'
+import { prisma, createTestGallery, createTestUser, cleanupTestMediaAssets } from './setup'
 
 const GALLERY_TITLE_PREFIX = 'ROI Gallery EventDate'
 const STORAGE_KEY_PREFIX = 'roi-gallery-event-date/'
@@ -31,18 +31,16 @@ async function cleanupGalleryEventDateData() {
   await prisma.gallery.deleteMany({
     where: { title: { startsWith: GALLERY_TITLE_PREFIX } },
   })
-  await prisma.mediaAsset.deleteMany({
-    where: { storageKey: { startsWith: STORAGE_KEY_PREFIX } },
-  })
-  await prisma.imageMap.deleteMany({
-    where: { localUrl: { startsWith: PUBLIC_URL_PREFIX } },
+  await cleanupTestMediaAssets({
+    storageKeyPrefix: STORAGE_KEY_PREFIX,
+    localUrlPrefix: PUBLIC_URL_PREFIX,
   })
   await prisma.user.deleteMany({
     where: { email: { startsWith: 'roi_gallery_event_date_' } },
   })
 }
 
-async function createTestImageAsset(ownerUid: string, suffix: string) {
+async function createTestImageAsset(suffix: string) {
   const fileName = `gallery-event-date-${suffix}.jpg`
   const storageKey = `${STORAGE_KEY_PREFIX}${fileName}`
   const md5 = crypto.createHash('md5').update(storageKey).digest('hex')
@@ -52,7 +50,6 @@ async function createTestImageAsset(ownerUid: string, suffix: string) {
 
   return prisma.mediaAsset.create({
     data: {
-      ownerUid,
       imageMapId: imageMap.id,
       storageKey,
       publicUrl: `${PUBLIC_URL_PREFIX}${fileName}`,
@@ -88,8 +85,8 @@ describe('Galleries API eventDate handling', () => {
     )
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     const [assetWithoutDate, assetWithDate] = await Promise.all([
-      createTestImageAsset(adminUser.user.uid, `${suffix}-empty`),
-      createTestImageAsset(adminUser.user.uid, `${suffix}-dated`),
+      createTestImageAsset(`${suffix}-empty`),
+      createTestImageAsset(`${suffix}-dated`),
     ])
 
     const responseWithoutDate = await agent
@@ -160,7 +157,7 @@ describe('Galleries API eventDate handling', () => {
       adminUser.plainPassword
     )
     const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-    const asset = await createTestImageAsset(adminUser.user.uid, `${suffix}-links`)
+    const asset = await createTestImageAsset(`${suffix}-links`)
     const relatedLinks = [
       { label: '配套游记', url: '/events/259' },
       { label: '站外报道', url: 'https://example.com/news' },
@@ -178,6 +175,25 @@ describe('Galleries API eventDate handling', () => {
 
     expect(response.status).toBe(201)
     expect(response.body.gallery.relatedLinks).toEqual(relatedLinks)
+  })
+
+  it('创建图集时拒绝非法 assetIds 类型或空元素并返回 400', async () => {
+    const { agent, xsrfToken } = await createAuthenticatedAgent(
+      adminUser.user.email,
+      adminUser.plainPassword
+    )
+
+    for (const invalidAssetIds of ['not-an-array', [''], [123]]) {
+      const response = await agent
+        .post('/api/galleries')
+        .set('X-XSRF-TOKEN', xsrfToken)
+        .send({
+          title: `${GALLERY_TITLE_PREFIX} Invalid AssetIds`,
+          assetIds: invalidAssetIds,
+        })
+      expect(response.status).toBe(400)
+      expect(response.body.error).toBe('图片列表包含无效资源')
+    }
   })
 
   it('更新相关链接支持覆盖与清空，非法地址返回 400 且不改库', async () => {

@@ -77,7 +77,7 @@ export type MediaAssetResult = {
 }
 
 export type CreateOrReuseUploadedAssetInput = {
-  ownerUid: string
+  sessionOwnerUid?: string
   tempFilePath: string
   originalFileName: string
   mimeType: string
@@ -86,8 +86,7 @@ export type CreateOrReuseUploadedAssetInput = {
   storageStrategy?: MediaStorageStrategy
 }
 
-export type CreateAssetClaimInput = {
-  ownerUid: string
+export type EnsureMediaAssetForImageMapInput = {
   imageMapId: string
   fileName: string
   mimeType: string
@@ -97,7 +96,7 @@ export type CreateAssetClaimInput = {
 export type MediaReferenceCollection = MediaReferenceIndex
 
 export async function collectMediaReferences(
-  client: PrismaClient = prisma
+  client: PrismaClient | TransactionClient = prisma
 ): Promise<MediaReferenceCollection> {
   return collectReferences(client, 'strict')
 }
@@ -164,27 +163,30 @@ export async function lockImageMap(tx: TransactionClient, imageMapId: string) {
     SELECT id FROM "ImageMap" WHERE id = ${imageMapId} FOR UPDATE
   `)
 }
-const ASSET_SELECT = {
+const ASSET_SUMMARY_SELECT = {
   id: true,
-  ownerUid: true,
-  sessionId: true,
   imageMapId: true,
-  storageKey: true,
   publicUrl: true,
+  storageKey: true,
   fileName: true,
   mimeType: true,
   sizeBytes: true,
   status: true,
+} as const
+
+const ASSET_SELECT = {
+  ...ASSET_SUMMARY_SELECT,
+  sessionId: true,
   createdAt: true,
   updatedAt: true,
   imageMap: { select: IMAGE_MAP_SELECT },
 } as const
 export type ReadyMediaAsset = Prisma.MediaAssetGetPayload<{ select: typeof ASSET_SELECT }>
+export type VerifiedMediaAsset = ReadyMediaAsset & { imageMap: LocalImageMap }
+
 export function getMediaStorageSnapshot(asset: ReadyMediaAsset) {
   const publicUrl = getCanonicalMediaUrl(asset)
-  const storageKey =
-    asset.storageKey ||
-    (asset.imageMap?.localUrl ? extractStorageKeyFromUploadUrl(asset.imageMap.localUrl) : null)
+  const storageKey = asset.storageKey || getSnapshotStorageKey(asset.imageMap?.localUrl)
   if (!publicUrl) throw new MediaAssetRequestError(409, '媒体资源缺少可用存储位置')
   return { publicUrl, storageKey: storageKey || null }
 }
@@ -364,35 +366,6 @@ async function ensureSessionSlot(
     uploadedFiles: session.uploadedFiles + 1,
   }
 }
-export async function assertUploadSessionAssets(
-  tx: TransactionClient,
-  sessionId: string,
-  ownerUid: string,
-  assetIds: string[]
-) {
-  const session = await tx.uploadSession.findUnique({
-    where: { id: sessionId },
-    select: {
-      ownerUid: true,
-      status: true,
-      expiresAt: true,
-      assets: { select: { id: true } },
-    },
-  })
-  if (!session || session.ownerUid !== ownerUid) {
-    throw new MediaAssetRequestError(400, '上传会话不存在')
-  }
-  if (session.status === 'expired' || session.expiresAt <= new Date()) {
-    throw new MediaAssetRequestError(410, '上传会话已过期，请重新上传')
-  }
-  if (session.status !== 'finalized') {
-    throw new MediaAssetRequestError(400, '请先完成上传会话')
-  }
-  const sessionAssetIds = new Set(session.assets.map((asset) => asset.id))
-  if (assetIds.some((assetId) => !sessionAssetIds.has(assetId))) {
-    throw new MediaAssetRequestError(400, '上传会话不包含全部媒体资源')
-  }
-}
 
 export class MediaAssetRequestError extends Error {
   constructor(
@@ -420,7 +393,12 @@ export async function createOrReuseUploadedAsset(
 
   try {
     const created = await prisma.$transaction(async (tx) => {
-      if (input.sessionId) await ensureSessionSlot(tx, input.sessionId, input.ownerUid)
+      if (input.sessionId) {
+        if (!input.sessionOwnerUid) {
+          throw new MediaAssetRequestError(403, '无权访问该会话')
+        }
+        await ensureSessionSlot(tx, input.sessionId, input.sessionOwnerUid)
+      }
 
       await lockImageContent(tx, md5)
       const existing = await tx.imageMap.findUnique({ where: { md5 }, select: IMAGE_MAP_SELECT })
@@ -443,7 +421,6 @@ export async function createOrReuseUploadedAsset(
 
       const asset = await tx.mediaAsset.create({
         data: {
-          ownerUid: input.ownerUid,
           sessionId: input.sessionId,
           imageMapId: imageMap.id,
           storageKey: getSnapshotStorageKey(imageMap.localUrl),
@@ -453,16 +430,7 @@ export async function createOrReuseUploadedAsset(
           sizeBytes: input.sizeBytes,
           status: input.sessionId ? 'uploaded' : 'ready',
         },
-        select: {
-          id: true,
-          imageMapId: true,
-          publicUrl: true,
-          storageKey: true,
-          fileName: true,
-          mimeType: true,
-          sizeBytes: true,
-          status: true,
-        },
+        select: ASSET_SUMMARY_SELECT,
       })
 
       return { asset, imageMap }
@@ -474,35 +442,19 @@ export async function createOrReuseUploadedAsset(
       sourceFileName: input.originalFileName,
       sourceMimeType: input.mimeType,
     })
-    const currentAsset = await prisma.mediaAsset.findUnique({
-      where: { id: created.asset.id },
-      select: {
-        id: true,
-        imageMapId: true,
-        publicUrl: true,
-        storageKey: true,
-        fileName: true,
-        mimeType: true,
-        sizeBytes: true,
-        status: true,
-      },
-    })
-    if (!currentAsset || !currentAsset.imageMapId) {
-      throw new Error('创建媒体资源后无法读取资源关系')
-    }
 
     result = buildMediaAssetResult(
-      currentAsset,
+      created.asset,
       storage.imageMap,
       md5,
       imageMapWasReused,
       storage.errors,
-      getLocalFilePath(storage.imageMap.localUrl, currentAsset.storageKey)
+      getLocalFilePath(storage.imageMap.localUrl, created.asset.storageKey)
     )
     return result
   } catch (error) {
     if (createdAssetId) {
-      await releaseMediaAsset(createdAssetId, input.ownerUid).catch((cleanupError) =>
+      await releaseMediaAsset(createdAssetId).catch((cleanupError) =>
         logger.error({ err: cleanupError, assetId: createdAssetId }, '上传失败后的媒体资源释放失败')
       )
       if (input.sessionId) {
@@ -523,21 +475,21 @@ export async function createOrReuseUploadedAsset(
   }
 }
 
-export async function createAssetClaimForImageMap(
-  input: CreateAssetClaimInput,
+export async function ensureMediaAssetForImageMap(
+  input: EnsureMediaAssetForImageMapInput,
   client: PrismaClient = prisma
 ): Promise<MediaAssetResult> {
   const result = await client.$transaction(async (tx) => {
-    let imageMap = await tx.imageMap.findUnique({
+    const initial = await tx.imageMap.findUnique({
       where: { id: input.imageMapId },
-      select: IMAGE_MAP_SELECT,
+      select: { md5: true },
     })
-    if (!imageMap || imageMap.deletedAt || !hasAvailableStorage(imageMap)) {
+    if (!initial) {
       throw new MediaAssetRequestError(410, '图片映射不存在或没有可用存储位置')
     }
 
-    await lockImageContent(tx, imageMap.md5)
-    imageMap = await tx.imageMap.findUnique({
+    await lockImageContent(tx, initial.md5)
+    const imageMap = await tx.imageMap.findUnique({
       where: { id: input.imageMapId },
       select: IMAGE_MAP_SELECT,
     })
@@ -547,22 +499,14 @@ export async function createAssetClaimForImageMap(
     if (imageMap.retiredAt !== null) {
       await tx.imageMap.update({ where: { id: imageMap.id }, data: { retiredAt: null } })
     }
+    // 媒体资源全站公开共享，直接复用该 ImageMap 下已有的就绪资产
     const existing = await tx.mediaAsset.findFirst({
       where: {
-        ownerUid: input.ownerUid,
         imageMapId: imageMap.id,
         status: 'ready',
       },
-      select: {
-        id: true,
-        imageMapId: true,
-        publicUrl: true,
-        storageKey: true,
-        fileName: true,
-        mimeType: true,
-        sizeBytes: true,
-        status: true,
-      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: ASSET_SUMMARY_SELECT,
     })
     if (existing) {
       return { asset: existing, imageMap, reused: true }
@@ -570,7 +514,6 @@ export async function createAssetClaimForImageMap(
 
     const asset = await tx.mediaAsset.create({
       data: {
-        ownerUid: input.ownerUid,
         imageMapId: imageMap.id,
         storageKey: getSnapshotStorageKey(imageMap.localUrl),
         publicUrl: imageMap.localUrl,
@@ -579,16 +522,7 @@ export async function createAssetClaimForImageMap(
         sizeBytes: input.sizeBytes,
         status: 'ready',
       },
-      select: {
-        id: true,
-        imageMapId: true,
-        publicUrl: true,
-        storageKey: true,
-        fileName: true,
-        mimeType: true,
-        sizeBytes: true,
-        status: true,
-      },
+      select: ASSET_SUMMARY_SELECT,
     })
     return { asset, imageMap, reused: false }
   })
@@ -603,49 +537,138 @@ export async function createAssetClaimForImageMap(
   )
 }
 
-export async function getReadyAssetForOwner(
-  tx: TransactionClient,
-  assetId: string,
-  ownerUid?: string
-) {
-  await tx.$executeRaw(Prisma.sql`SELECT id FROM "MediaAsset" WHERE id = ${assetId} FOR UPDATE`)
-  const asset = await tx.mediaAsset.findUnique({ where: { id: assetId }, select: ASSET_SELECT })
-  if (!asset || (ownerUid && asset.ownerUid !== ownerUid)) {
-    throw new MediaAssetRequestError(403, '无权使用该媒体资源')
-  }
+function assertReadyMediaAsset(
+  asset: ReadyMediaAsset,
+  message = '媒体资源尚未完成或已失效'
+): VerifiedMediaAsset {
   if (asset.status !== 'ready' || !asset.imageMap || asset.imageMap.deletedAt) {
-    throw new MediaAssetRequestError(409, '媒体资源尚未完成或已失效')
+    throw new MediaAssetRequestError(409, message)
   }
   if (!hasAvailableStorage(asset.imageMap)) {
     throw new MediaAssetRequestError(409, '媒体资源没有可用存储位置')
   }
-  return asset
+  return asset as VerifiedMediaAsset
 }
 
-export async function getReadyAssetsForOwner(
-  tx: TransactionClient,
-  assetIds: string[],
-  ownerUid: string
-) {
+/** 锁定并读取单个已就绪的公开媒体资源。 */
+export async function getReadyMediaAsset(tx: TransactionClient, assetId: string) {
+  await tx.$executeRaw(Prisma.sql`SELECT id FROM "MediaAsset" WHERE id = ${assetId} FOR UPDATE`)
+  const asset = await tx.mediaAsset.findUnique({ where: { id: assetId }, select: ASSET_SELECT })
+  if (!asset) {
+    throw new MediaAssetRequestError(404, '媒体资源不存在')
+  }
+  return assertReadyMediaAsset(asset)
+}
+
+/** 按固定主键顺序锁定并按传入去重顺序批量读取已就绪的公开媒体资源。 */
+export async function getReadyMediaAssets(tx: TransactionClient, assetIds: string[]) {
   const uniqueAssetIds = [...new Set(assetIds)]
   if (!uniqueAssetIds.length) return []
+  const sortedAssetIds = [...uniqueAssetIds].sort()
   await tx.$executeRaw(
-    Prisma.sql`SELECT id FROM "MediaAsset" WHERE id IN (${Prisma.join(uniqueAssetIds)}) FOR UPDATE`
+    Prisma.sql`SELECT id FROM "MediaAsset" WHERE id IN (${Prisma.join(sortedAssetIds)}) ORDER BY id ASC FOR UPDATE`
   )
   const assets = await tx.mediaAsset.findMany({
-    where: { id: { in: uniqueAssetIds }, ownerUid, status: 'ready' },
+    where: { id: { in: uniqueAssetIds } },
     select: ASSET_SELECT,
   })
   if (assets.length !== uniqueAssetIds.length) {
-    throw new MediaAssetRequestError(403, '无权使用一个或多个媒体资源')
+    throw new MediaAssetRequestError(404, '一个或多个媒体资源不存在')
   }
-  const assetById = new Map(assets.map((asset) => [asset.id, asset]))
-  for (const asset of assets) {
-    if (!asset.imageMap || asset.imageMap.deletedAt || !hasAvailableStorage(asset.imageMap)) {
-      throw new MediaAssetRequestError(409, '一个或多个媒体资源尚未完成或已失效')
+  const assetById = new Map(
+    assets.map((asset) => [
+      asset.id,
+      assertReadyMediaAsset(asset, '一个或多个媒体资源尚未完成或已失效'),
+    ])
+  )
+  return uniqueAssetIds.map((assetId) => assetById.get(assetId)!)
+}
+
+/** 合并解析 assetId 与 publicUrl 列表，并一次性按序加锁读取，避免同事务分批加锁死锁。 */
+export async function resolveReadyMediaAssets(
+  tx: TransactionClient,
+  input: { assetIds?: string[]; publicUrls?: string[] }
+) {
+  const uniqueAssetIds = [...new Set(input.assetIds || [])]
+  const uniqueUrls = [...new Set(input.publicUrls || [])]
+  const firstIdByUrl = new Map<string, string>()
+
+  if (uniqueUrls.length) {
+    const rows = await tx.mediaAsset.findMany({
+      where: {
+        status: 'ready',
+        publicUrl: { in: uniqueUrls },
+        imageMapId: { not: null },
+        imageMap: { is: { deletedAt: null } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, publicUrl: true },
+    })
+    for (const row of rows) {
+      if (row.publicUrl && !firstIdByUrl.has(row.publicUrl)) {
+        firstIdByUrl.set(row.publicUrl, row.id)
+      }
     }
   }
-  return uniqueAssetIds.map((assetId) => assetById.get(assetId)!)
+
+  const combinedIds = [...new Set([...uniqueAssetIds, ...firstIdByUrl.values()])]
+  const readyAssets = await getReadyMediaAssets(tx, combinedIds)
+  const assetById = new Map<string, VerifiedMediaAsset>(
+    readyAssets.map((asset) => [asset.id, asset])
+  )
+  const assetByUrl = new Map<string, VerifiedMediaAsset>()
+  for (const [url, assetId] of firstIdByUrl) {
+    const asset = assetById.get(assetId)
+    if (asset) assetByUrl.set(url, asset)
+  }
+  return { assetById, assetByUrl }
+}
+
+/** 按本站公开 URL 查找单个已就绪的公开媒体资源。 */
+export async function findReadyMediaAssetByPublicUrl(
+  publicUrl: string,
+  client: PrismaClient = prisma
+): Promise<VerifiedMediaAsset | null> {
+  const direct = await client.mediaAsset.findFirst({
+    where: {
+      status: 'ready',
+      publicUrl,
+      imageMapId: { not: null },
+      imageMap: { is: { deletedAt: null } },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: ASSET_SELECT,
+  })
+  const candidate =
+    direct ??
+    (await client.mediaAsset.findFirst({
+      where: {
+        status: 'ready',
+        imageMap: { is: { localUrl: publicUrl, deletedAt: null } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: ASSET_SELECT,
+    }))
+  if (!candidate || !candidate.imageMap || !hasAvailableStorage(candidate.imageMap)) return null
+  return candidate as VerifiedMediaAsset
+}
+
+/** 从已校验的媒体资源构造封面字段三元组。 */
+export function toCoverMediaData(asset: VerifiedMediaAsset | null | undefined) {
+  return {
+    coverAssetId: asset?.id ?? null,
+    coverUrl: asset ? getCanonicalMediaUrl(asset) : null,
+    coverName: asset?.fileName ?? null,
+  }
+}
+
+/** 统一解析活动/视频等单封面的资产快照。 */
+export async function resolveCoverMediaData(
+  tx: TransactionClient,
+  coverAssetId: string | null | undefined
+) {
+  const asset = coverAssetId ? await getReadyMediaAsset(tx, coverAssetId) : null
+  return toCoverMediaData(asset)
 }
 
 export async function syncAssetToImageMap(
@@ -866,7 +889,41 @@ async function ensureImageMapStorageInternal(
     })
     .then((imageMap) => ({ imageMap, errors }))
 }
-export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
+async function hasDirectMediaAssetReference(tx: TransactionClient, assetId: string) {
+  const [row] = await tx.$queryRaw<Array<{ referenced: boolean }>>(Prisma.sql`
+    SELECT (
+      EXISTS (SELECT 1 FROM "User" WHERE "photoAssetId" = ${assetId} AND "deletedAt" IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM "GalleryImage" gi
+        JOIN "Gallery" g ON g.id = gi."galleryId"
+        WHERE gi."assetId" = ${assetId} AND g."deletedAt" IS NULL
+      )
+      OR EXISTS (SELECT 1 FROM "Event" WHERE "coverAssetId" = ${assetId} AND "deletedAt" IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM "EventPoster" ep
+        JOIN "Event" e ON e.id = ep."eventId"
+        WHERE ep."assetId" = ${assetId} AND e."deletedAt" IS NULL
+      )
+      OR EXISTS (SELECT 1 FROM "Video" WHERE "coverAssetId" = ${assetId})
+      OR EXISTS (
+        SELECT 1 FROM "SongCover" sc
+        JOIN "MusicTrack" m ON m."docId" = sc."songDocId"
+        WHERE sc."assetId" = ${assetId} AND m."deletedAt" IS NULL
+      )
+      OR EXISTS (
+        SELECT 1 FROM "AlbumCover" ac
+        JOIN "Album" a ON a."docId" = ac."albumDocId"
+        WHERE ac."assetId" = ${assetId} AND a."deletedAt" IS NULL
+      )
+    ) AS referenced
+  `)
+  return Boolean(row?.referenced)
+}
+
+export async function releaseMediaAsset(
+  assetId: string,
+  options?: { requireSessionOwnerUid?: string }
+) {
   const now = new Date()
   const retiredAt = getMediaRetiredAt(now)
   return prisma.$transaction(async (tx) => {
@@ -875,11 +932,15 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
       where: { id: assetId },
       select: {
         id: true,
-        ownerUid: true,
         imageMapId: true,
         publicUrl: true,
         storageKey: true,
         status: true,
+        session: {
+          select: {
+            ownerUid: true,
+          },
+        },
         imageMap: {
           select: {
             md5: true,
@@ -887,18 +948,24 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
             externalUrl: true,
             s3Url: true,
             thumbnailUrl: true,
+            deletedAt: true,
+            retiredAt: true,
           },
         },
       },
     })
     if (!asset) return { released: false, reason: 'asset_not_found' as const, localUrls: [] }
+    // 非管理员经 HTTP 释放时，仅允许释放自己上传会话内的资产，防止破坏他人上传或共享资源
+    if (
+      options?.requireSessionOwnerUid &&
+      asset.session?.ownerUid !== options.requireSessionOwnerUid
+    ) {
+      throw new MediaAssetRequestError(403, '无权释放该媒体资源')
+    }
     const localUrls = [asset.publicUrl, asset.imageMap?.localUrl].filter((value): value is string =>
       Boolean(value)
     )
     const markedAssetDeleted = asset.status !== 'deleted'
-    if (ownerUid && asset.ownerUid !== ownerUid) {
-      throw new MediaAssetRequestError(403, '无权释放该媒体资源')
-    }
     if (!asset.imageMapId || !asset.imageMap) {
       if (asset.status !== 'deleted') {
         await tx.mediaAsset.update({ where: { id: asset.id }, data: { status: 'deleted' } })
@@ -912,15 +979,28 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
       }
     }
 
+    // 已释放且对应 ImageMap 已删除或已进入退役宽限期时直接幂等短路，避免重复锁、全库扫描与延后 retiredAt
+    if (
+      asset.status === 'deleted' &&
+      (asset.imageMap.deletedAt !== null || asset.imageMap.retiredAt !== null)
+    ) {
+      return {
+        released: true,
+        imageMapId: asset.imageMapId,
+        retiredAt: asset.imageMap.deletedAt ? null : asset.imageMap.retiredAt,
+        localUrls,
+        markedAssetDeleted: false,
+      }
+    }
+
     await lockImageContent(tx, asset.imageMap.md5)
-    await tx.$executeRaw(
-      Prisma.sql`SELECT id FROM "ImageMap" WHERE id = ${asset.imageMapId} FOR UPDATE`
-    )
+    await lockImageMap(tx, asset.imageMapId)
     const imageMap = await tx.imageMap.findUnique({
       where: { id: asset.imageMapId },
       select: {
         id: true,
         deletedAt: true,
+        retiredAt: true,
         localUrl: true,
         externalUrl: true,
         s3Url: true,
@@ -939,28 +1019,47 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
         markedAssetDeleted,
       }
     }
-
-    const references = await collectMediaReferences()
-    const remainingClaims = await tx.mediaAsset.count({
-      where: {
+    if (
+      asset.status === 'deleted' &&
+      (imageMap.deletedAt !== null || imageMap.retiredAt !== null)
+    ) {
+      return {
+        released: true,
         imageMapId: asset.imageMapId,
-        status: { in: ['uploaded', 'ready'] },
-        id: { not: asset.id },
-      },
-    })
-    const externallyReferenced = isMediaReferenced(references, {
-      imageMapId: asset.imageMapId,
-      urls: [
-        asset.publicUrl,
-        imageMap.localUrl,
-        imageMap.s3Url,
-        imageMap.externalUrl,
-        imageMap.thumbnailUrl,
-      ],
-      storageKeys: [asset.storageKey],
-    })
-    // 其他资产可以继续持有共享映射，无需保留这份未引用的声明。
-    if (references.mediaAssetIds.has(asset.id) || (externallyReferenced && !remainingClaims)) {
+        retiredAt: imageMap.deletedAt ? null : imageMap.retiredAt,
+        localUrls,
+        markedAssetDeleted: false,
+      }
+    }
+
+    // 先用带索引外键做轻量检查，仍有直接引用时短路，避免全库扫描
+    const directlyReferenced = await hasDirectMediaAssetReference(tx, asset.id)
+    const remainingClaims = directlyReferenced
+      ? 1
+      : await tx.mediaAsset.count({
+          where: {
+            imageMapId: asset.imageMapId,
+            status: { in: ['uploaded', 'ready'] },
+            id: { not: asset.id },
+          },
+        })
+    let externallyReferenced = false
+    if (!directlyReferenced && remainingClaims === 0) {
+      const references = await collectMediaReferences(tx)
+      externallyReferenced = isMediaReferenced(references, {
+        imageMapId: asset.imageMapId,
+        urls: [
+          asset.publicUrl,
+          imageMap.localUrl,
+          imageMap.s3Url,
+          imageMap.externalUrl,
+          imageMap.thumbnailUrl,
+        ],
+        storageKeys: [asset.storageKey],
+      })
+    }
+    // 仍有直接引用或最后一个句柄被 URL/正文引用时不可释放
+    if (directlyReferenced || (externallyReferenced && remainingClaims === 0)) {
       if (asset.status === 'deleted') {
         await tx.mediaAsset.update({ where: { id: asset.id }, data: { status: 'ready' } })
       }
@@ -977,16 +1076,22 @@ export async function releaseMediaAsset(assetId: string, ownerUid?: string) {
     if (asset.status !== 'deleted') {
       await tx.mediaAsset.update({ where: { id: asset.id }, data: { status: 'deleted' } })
     }
+    let nextRetiredAt: Date | null = null
     if (remainingClaims === 0 && !imageMap.deletedAt) {
-      await tx.imageMap.updateMany({
-        where: { id: asset.imageMapId, deletedAt: null },
-        data: { retiredAt },
-      })
+      if (imageMap.retiredAt) {
+        nextRetiredAt = imageMap.retiredAt
+      } else {
+        await tx.imageMap.updateMany({
+          where: { id: asset.imageMapId, deletedAt: null, retiredAt: null },
+          data: { retiredAt },
+        })
+        nextRetiredAt = retiredAt
+      }
     }
     return {
       released: true,
       imageMapId: asset.imageMapId,
-      retiredAt: remainingClaims === 0 && !imageMap.deletedAt ? retiredAt : null,
+      retiredAt: nextRetiredAt,
       localUrls,
       markedAssetDeleted,
     }

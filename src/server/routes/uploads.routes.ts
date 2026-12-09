@@ -1,9 +1,14 @@
 import type { Router } from 'express'
+import { Prisma } from '@prisma/client'
 import multer from 'multer'
 import { rename } from 'node:fs/promises'
 import { prisma } from '../prisma'
-import { requireAuth, requireActiveUser, requireAdmin } from '../middleware/auth'
-import type { AuthenticatedRequest } from '../types'
+import { isAdminRole, requireAuth, requireActiveUser, requireAdmin } from '../middleware/auth'
+import {
+  ALLOWED_IMAGE_EXTENSIONS,
+  ALLOWED_IMAGE_MIME_TYPES,
+  type AuthenticatedRequest,
+} from '../types'
 import { asyncHandler } from '../middleware/asyncHandler'
 import { uploadLimiter } from '../middleware/rateLimiter'
 import { createRouter } from '../utils/typed-router'
@@ -15,10 +20,11 @@ import {
   safeDeleteUploadFileByStorageKey,
   logger,
   toUploadSessionResponse,
+  uploadsDir,
 } from '../utils'
 import {
-  createAssetClaimForImageMap,
   createOrReuseUploadedAsset,
+  ensureMediaAssetForImageMap,
   MediaAssetRequestError,
   releaseMediaAsset,
   rollbackUploadSessionSlot,
@@ -26,38 +32,10 @@ import {
 import { variantGenerator } from '../services/variantGenerator'
 import { secretsConfigService } from '../services/secretsConfig.service'
 import path from 'path'
-import { fileURLToPath } from 'url'
 import crypto from 'crypto'
 import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-// uploads.routes.ts 在 src/server/routes/ 下，向上3级到项目根目录
-const uploadsDir = process.env.UPLOADS_PATH || path.join(__dirname, '..', '..', '..', 'uploads')
-
 const router = createRouter()
-
-// 配置 multer 用于处理文件上传
-// 使用与 validateUploadedImage 一致的扩展名 + MIME 白名单（JPG/PNG/WEBP/GIF/BMP），
-// 拒绝 SVG/AVIF/HEIC 等不支持的格式；最终格式与保存后缀以文件内容为准。
-const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'])
-const ALLOWED_UPLOAD_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/bmp',
-])
-
-class UploadSessionRequestError extends Error {
-  constructor(
-    public readonly statusCode: number,
-    message: string
-  ) {
-    super(message)
-    this.name = 'UploadSessionRequestError'
-  }
-}
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -77,7 +55,7 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase()
     const mime = (file.mimetype || '').toLowerCase()
-    if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext) || !ALLOWED_UPLOAD_MIME_TYPES.has(mime)) {
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext) || !ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
       cb(new Error('仅支持 JPG、PNG、WEBP、GIF、BMP 图片上传'))
       return
     }
@@ -178,6 +156,18 @@ router.post(
       )
     }
 
+    const rollbackUploadedAsset = async () => {
+      const assetId = createdAssetId
+      if (!assetId) return
+      createdAssetId = undefined
+      await releaseMediaAsset(assetId).catch((releaseError) =>
+        logger.error({ err: releaseError, assetId }, 'Failed to release uploaded media asset')
+      )
+      await rollbackUploadSessionSlot(sessionId).catch((rollbackError) =>
+        logger.debug({ err: rollbackError, sessionId }, 'Upload session slot rollback failed')
+      )
+    }
+
     try {
       if (!file) {
         res.status(400).json({ error: '请上传文件' })
@@ -195,7 +185,7 @@ router.post(
       const originalFileName =
         path.basename(file.originalname, path.extname(file.originalname)) + extension
       const result = await createOrReuseUploadedAsset({
-        ownerUid: req.authUser!.uid,
+        sessionOwnerUid: req.authUser!.uid,
         tempFilePath: file.path,
         originalFileName,
         mimeType,
@@ -212,14 +202,8 @@ router.post(
             localFilePath: result.localFilePath,
             priority: 'normal',
           })
-        } catch (error) {
-          await releaseMediaAsset(result.assetId, req.authUser!.uid).catch((releaseError) =>
-            logger.error(
-              { err: releaseError, assetId: result.assetId },
-              'Failed to release upload claim'
-            )
-          )
-          if (sessionId) await rollbackUploadSessionSlot(sessionId)
+        } catch {
+          await rollbackUploadedAsset()
           await cleanupTempFile()
           res.status(500).json({ error: '上传后处理失败，媒体资源已释放' })
           return
@@ -228,15 +212,7 @@ router.post(
 
       const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } })
       if (!session) {
-        await releaseMediaAsset(result.assetId, req.authUser!.uid).catch((releaseError) =>
-          logger.error(
-            { err: releaseError, assetId: result.assetId },
-            'Failed to release upload claim'
-          )
-        )
-        await rollbackUploadSessionSlot(sessionId).catch((rollbackError) =>
-          logger.debug({ err: rollbackError, sessionId }, 'Upload session slot rollback failed')
-        )
+        await rollbackUploadedAsset()
         await cleanupTempFile()
         res.status(404).json({ error: '上传会话不存在' })
         return
@@ -258,17 +234,7 @@ router.post(
       }
       res.status(201).json(response)
     } catch (error) {
-      if (createdAssetId) {
-        await releaseMediaAsset(createdAssetId, req.authUser!.uid).catch((releaseError) =>
-          logger.error(
-            { err: releaseError, assetId: createdAssetId },
-            'Failed to release upload claim'
-          )
-        )
-        await rollbackUploadSessionSlot(sessionId).catch((rollbackError) =>
-          logger.debug({ err: rollbackError, sessionId }, 'Upload session slot rollback failed')
-        )
-      }
+      await rollbackUploadedAsset()
       await cleanupTempFile()
 
       if (error instanceof MediaAssetRequestError) {
@@ -365,7 +331,7 @@ router.post(
         typeof body.fileName !== 'string' ||
         !body.fileName.trim() ||
         typeof body.mimeType !== 'string' ||
-        !ALLOWED_UPLOAD_MIME_TYPES.has(body.mimeType.toLowerCase()) ||
+        !ALLOWED_IMAGE_MIME_TYPES.has(body.mimeType.toLowerCase()) ||
         !Number.isInteger(body.sizeBytes) ||
         Number(body.sizeBytes) < 1 ||
         Number(body.sizeBytes) > UPLOAD_MAX_FILE_SIZE_BYTES
@@ -374,8 +340,7 @@ router.post(
         return
       }
 
-      const result = await createAssetClaimForImageMap({
-        ownerUid: req.authUser!.uid,
+      const result = await ensureMediaAssetForImageMap({
         imageMapId: body.imageMapId.trim(),
         fileName: body.fileName.trim(),
         mimeType: body.mimeType.toLowerCase(),
@@ -397,9 +362,13 @@ router.delete(
   '/assets/:assetId',
   requireAuth,
   requireActiveUser,
+  uploadLimiter,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
-      await releaseMediaAsset(req.params.assetId, req.authUser!.uid)
+      await releaseMediaAsset(
+        req.params.assetId,
+        isAdminRole(req.authUser!.role) ? undefined : { requireSessionOwnerUid: req.authUser!.uid }
+      )
       res.json({ success: true })
     } catch (error) {
       if (error instanceof MediaAssetRequestError) {
@@ -423,6 +392,9 @@ router.delete(
     try {
       const { sessionId } = req.params
       const assetIds = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw(
+          Prisma.sql`SELECT id FROM "UploadSession" WHERE id = ${sessionId} FOR UPDATE`
+        )
         const session = await tx.uploadSession.findUnique({
           where: { id: sessionId },
           select: { id: true, ownerUid: true, status: true, assets: { select: { id: true } } },
@@ -446,13 +418,11 @@ router.delete(
         return session.assets.map((asset) => asset.id)
       })
 
-      await Promise.all(
-        assetIds.map((assetId) =>
-          releaseMediaAsset(assetId, req.authUser!.uid).catch((error) => {
-            logger.error({ err: error, assetId }, 'Failed to retire cancelled upload claim')
-          })
-        )
-      )
+      for (const assetId of assetIds) {
+        await releaseMediaAsset(assetId).catch((error) => {
+          logger.error({ err: error, assetId }, 'Failed to retire cancelled media asset')
+        })
+      }
       res.json({ success: true })
     } catch (error) {
       if (error instanceof MediaAssetRequestError) {

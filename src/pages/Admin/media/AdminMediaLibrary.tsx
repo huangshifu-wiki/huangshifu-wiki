@@ -939,8 +939,8 @@ export const AdminMediaLibrary: React.FC = () => {
                           <Badge variant="neutral">{asset.status}</Badge>
                         </div>
                         <p className="mt-1 text-text-muted">
-                          上传者：{asset.ownerName || asset.ownerUid} · 绑定 ID：
-                          <code>{asset.id}</code>
+                          绑定 ID：<code>{asset.id}</code> · 创建于：
+                          {formatDateTime(asset.createdAt)}
                         </p>
                       </li>
                     ))}

@@ -28090,7 +28090,7 @@
       "patch": {
         "tags": ["users"],
         "summary": "部分更新 users / me",
-        "description": "需认证且未封禁，仅更新提交字段：displayName、signature、bio、preferences、photoURL、photoAssetId。displayName最多50字符、signature最多120、bio最多500 KiB、preferences最多2 KiB；空 body 400。preferences 对象与现有对象浅合并；本站上传头像需同时提供本人的 ready assetId 与对应 URL，清除头像使用两个 null。成功 {user}。\n\n需要有效 API 密钥\n\n权限与业务条件：已认证且未封禁。限流器 profileLimiter。\n\n账号必须未封禁。",
+        "description": "需认证且未封禁，仅更新提交字段：displayName、signature、bio、preferences、photoURL、photoAssetId。displayName最多50字符、signature最多120、bio最多500 KiB、preferences最多2 KiB；空 body 400。preferences 对象与现有对象浅合并；本站上传头像需同时提供已就绪的公开 ready assetId 与对应 URL，清除头像使用两个 null。成功 {user}。\n\n需要有效 API 密钥\n\n权限与业务条件：已认证且未封禁。限流器 profileLimiter。\n\n账号必须未封禁。",
         "operationId": "patch_api_users_me",
         "responses": {
           "200": {
@@ -40685,7 +40685,7 @@
       "post": {
         "tags": ["galleries"],
         "summary": "创建/提交/触发 galleries",
-        "description": "需认证、未封禁，并受 galleryAdminOnly 运行时开关限制。body 支持 title、description、tags、eventDate(YYYY-MM-DD/null)、locationCode/locationDetail、copyright、relatedLinks、status/published、uploadSessionId，以及 images 或 assetIds。title≤200，description≤5000，tags≤30项/每项≤50，locationCode≤64，locationDetail≤200，copyright≤200。relatedLinks≤20条、label≤80、URL≤2048；站内路径只允许 /wiki、/forum、/gallery、/events、/tickets、/music、/album、/search、/announcements、/more、/users 内容根目录。至少一张图片。本站图片须是当前用户 ready asset，不能提交任意外部 URL；图片内容不能重复。未给 title 时用“默认图集”。201 {gallery}。\n\n需要有效 API 密钥\n\n权限与业务条件：已认证且未封禁。限流器 galleryWriteLimiter。\n\n账号必须未封禁。",
+        "description": "需认证、未封禁，并受 galleryAdminOnly 运行时开关限制。body 支持 title、description、tags、eventDate(YYYY-MM-DD/null)、locationCode/locationDetail、copyright、relatedLinks、status/published，以及 images 或 assetIds。title≤200，description≤5000，tags≤30项/每项≤50，locationCode≤64，locationDetail≤200，copyright≤200。relatedLinks≤20条、label≤80、URL≤2048；站内路径只允许 /wiki、/forum、/gallery、/events、/tickets、/music、/album、/search、/announcements、/more、/users 内容根目录。至少一张图片。本站图片须是已就绪的公开 ready asset，不能提交任意外部 URL；图片内容不能重复。未给 title 时用“默认图集”。201 {gallery}。\n\n需要有效 API 密钥\n\n权限与业务条件：已认证且未封禁。限流器 galleryWriteLimiter。\n\n账号必须未封禁。",
         "operationId": "post_api_galleries",
         "responses": {
           "201": {
@@ -55424,17 +55424,6 @@
                 "type": "null"
               }
             ]
-          },
-          "uploadSessionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": ["title", "platforms"]
@@ -62949,9 +62938,6 @@
               "type": "string"
             }
           },
-          "uploadSessionId": {
-            "type": "string"
-          },
           "locationCode": {
             "type": "string",
             "maxLength": 64
@@ -63064,9 +63050,6 @@
                 }
               }
             }
-          },
-          "uploadSessionId": {
-            "type": "string"
           }
         }
       },
@@ -63096,9 +63079,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "uploadSessionId": {
-            "type": "string"
           }
         },
         "required": ["assetIds"]
@@ -63753,10 +63733,6 @@
                 "type": "null"
               }
             ]
-          },
-          "uploadSessionId": {
-            "type": "string",
-            "minLength": 1
           },
           "posters": {
             "default": [],

@@ -19,8 +19,6 @@ export interface ImageMapReferenceDetail {
   thumbnailUrl: string | null
   mediaAssets: Array<{
     id: string
-    ownerUid: string
-    ownerName: string | null
     fileName: string
     storageKey: string | null
     publicUrl: string | null
@@ -472,13 +470,11 @@ export async function getImageMapReferenceDetail(
         where: { status: { not: 'deleted' } },
         select: {
           id: true,
-          ownerUid: true,
           fileName: true,
           storageKey: true,
           publicUrl: true,
           status: true,
           createdAt: true,
-          owner: { select: { displayName: true } },
         },
         orderBy: { createdAt: 'desc' },
       },
@@ -515,8 +511,6 @@ export async function getImageMapReferenceDetail(
     thumbnailUrl: imageMap.thumbnailUrl,
     mediaAssets: imageMap.mediaAssets.map((asset) => ({
       id: asset.id,
-      ownerUid: asset.ownerUid,
-      ownerName: asset.owner?.displayName ?? null,
       fileName: asset.fileName,
       storageKey: asset.storageKey,
       publicUrl: asset.publicUrl,

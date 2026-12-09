@@ -183,19 +183,20 @@ export function normalizeKeyword(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 64)
 }
 
-export function parseAssetIdList(value: unknown) {
+/** 严格解析资源 ID 数组：保留重复项供调用方校验，非数组或含空白/非字符串元素时返回 null。 */
+export function parseAssetIdList(value: unknown): string[] | null {
   if (!Array.isArray(value)) {
-    return [] as string[]
+    return null
   }
 
-  const deduped = new Set<string>()
-  value.forEach((item) => {
-    if (typeof item !== 'string') return
-    const normalized = item.trim()
-    if (!normalized) return
-    deduped.add(normalized)
-  })
-  return [...deduped]
+  const normalized: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') return null
+    const trimmed = item.trim()
+    if (!trimmed) return null
+    normalized.push(trimmed)
+  }
+  return normalized
 }
 
 export function parseContentStatus(value: unknown): ContentStatus | null {

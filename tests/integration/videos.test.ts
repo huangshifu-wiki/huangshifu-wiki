@@ -1,7 +1,7 @@
 import { describe, beforeEach, afterEach, it, expect } from 'vitest'
 import request from 'supertest'
 import { app } from '../../server'
-import { prisma, createTestUser } from './setup'
+import { prisma, createTestUser, cleanupTestMediaAssets } from './setup'
 
 async function cleanupVideoTestData() {
   await prisma.video.deleteMany({
@@ -18,7 +18,7 @@ async function cleanupVideoTestData() {
       },
     },
   })
-  await prisma.imageMap.deleteMany({ where: { id: { startsWith: 'test-video-cover-' } } })
+  await cleanupTestMediaAssets({ imageMapIdPrefix: 'test-video-cover-' })
 }
 
 function pickCookie(setCookieHeader: string | string[] | undefined, cookieName: string) {
@@ -222,7 +222,6 @@ describe('Videos API 集成测试', () => {
     const coverUrl = `/uploads/${coverId}.jpg`
     const cover = await prisma.mediaAsset.create({
       data: {
-        owner: { connect: { uid: adminUser.user.uid } },
         fileName: `${coverId}.jpg`,
         mimeType: 'image/jpeg',
         sizeBytes: 1024,
@@ -259,7 +258,6 @@ describe('Videos API 集成测试', () => {
 
     const replacement = await prisma.mediaAsset.create({
       data: {
-        ownerUid: adminUser.user.uid,
         fileName: cover.fileName,
         mimeType: cover.mimeType,
         sizeBytes: cover.sizeBytes,

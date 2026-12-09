@@ -297,8 +297,6 @@ export interface ImageMapReferenceDetail {
   thumbnailUrl: string | null
   mediaAssets: Array<{
     id: string
-    ownerUid: string
-    ownerName: string | null
     fileName: string
     storageKey: string | null
     publicUrl: string | null

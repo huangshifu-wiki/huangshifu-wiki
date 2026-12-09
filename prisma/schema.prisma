@@ -223,7 +223,6 @@ model User {
   notifications Notification[]
   browsingHistories BrowsingHistory[]
   uploadSessions UploadSession[]
-  mediaAssets   MediaAsset[]
   photoAsset    MediaAsset?    @relation("UserPhotoAsset", fields: [photoAssetId], references: [id], onDelete: SetNull)
   editLocks     EditLock[]
   emailVerificationTokens EmailVerificationToken[]
@@ -763,7 +762,6 @@ model UploadSession {
 
 model MediaAsset {
   id            String          @id @default(cuid())
-  ownerUid      String
   sessionId     String?
   imageMapId    String?
   storageKey    String?
@@ -774,7 +772,6 @@ model MediaAsset {
   status        MediaAssetStatus @default(ready)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
-  owner         User            @relation(fields: [ownerUid], references: [uid], onDelete: Cascade)
   session       UploadSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   imageMap      ImageMap?       @relation(fields: [imageMapId], references: [id], onDelete: Restrict)
   photoUsers    User[]          @relation("UserPhotoAsset")
@@ -785,9 +782,10 @@ model MediaAsset {
   songCovers    SongCover[]     @relation("SongCoverAsset")
   albumCovers   AlbumCover[]    @relation("AlbumCoverAsset")
 
-  @@index([ownerUid, createdAt])
+  @@index([createdAt])
   @@index([sessionId])
-  @@index([imageMapId])
+  @@index([imageMapId, status, createdAt])
+  @@index([publicUrl, status, createdAt])
   @@index([status])
 }
 

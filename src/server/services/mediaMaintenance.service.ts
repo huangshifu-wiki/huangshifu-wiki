@@ -16,8 +16,8 @@ import { uploadsDir as defaultUploadsDir } from '../utils/config'
 import { replaceMarkdownLinks } from '../../lib/markdownLinkReplacer'
 import {
   collectMediaReferences,
-  createAssetClaimForImageMap,
   ensureImageMapForLocalFile,
+  ensureMediaAssetForImageMap,
   releaseMediaAsset,
   syncAssetToImageMap,
 } from './mediaAssetService'
@@ -142,7 +142,6 @@ type BatchOptions = {
   batchSize?: number
   mode: MaintenanceMode
   type?: MaintenanceType
-  operatorUid?: string
 }
 
 type UrlMapping = {
@@ -662,13 +661,17 @@ async function reconcileAssetPage(
       status: { not: 'deleted' },
       ...(options.cursor ? { id: { gt: options.cursor } } : {}),
     },
-    select: { id: true, ownerUid: true, imageMapId: true, publicUrl: true, storageKey: true },
+    select: { id: true, imageMapId: true, publicUrl: true, storageKey: true },
     orderBy: { id: 'asc' },
     take: limit + 1,
   })
   const { page, hasMore, nextCursor } = pageRows(rows, limit, (row) => row.id, options.cursor)
   const details: MaintenanceDetail[] = []
   const mappings: UrlMapping[] = []
+  const userAvatarCandidates = new Map<
+    string,
+    Array<{ assetId: string; canonicalLocalUrl: string }>
+  >()
   let processed = 0
   let skipped = 0
   let failed = 0
@@ -733,12 +736,15 @@ async function reconcileAssetPage(
           continue
         }
         canonicalLocalUrl = imageMap.localUrl
-        if (options.mode === 'apply') {
+        const canonicalStorageKey = extractStorageKeyFromUploadUrl(canonicalLocalUrl)
+        const urlChanged = row.publicUrl !== canonicalLocalUrl
+        const storageKeyChanged = row.storageKey !== canonicalStorageKey
+        if (options.mode === 'apply' && (urlChanged || storageKeyChanged)) {
           const updated = await client.mediaAsset.updateMany({
             where: { id: row.id, imageMapId, publicUrl: row.publicUrl },
             data: {
               publicUrl: canonicalLocalUrl,
-              storageKey: extractStorageKeyFromUploadUrl(canonicalLocalUrl),
+              storageKey: canonicalStorageKey,
             },
           })
           if (updated.count !== 1) {
@@ -747,25 +753,19 @@ async function reconcileAssetPage(
             continue
           }
         }
-        mappings.push({
-          oldUrl: row.publicUrl,
-          newUrl: canonicalLocalUrl,
-          assetIds: [row.id],
-          imageMapIds: imageMapId ? [imageMapId] : [],
-        })
-      }
-      if (options.mode === 'apply' && row.ownerUid && row.publicUrl && canonicalLocalUrl) {
-        await client.user.updateMany({
-          where: {
-            uid: row.ownerUid,
-            photoURL: row.publicUrl,
-            OR: [{ photoAssetId: null }, { photoAssetId: row.id }],
-          },
-          data: {
-            photoAssetId: row.id,
-            photoURL: canonicalLocalUrl,
-          },
-        })
+        if (urlChanged) {
+          mappings.push({
+            oldUrl: row.publicUrl,
+            newUrl: canonicalLocalUrl,
+            assetIds: [row.id],
+            imageMapIds: imageMapId ? [imageMapId] : [],
+          })
+        }
+        if (options.mode === 'apply') {
+          const candidates = userAvatarCandidates.get(row.publicUrl) ?? []
+          candidates.push({ assetId: row.id, canonicalLocalUrl })
+          userAvatarCandidates.set(row.publicUrl, candidates)
+        }
       }
       if (repairFailed) {
         failed++
@@ -780,6 +780,40 @@ async function reconcileAssetPage(
         id: row.id,
         status: 'failed',
         reason: error instanceof Error ? error.message : '规范化失败',
+      })
+    }
+  }
+  // 批量回查本页命中的用户头像，避免在循环内对 User.photoURL 逐条全表扫描
+  if (options.mode === 'apply' && userAvatarCandidates.size > 0) {
+    const matchedUsers = await client.user.findMany({
+      where: { photoURL: { in: [...userAvatarCandidates.keys()] } },
+      select: { uid: true, photoURL: true, photoAssetId: true },
+    })
+    for (const user of matchedUsers) {
+      const candidates = user.photoURL ? userAvatarCandidates.get(user.photoURL) : undefined
+      if (!candidates?.length) continue
+      // 同 URL 存在多条资产时，已绑定 photoAssetId 的用户按 ID 精确匹配，未绑定的回退首个候选
+      const candidate =
+        user.photoAssetId !== null
+          ? candidates.find((item) => item.assetId === user.photoAssetId)
+          : candidates[0]
+      if (!candidate) continue
+      if (
+        user.photoAssetId === candidate.assetId &&
+        user.photoURL === candidate.canonicalLocalUrl
+      ) {
+        continue
+      }
+      await client.user.updateMany({
+        where: {
+          uid: user.uid,
+          photoURL: user.photoURL,
+          OR: [{ photoAssetId: null }, { photoAssetId: candidate.assetId }],
+        },
+        data: {
+          photoAssetId: candidate.assetId,
+          photoURL: candidate.canonicalLocalUrl,
+        },
       })
     }
   }
@@ -823,7 +857,6 @@ type LegacyTarget = {
   id: string
   url: string
   storageKey: string
-  ownerUid: string | null
 }
 
 type LegacyCursor = { phase: LegacyPhase; id: string | null }
@@ -866,7 +899,7 @@ async function loadLegacyPhase(
   if (phase === 'mediaAsset') {
     const rows = await client.mediaAsset.findMany({
       where: { ...after, status: { not: 'deleted' }, imageMapId: null },
-      select: { id: true, publicUrl: true, storageKey: true, ownerUid: true },
+      select: { id: true, publicUrl: true, storageKey: true },
       orderBy: { id: 'asc' },
       take: limit + 1,
     })
@@ -875,7 +908,6 @@ async function loadLegacyPhase(
       id: row.id,
       url: row.publicUrl || '',
       storageKey: normalizeStorageKey(row.storageKey) || normalizeStorageKey(row.publicUrl) || '',
-      ownerUid: row.ownerUid,
     }))
   }
 
@@ -887,7 +919,7 @@ async function loadLegacyPhase(
         url: { startsWith: '/uploads/' },
         gallery: { deletedAt: null },
       },
-      select: { id: true, url: true, gallery: { select: { authorUid: true } } },
+      select: { id: true, url: true },
       orderBy: { id: 'asc' },
       take: limit + 1,
     })
@@ -896,7 +928,6 @@ async function loadLegacyPhase(
       id: row.id,
       url: row.url,
       storageKey: normalizeStorageKey(row.url) || '',
-      ownerUid: row.gallery.authorUid,
     }))
   }
   if (phase === 'event') {
@@ -907,7 +938,7 @@ async function loadLegacyPhase(
         coverUrl: { startsWith: '/uploads/' },
         deletedAt: null,
       },
-      select: { id: true, coverUrl: true, createdByUid: true },
+      select: { id: true, coverUrl: true },
       orderBy: { id: 'asc' },
       take: limit + 1,
     })
@@ -916,7 +947,6 @@ async function loadLegacyPhase(
       id: row.id,
       url: row.coverUrl!,
       storageKey: normalizeStorageKey(row.coverUrl) || '',
-      ownerUid: row.createdByUid,
     }))
   }
   if (phase === 'eventPoster') {
@@ -927,7 +957,7 @@ async function loadLegacyPhase(
         url: { startsWith: '/uploads/' },
         event: { deletedAt: null },
       },
-      select: { id: true, url: true, event: { select: { createdByUid: true } } },
+      select: { id: true, url: true },
       orderBy: { id: 'asc' },
       take: limit + 1,
     })
@@ -936,7 +966,6 @@ async function loadLegacyPhase(
       id: row.id,
       url: row.url,
       storageKey: normalizeStorageKey(row.url) || '',
-      ownerUid: row.event.createdByUid,
     }))
   }
   if (phase === 'song') {
@@ -956,7 +985,6 @@ async function loadLegacyPhase(
       id: row.id,
       url: row.publicUrl,
       storageKey: normalizeStorageKey(row.storageKey) || normalizeStorageKey(row.publicUrl) || '',
-      ownerUid: null,
     }))
   }
   const rows = await client.albumCover.findMany({
@@ -975,7 +1003,6 @@ async function loadLegacyPhase(
     id: row.id,
     url: row.publicUrl,
     storageKey: normalizeStorageKey(row.storageKey) || normalizeStorageKey(row.publicUrl) || '',
-    ownerUid: null,
   }))
 }
 
@@ -1056,20 +1083,20 @@ async function processLegacyTarget(
   const matchedAsset = await client.mediaAsset.findFirst({
     where: {
       status: { in: ['uploaded', 'ready'] },
-      ...(target.ownerUid ? { ownerUid: target.ownerUid } : {}),
       OR: [{ publicUrl: target.url }, { storageKey: target.storageKey }],
     },
     select: { id: true, imageMapId: true },
   })
-  let asset = target.ownerUid ? matchedAsset : null
+  let asset = matchedAsset
   let imageMapId = matchedAsset?.imageMapId
+  let knownLocalUrl: string | null = null
   if (!imageMapId) {
-    imageMapId = (
-      await client.imageMap.findFirst({
-        where: { localUrl: target.url, deletedAt: null },
-        select: { id: true },
-      })
-    )?.id
+    const existingMap = await client.imageMap.findFirst({
+      where: { localUrl: target.url, deletedAt: null },
+      select: { id: true, localUrl: true },
+    })
+    imageMapId = existingMap?.id
+    knownLocalUrl = existingMap?.localUrl ?? null
   }
   if (!imageMapId && mode === 'dry-run') {
     return { status: 'processed' as const, reason: '待创建 ImageMap', repair: null }
@@ -1081,20 +1108,23 @@ async function processLegacyTarget(
     const localUrl = target.url.startsWith('/uploads/')
       ? target.url
       : buildUploadPublicUrl(target.storageKey)
-    imageMapId = (await ensureImageMapForLocalFile(sourcePath, localUrl, client)).id
+    const ensuredMap = await ensureImageMapForLocalFile(sourcePath, localUrl, client)
+    imageMapId = ensuredMap.id
+    knownLocalUrl = ensuredMap.localUrl
   }
 
-  const imageMap = await client.imageMap.findUnique({
-    where: { id: imageMapId },
-    select: { localUrl: true },
-  })
+  const imageMap = knownLocalUrl
+    ? { localUrl: knownLocalUrl }
+    : await client.imageMap.findUnique({
+        where: { id: imageMapId },
+        select: { localUrl: true },
+      })
   if (!imageMap) {
     return { status: 'failed' as const, reason: '规范 ImageMap 不存在', repair: null }
   }
-  if (!asset && mode === 'apply' && target.ownerUid) {
-    const claim = await createAssetClaimForImageMap(
+  if (!asset && mode === 'apply') {
+    const ensuredAsset = await ensureMediaAssetForImageMap(
       {
-        ownerUid: target.ownerUid,
         imageMapId,
         fileName: path.basename(sourcePath),
         mimeType: getLegacyMimeType(sourcePath),
@@ -1102,8 +1132,8 @@ async function processLegacyTarget(
       },
       client
     )
-    asset = { id: claim.asset.id, imageMapId: claim.asset.imageMapId }
-    if (!claim.reused) createdAssetId = claim.asset.id
+    asset = { id: ensuredAsset.asset.id, imageMapId: ensuredAsset.asset.imageMapId }
+    if (!ensuredAsset.reused) createdAssetId = ensuredAsset.asset.id
   } else if (asset && mode === 'apply' && !asset.imageMapId) {
     const attached = await client.mediaAsset.updateMany({
       where: { id: asset.id, imageMapId: null, status: { not: 'deleted' } },
@@ -1362,16 +1392,6 @@ export async function localizeMediaAssetsBatch(
   client: PrismaClient = defaultPrisma
 ): Promise<MaintenanceBatchResult> {
   const type = options.type || 'all'
-  if (options.mode === 'apply') {
-    if (!options.operatorUid) {
-      throw new MediaMaintenanceRequestError(403, '本地化操作缺少有效操作者')
-    }
-    const owner = await client.user.findFirst({
-      where: { uid: options.operatorUid, deletedAt: null },
-      select: { uid: true },
-    })
-    if (!owner) throw new MediaMaintenanceRequestError(403, '媒体资源所有者不存在或已删除')
-  }
   const limit = clampBatchSize(options.batchSize)
   const loaded = await loadLocalizePage(client, type, options.cursor, limit)
   const details: MaintenanceDetail[] = []
@@ -1390,8 +1410,6 @@ export async function localizeMediaAssetsBatch(
       }
       const localized = await localizeImageUrlAsMediaAsset(target.url, {
         namespace: `${target.type}s/localized`,
-        ownerUid: options.operatorUid,
-        requireOwner: true,
         fallbackName: `${target.type}-${target.id}.jpg`,
       })
       localizedAssetId = localized.assetId

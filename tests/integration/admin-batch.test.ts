@@ -136,7 +136,6 @@ describe('Admin batch operations API', () => {
     })
     const asset = await prisma.mediaAsset.create({
       data: {
-        ownerUid: adminUser.user.uid,
         storageKey: `test-admin-batch/duplicate-gallery-asset-${suffix}.jpg`,
         publicUrl: `/uploads/test-admin-batch-duplicate-gallery-asset-${suffix}.jpg`,
         fileName: 'duplicate-gallery-asset.jpg',

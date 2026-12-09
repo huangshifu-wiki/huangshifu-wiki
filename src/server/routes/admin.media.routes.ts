@@ -133,10 +133,7 @@ async function logRepairBatch(
 
 const handleRepairBatch = (
   operation: RepairBatchOperation,
-  handler: (
-    input: MediaRepairBatchInput,
-    req: AuthenticatedRequest
-  ) => Promise<MaintenanceBatchResult>
+  handler: (input: MediaRepairBatchInput) => Promise<MaintenanceBatchResult>
 ) =>
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
@@ -154,7 +151,7 @@ const handleRepairBatch = (
       ].join(':')
       let promise = batchFlights.get(key)
       if (!promise) {
-        promise = handler(input, req)
+        promise = handler(input)
         batchFlights.set(key, promise)
         void promise
           .finally(() => {
@@ -435,9 +432,7 @@ router.post(
   '/repair/localize',
   requireAuth,
   requireAdmin,
-  handleRepairBatch('localize', (input, req) =>
-    localizeMediaAssetsBatch({ ...input, operatorUid: req.authUser!.uid })
-  )
+  handleRepairBatch('localize', (input) => localizeMediaAssetsBatch(input))
 )
 
 // ============================================================================

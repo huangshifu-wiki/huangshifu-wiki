@@ -713,7 +713,7 @@ router.post('/:docId/covers', requireAdmin, async (req, res) => {
       return
     }
 
-    const cover = await addAlbumCoverFromAsset(albumDocId, assetId, isDefault, req.authUser!.uid)
+    const cover = await addAlbumCoverFromAsset(albumDocId, assetId, isDefault)
 
     res.status(201).json({
       cover: {

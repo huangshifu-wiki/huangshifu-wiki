@@ -107,7 +107,6 @@ export const eventWriteSchema = z
     externalLinks: externalLinksSchema,
     relatedLinks: relatedLinksSchema,
     coverAssetId: z.string().trim().min(1).nullable().optional(),
-    uploadSessionId: z.string().trim().min(1).optional(),
     posters: z.array(imageInstructionSchema).optional().default([]),
   })
   .superRefine((value, ctx) => {

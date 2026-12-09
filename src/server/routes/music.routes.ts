@@ -1264,12 +1264,13 @@ router.post(
       }
 
       const song = await prisma.musicTrack.findUnique({ where: { docId: songDocId } })
-      if (!song) {
+      if (!song || song.deletedAt) {
         res.status(404).json({ error: '歌曲不存在' })
         return
       }
 
-      const cover = await addSongCoverFromAsset(songDocId, assetId, isDefault, req.authUser!.uid)
+      const cover = await addSongCoverFromAsset(songDocId, assetId, isDefault)
+      invalidateMusicContentCaches()
 
       res.status(201).json({
         cover: {

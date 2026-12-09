@@ -666,7 +666,11 @@ const Settings = () => {
   const canSendEmailVerification =
     emailVerificationConfig.enabled && !user.emailVerified && hasDeliverableEmail
 
-  const handleAvatarSuccess = async (result: { assetId: string; url: string }) => {
+  const handleAvatarSuccess = async (result: {
+    assetId: string
+    url: string
+    reused?: boolean
+  }) => {
     const previousAvatar = {
       photoURL: profileForm.photoURL,
       photoAssetId: profileForm.photoAssetId,
@@ -686,9 +690,11 @@ const Settings = () => {
     } catch (error) {
       if (!profileSaved) {
         setProfileForm((current) => ({ ...current, ...previousAvatar }))
-        await apiDelete(`/api/uploads/assets/${result.assetId}`).catch((cleanupError) =>
-          console.error('Error releasing unsaved avatar asset:', cleanupError)
-        )
+        if (!result.reused) {
+          await apiDelete(`/api/uploads/assets/${result.assetId}`).catch((cleanupError) =>
+            console.error('Error releasing unsaved avatar asset:', cleanupError)
+          )
+        }
       }
       console.error('Error saving avatar:', error)
       show(getErrorMessage(error, '头像保存失败，请稍后重试'), { variant: 'error' })

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockSyncAssetToImageMap = vi.hoisted(() => vi.fn())
 const mockCollectMediaReferences = vi.hoisted(() => vi.fn())
-const mockCreateAssetClaimForImageMap = vi.hoisted(() => vi.fn())
+const mockEnsureMediaAssetForImageMap = vi.hoisted(() => vi.fn())
 const mockScanMediaHealth = vi.hoisted(() => vi.fn())
 const mockLocalizeImageUrlAsMediaAsset = vi.hoisted(() => vi.fn())
 const mockEnqueueMusicCoverThumbnail = vi.hoisted(() => vi.fn())
@@ -25,7 +25,7 @@ vi.mock('../../../src/server/uploadPath', () => ({
 }))
 vi.mock('../../../src/server/services/mediaAssetService', () => ({
   collectMediaReferences: mockCollectMediaReferences,
-  createAssetClaimForImageMap: mockCreateAssetClaimForImageMap,
+  ensureMediaAssetForImageMap: mockEnsureMediaAssetForImageMap,
   syncAssetToImageMap: mockSyncAssetToImageMap,
   lockImageContent: vi.fn(),
   lockImageMap: vi.fn(),
@@ -93,7 +93,6 @@ function createClient() {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     user: {
-      findFirst: vi.fn().mockResolvedValue({ uid: 'admin' }),
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -364,7 +363,7 @@ describe('mediaMaintenance.service', () => {
       })
 
     const result = await localizeMediaAssetsBatch(
-      { mode: 'apply', batchSize: 100, operatorUid: 'admin' },
+      { mode: 'apply', batchSize: 100 },
       client as never
     )
 
@@ -375,7 +374,6 @@ describe('mediaMaintenance.service', () => {
 
   it('queues image map and music thumbnails after apply localization', async () => {
     const client = createClient()
-    client.user.findFirst.mockResolvedValue({ uid: 'admin' })
     client.galleryImage.findMany.mockResolvedValue([
       { id: 'gallery-a', url: 'https://example.com/a.jpg' },
     ])
@@ -421,7 +419,7 @@ describe('mediaMaintenance.service', () => {
     mockEnqueueMusicCoverThumbnail.mockResolvedValue(true)
 
     const first = await localizeMediaAssetsBatch(
-      { mode: 'apply', type: 'all', batchSize: 100, operatorUid: 'admin' },
+      { mode: 'apply', type: 'all', batchSize: 100 },
       client as never
     )
     const second = await localizeMediaAssetsBatch(
@@ -429,7 +427,6 @@ describe('mediaMaintenance.service', () => {
         mode: 'apply',
         type: 'all',
         batchSize: 100,
-        operatorUid: 'admin',
         cursor: first.nextCursor || undefined,
       },
       client as never
@@ -439,7 +436,6 @@ describe('mediaMaintenance.service', () => {
         mode: 'apply',
         type: 'all',
         batchSize: 100,
-        operatorUid: 'admin',
         cursor: second.nextCursor || undefined,
       },
       client as never
@@ -526,14 +522,12 @@ describe('mediaMaintenance.service', () => {
     const client = createClient()
     const rowA = {
       id: 'asset-markdown-a',
-      ownerUid: 'admin',
       imageMapId: 'map-markdown-a',
       publicUrl: '/uploads/legacy-a.jpg',
       storageKey: 'legacy-a.jpg',
     }
     const rowB = {
       id: 'asset-markdown-b',
-      ownerUid: 'admin',
       imageMapId: 'map-markdown-b',
       publicUrl: '/uploads/legacy-b.jpg',
       storageKey: 'legacy-b.jpg',
@@ -729,5 +723,76 @@ describe('mediaMaintenance.service', () => {
       ],
     })
     await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('changed')
+  })
+
+  it('同 publicUrl 存在多条 MediaAsset 时，按 photoAssetId 精确匹配并更新全部关联用户头像', async () => {
+    const sourcePath = await createSourceFile()
+    mockResolveUploadPathByStorageKey.mockReturnValue(sourcePath)
+    mockResolveUploadPathByUrl.mockReturnValue(sourcePath)
+    mockEnqueue.mockResolvedValue(true)
+    const client = createClient()
+    client.mediaAsset.findMany.mockResolvedValue([
+      {
+        id: 'asset-old-1',
+        imageMapId: 'map-shared',
+        publicUrl: '/uploads/legacy-avatar.jpg',
+        storageKey: 'legacy-avatar.jpg',
+      },
+      {
+        id: 'asset-old-2',
+        imageMapId: 'map-shared',
+        publicUrl: '/uploads/legacy-avatar.jpg',
+        storageKey: 'legacy-avatar.jpg',
+      },
+    ])
+    client.imageMap.findUnique.mockResolvedValue({
+      id: 'map-shared',
+      md5: 'map-shared',
+      localUrl: '/uploads/canonical-avatar.jpg',
+      thumbnailUrl: '/uploads/thumb.webp',
+      variantStatus: 'completed',
+      deletedAt: null,
+    })
+    client.mediaAsset.updateMany.mockResolvedValue({ count: 1 })
+    client.user.findMany.mockResolvedValue([
+      {
+        uid: 'user-1',
+        photoURL: '/uploads/legacy-avatar.jpg',
+        photoAssetId: 'asset-old-1',
+      },
+      {
+        uid: 'user-2',
+        photoURL: '/uploads/legacy-avatar.jpg',
+        photoAssetId: null,
+      },
+    ])
+
+    await reconcileMediaAssetsBatch(
+      { mode: 'apply', batchSize: 10, cursor: 'asset-0' },
+      client as never
+    )
+
+    expect(client.user.updateMany).toHaveBeenCalledWith({
+      where: {
+        uid: 'user-1',
+        photoURL: '/uploads/legacy-avatar.jpg',
+        OR: [{ photoAssetId: null }, { photoAssetId: 'asset-old-1' }],
+      },
+      data: {
+        photoAssetId: 'asset-old-1',
+        photoURL: '/uploads/canonical-avatar.jpg',
+      },
+    })
+    expect(client.user.updateMany).toHaveBeenCalledWith({
+      where: {
+        uid: 'user-2',
+        photoURL: '/uploads/legacy-avatar.jpg',
+        OR: [{ photoAssetId: null }, { photoAssetId: 'asset-old-1' }],
+      },
+      data: {
+        photoAssetId: 'asset-old-1',
+        photoURL: '/uploads/canonical-avatar.jpg',
+      },
+    })
   })
 })

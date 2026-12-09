@@ -518,7 +518,11 @@ const GalleryEdit = () => {
         setUploading(true)
         const imageTaskByMd5 = new Map<
           string,
-          Promise<{ imageRef: { url: string; name: string }; assetId: string }>
+          Promise<{
+            imageRef: { url: string; name: string }
+            assetId: string
+            shouldReleaseOnFailure: boolean
+          }>
         >()
         let sessionId: string | null = null
         let sessionPromise: Promise<string> | null = null
@@ -558,6 +562,7 @@ const GalleryEdit = () => {
                 )
                 return {
                   assetId: claim.asset.id,
+                  shouldReleaseOnFailure: false,
                   imageRef: {
                     url: existing.localUrl || existing.s3Url || existing.externalUrl || '',
                     name: image.name || file.name,
@@ -568,6 +573,7 @@ const GalleryEdit = () => {
               const uploadResult = await uploadFileToSession(await ensureSession(), file)
               return {
                 assetId: uploadResult.asset.id,
+                shouldReleaseOnFailure: true,
                 imageRef: {
                   url: uploadResult.tripleStorage?.localUrl || uploadResult.asset.publicUrl || '',
                   name: uploadResult.asset.fileName || image.name || file.name,
@@ -579,7 +585,8 @@ const GalleryEdit = () => {
 
           const result = await imageTask
           assetIdByClientId.set(image.clientId, result.assetId)
-          uploadedAssetIds.add(result.assetId)
+          // 仅登记本次新上传的会话资产，避免保存失败时误删他人共享复用的资产
+          if (result.shouldReleaseOnFailure) uploadedAssetIds.add(result.assetId)
           imageUrlByClientId.set(image.clientId, result.imageRef)
         }
 

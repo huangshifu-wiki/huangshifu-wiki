@@ -5,14 +5,14 @@ import path from 'path'
 import sharp from 'sharp'
 
 import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
-import {
-  buildUploadPublicUrl,
-  createUploadStorageInfo,
-  extractStorageKeyFromUploadUrl,
-} from '../uploadPath'
+import { buildUploadPublicUrl, createUploadStorageInfo } from '../uploadPath'
 import { ALLOWED_IMAGE_EXTENSIONS, ALLOWED_IMAGE_MIME_TYPES } from '../types'
-import { prisma, uploadsDir } from './config'
-import { createOrReuseUploadedAsset, getCanonicalMediaUrl } from '../services/mediaAssetService'
+import { uploadsDir } from './config'
+import {
+  createOrReuseUploadedAsset,
+  findReadyMediaAssetByPublicUrl,
+  getMediaStorageSnapshot,
+} from '../services/mediaAssetService'
 
 type LocalizedImageAsset = {
   assetId: string
@@ -26,9 +26,7 @@ type LocalizedImageAsset = {
 
 type LocalizeRemoteImageOptions = {
   namespace: string
-  ownerUid?: string
   fallbackName?: string
-  requireOwner?: boolean
 }
 
 export const IMAGE_EXTENSION_BY_FORMAT: Record<string, string> = {
@@ -89,27 +87,6 @@ function normalizeMimeType(format: string | undefined, responseContentType: stri
     throw new Error(`不支持的图片类型：${mime || 'unknown'}`)
   }
   return mime
-}
-
-async function resolveMediaAssetOwnerUid(ownerUid: string | undefined, requireOwner: boolean) {
-  if (ownerUid) {
-    const user = await prisma.user.findFirst({
-      where: { uid: ownerUid, deletedAt: null },
-      select: { uid: true },
-    })
-    if (user) return user.uid
-    if (requireOwner) throw new Error('媒体资源所有者不存在或已删除')
-  } else if (requireOwner) {
-    throw new Error('媒体资源缺少明确所有者')
-  }
-
-  const user = await prisma.user.findFirst({
-    where: { deletedAt: null },
-    orderBy: [{ role: 'desc' }, { createdAt: 'asc' }],
-    select: { uid: true },
-  })
-  if (!user) throw new Error('无法创建媒体资源：系统中没有可用用户')
-  return user.uid
 }
 
 function isPrivateOrBlockedIp(ip: string): boolean {
@@ -222,41 +199,18 @@ export async function downloadRemoteImageBuffer(
   }
 }
 
-async function findReadyMediaAssetByPublicUrl(
+async function resolveLocalUploadMediaAsset(
   publicUrl: string
 ): Promise<LocalizedImageAsset | null> {
-  const asset = await prisma.mediaAsset.findFirst({
-    where: {
-      status: 'ready',
-      OR: [
-        { publicUrl },
-        { imageMap: { localUrl: publicUrl } },
-        { imageMap: { externalUrl: publicUrl } },
-        { imageMap: { s3Url: publicUrl } },
-      ],
-    },
-    select: {
-      id: true,
-      storageKey: true,
-      publicUrl: true,
-      fileName: true,
-      mimeType: true,
-      sizeBytes: true,
-      imageMapId: true,
-      imageMap: {
-        select: { id: true, localUrl: true, externalUrl: true, s3Url: true },
-      },
-    },
-  })
+  const asset = await findReadyMediaAssetByPublicUrl(publicUrl)
   if (!asset) return null
 
-  const canonicalUrl = getCanonicalMediaUrl(asset) || publicUrl
-  const canonicalStorageKey = extractStorageKeyFromUploadUrl(canonicalUrl) || asset.storageKey || ''
+  const snapshot = getMediaStorageSnapshot(asset)
   return {
     assetId: asset.id,
     imageMapId: asset.imageMapId,
-    storageKey: canonicalStorageKey,
-    publicUrl: canonicalUrl,
+    storageKey: snapshot.storageKey || '',
+    publicUrl: snapshot.publicUrl,
     fileName: asset.fileName,
     mimeType: asset.mimeType,
     sizeBytes: asset.sizeBytes,
@@ -269,7 +223,7 @@ export async function localizeImageUrlAsMediaAsset(
 ): Promise<LocalizedImageAsset> {
   const trimmed = imageUrl.trim()
   if (trimmed.startsWith('/uploads/')) {
-    const asset = await findReadyMediaAssetByPublicUrl(trimmed)
+    const asset = await resolveLocalUploadMediaAsset(trimmed)
     if (!asset) {
       throw new Error('本地图片未关联可用媒体资源')
     }
@@ -283,7 +237,6 @@ export async function localizeImageUrlAsMediaAsset(
   const metadata = await sharp(buffer, { animated: true }).metadata()
   const ext = normalizeExtension(metadata.format, getFileNameFromUrl(parsedUrl, 'image.jpg'))
   const mimeType = normalizeMimeType(metadata.format, contentType)
-  const ownerUid = await resolveMediaAssetOwnerUid(options.ownerUid, options.requireOwner ?? false)
   const originalName = getFileNameFromUrl(parsedUrl, options.fallbackName || `image${ext}`)
   const basename = path.basename(originalName, path.extname(originalName)) || 'image'
   const normalizedName = `${basename}${ext}`
@@ -294,7 +247,6 @@ export async function localizeImageUrlAsMediaAsset(
 
   try {
     const result = await createOrReuseUploadedAsset({
-      ownerUid,
       tempFilePath: absolutePath,
       originalFileName: normalizedName,
       mimeType,

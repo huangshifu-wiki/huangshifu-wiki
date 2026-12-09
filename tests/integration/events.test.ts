@@ -1,7 +1,7 @@
 import { describe, beforeEach, afterEach, it, expect } from 'vitest'
 import request from 'supertest'
 import { app } from '../../server'
-import { prisma, createTestUser, nextTestNumericSlug } from './setup'
+import { prisma, createTestUser, nextTestNumericSlug, cleanupTestMediaAssets } from './setup'
 
 async function cleanupEventTestData() {
   await prisma.event.deleteMany({
@@ -11,6 +11,7 @@ async function cleanupEventTestData() {
       },
     },
   })
+  await cleanupTestMediaAssets({ storageKeyPrefix: 'event-test-media-' })
   await prisma.user.deleteMany({
     where: {
       email: {
@@ -301,5 +302,99 @@ describe('Events API - 活动标签筛选', () => {
     const cleared = await request(app).get(`/api/events/${slug}`).expect(200)
     expect(cleared.body.event.saleTimes).toEqual([])
     expect((await prisma.event.findUniqueOrThrow({ where: { id } })).saleTimes).toEqual([])
+  })
+
+  it('其他管理员可直接复用原活动的公开封面与海报克隆创建及编辑活动', async () => {
+    const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const secondAdmin = await createTestUser({
+      role: 'admin',
+      email: `test_events_admin2_${suffix}@example.com`,
+      displayName: `TestEventsAdmin2_${suffix}`,
+    })
+    const coverKey = `event-test-media-cover-${suffix}.jpg`
+    const posterKey = `event-test-media-poster-${suffix}.jpg`
+    const coverAsset = await prisma.mediaAsset.create({
+      data: {
+        storageKey: coverKey,
+        publicUrl: `/uploads/${coverKey}`,
+        fileName: 'cover.jpg',
+        mimeType: 'image/jpeg',
+        sizeBytes: 1024,
+        status: 'ready',
+        imageMap: {
+          create: {
+            id: `event-test-map-cover-${suffix}`,
+            md5: `cover-${suffix}`,
+            localUrl: `/uploads/${coverKey}`,
+          },
+        },
+      },
+    })
+    const posterAsset = await prisma.mediaAsset.create({
+      data: {
+        storageKey: posterKey,
+        publicUrl: `/uploads/${posterKey}`,
+        fileName: 'poster.jpg',
+        mimeType: 'image/jpeg',
+        sizeBytes: 2048,
+        status: 'ready',
+        imageMap: {
+          create: {
+            id: `event-test-map-poster-${suffix}`,
+            md5: `poster-${suffix}`,
+            localUrl: `/uploads/${posterKey}`,
+          },
+        },
+      },
+    })
+
+    const first = await createAuthenticatedAgent(adminUser.user.email, adminUser.plainPassword)
+    const second = await createAuthenticatedAgent(secondAdmin.user.email, secondAdmin.plainPassword)
+
+    const original = await first.agent
+      .post('/api/events')
+      .set('X-XSRF-TOKEN', first.xsrfToken)
+      .send({
+        title: 'Event Tags Test Original',
+        location: '北京',
+        timeStatus: 'pending',
+        coverAssetId: coverAsset.id,
+        posters: [{ assetId: posterAsset.id }],
+      })
+      .expect(201)
+
+    const cloned = await second.agent
+      .post('/api/events')
+      .set('X-XSRF-TOKEN', second.xsrfToken)
+      .send({
+        title: 'Event Tags Test Cloned',
+        location: '上海',
+        timeStatus: 'pending',
+        coverAssetId: original.body.event.coverAssetId,
+        posters: [{ assetId: original.body.event.posters[0].assetId }],
+      })
+      .expect(201)
+
+    expect(cloned.body.event.id).not.toBe(original.body.event.id)
+    expect(cloned.body.event.slug).not.toBe(original.body.event.slug)
+    expect(cloned.body.event.coverAssetId).toBe(coverAsset.id)
+    expect(cloned.body.event.posters).toHaveLength(1)
+    expect(cloned.body.event.posters[0].assetId).toBe(posterAsset.id)
+    expect(cloned.body.event.posters[0].id).not.toBe(original.body.event.posters[0].id)
+
+    // 另一位管理员直接编辑原活动并保留原封面与海报也应正常通过
+    const edited = await second.agent
+      .put(`/api/events/${original.body.event.id}`)
+      .set('X-XSRF-TOKEN', second.xsrfToken)
+      .send({
+        title: 'Event Tags Test Original Edited',
+        location: '北京',
+        timeStatus: 'pending',
+        coverAssetId: original.body.event.coverAssetId,
+        posters: [{ imageId: original.body.event.posters[0].id }],
+      })
+      .expect(200)
+    expect(edited.body.event.coverAssetId).toBe(coverAsset.id)
+    expect(edited.body.event.posters[0].id).toBe(original.body.event.posters[0].id)
   })
 })
