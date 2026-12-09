@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { clsx } from 'clsx'
 import { Calendar, Image as ImageIcon, Plus, Trash2, Upload, X } from '@/src/components/icons'
@@ -145,9 +145,9 @@ const createEmptyDraft = (): EventDraft => ({
   posters: [],
 })
 
-const toEditablePoster = (poster: EventPosterItem): EditablePoster => ({
-  clientId: poster.id,
-  imageId: poster.id,
+const toEditablePoster = (poster: EventPosterItem, clone = false): EditablePoster => ({
+  clientId: clone ? `clone-poster-${poster.id}` : poster.id,
+  ...(clone ? {} : { imageId: poster.id }),
   assetId: poster.assetId || undefined,
   url: poster.url,
   name: poster.name,
@@ -163,24 +163,40 @@ const toEditableTicketPrice = (ticketPrice: unknown): EditableTicketPrice => {
   return createEmptyTicketPrice()
 }
 
-const createDraftFromEvent = (event: EventItem): EventDraft => ({
-  title: event.title,
-  location: event.location || '',
-  content: event.content || '',
-  timeSlots: event.timeStatus ? [] : event.timeSlots,
-  timeStatus: event.timeStatus ?? (event.timeSlots.length ? null : 'pending'),
-  ticketPrices: event.ticketPrices.length
-    ? event.ticketPrices.map(toEditableTicketPrice)
-    : [createEmptyTicketPrice()],
-  saleTimes: event.saleTimes,
-  lineup: event.lineup.length ? event.lineup : [''],
-  tagsText: (event.tags || []).join(', '),
-  externalLinks: event.externalLinks,
-  relatedLinks: event.relatedLinks,
-  coverAssetId: event.coverAssetId,
-  coverUrl: getCoverImageSrc(event),
-  posters: event.posters.map(toEditablePoster),
-})
+const createDraftFromEvent = (event: EventItem, options?: { clone?: boolean }) => {
+  const clone = options?.clone === true
+  const rawCoverUrl = getCoverImageSrc(event)
+  const cloneCoverUrl = event.coverAssetId && rawCoverUrl ? rawCoverUrl : null
+  const posters = clone
+    ? event.posters
+        .filter((poster) => Boolean(poster.assetId))
+        .map((poster) => toEditablePoster(poster, true))
+    : event.posters.map((poster) => toEditablePoster(poster, false))
+  const skippedLegacyCover = clone && Boolean(rawCoverUrl) && !cloneCoverUrl
+  const skippedLegacyPosterCount = clone ? event.posters.length - posters.length : 0
+
+  return {
+    draft: {
+      title: event.title,
+      location: event.location || '',
+      content: event.content || '',
+      timeSlots: event.timeStatus ? [] : event.timeSlots.map((slot) => ({ ...slot })),
+      timeStatus: event.timeStatus ?? (event.timeSlots.length ? null : 'pending'),
+      ticketPrices: event.ticketPrices.length
+        ? event.ticketPrices.map(toEditableTicketPrice)
+        : [createEmptyTicketPrice()],
+      saleTimes: event.saleTimes.map((item) => ({ ...item })),
+      lineup: event.lineup.length ? [...event.lineup] : [''],
+      tagsText: (event.tags || []).join(', '),
+      externalLinks: event.externalLinks.map((link) => ({ ...link })),
+      relatedLinks: event.relatedLinks.map((link) => ({ ...link })),
+      coverAssetId: clone ? (cloneCoverUrl ? event.coverAssetId : null) : event.coverAssetId,
+      coverUrl: clone ? cloneCoverUrl : rawCoverUrl,
+      posters,
+    } satisfies EventDraft,
+    skippedLegacyMediaCount: (skippedLegacyCover ? 1 : 0) + skippedLegacyPosterCount,
+  }
+}
 
 const normalizeStringList = (items: string[]) => items.map((item) => item.trim()).filter(Boolean)
 
@@ -331,27 +347,39 @@ const toUploadProgress = (progress: number) => {
   return normalized >= 100 ? 95 : Math.min(normalized, 95)
 }
 
-type AdminEventEditProps = {
-  eventId?: string
+type AdminEventEditProps = (
+  { eventId?: string; cloneFromEventId?: never } | { eventId?: never; cloneFromEventId: string }
+) & {
   presentation?: 'short' | 'task'
   onClose?: () => void
   onSaved?: () => void
 }
 
-const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventEditProps) => {
+const AdminEventEdit = ({
+  eventId,
+  cloneFromEventId,
+  onClose,
+  onSaved,
+  presentation,
+}: AdminEventEditProps) => {
   const isCreating = !eventId
+  const sourceEventId = eventId || cloneFromEventId
   const { closeEditor: closeRouteEditor, navigateAfterSave } = useContentEditorNavigation()
   const { show } = useToast()
   const { confirm } = useDialog()
   const tagSuggestions = useTagSuggestions('event')
   const [draft, setDraft] = useState<EventDraft>(createEmptyDraft)
-  const [loading, setLoading] = useState(!isCreating)
+  const [loading, setLoading] = useState(Boolean(sourceEventId))
   const [loadError, setLoadError] = useState<unknown | null>(null)
   const [saving, setSaving] = useState(false)
   const [coverUpload, setCoverUpload] = useState<CoverUploadState | null>(null)
   // 基线在加载/新建初始化后建立，避免异步回填误判未保存修改。
   const [baseline, setBaseline] = useState<EventDraft | null>(null)
-  const isDirty = (baseline !== null && hasFormChanges(draft, baseline)) || coverUpload !== null
+  const hasDraftChanges = useMemo(
+    () => baseline !== null && draft !== baseline && hasFormChanges(draft, baseline),
+    [draft, baseline]
+  )
+  const isDirty = hasDraftChanges || coverUpload !== null
   const guard = useUnsavedChangesGuard(isDirty)
   const closeEditor = async () => {
     if (saving) return
@@ -407,7 +435,13 @@ const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventE
   }, [])
 
   useEffect(() => {
-    if (!eventId) {
+    coverUploadControllerRef.current?.abort()
+    posterUploadControllersRef.current.forEach((controller) => controller.abort())
+    posterUploadControllersRef.current.clear()
+    setCoverUpload(null)
+    setJsonEditors(createJsonEditorStates())
+
+    if (!sourceEventId) {
       const next = createEmptyDraft()
       setDraft(next)
       setBaseline(next)
@@ -417,14 +451,22 @@ const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventE
     }
 
     let cancelled = false
+    setBaseline(null)
     setLoading(true)
     setLoadError(null)
-    apiGet<AdminEventDetailResponse>(`/api/admin/events/${eventId}`)
+    apiGet<AdminEventDetailResponse>(`/api/admin/events/${sourceEventId}`)
       .then((data) => {
         if (cancelled) return
-        const next = createDraftFromEvent(data.item)
+        const { draft: next, skippedLegacyMediaCount } = createDraftFromEvent(data.item, {
+          clone: isCreating,
+        })
         setDraft(next)
         setBaseline(next)
+        if (skippedLegacyMediaCount > 0) {
+          show(`已跳过 ${skippedLegacyMediaCount} 张未绑定媒体资源的历史图片，请按需重新上传`, {
+            variant: 'info',
+          })
+        }
       })
       .catch((error) => {
         if (cancelled) return
@@ -438,7 +480,7 @@ const AdminEventEdit = ({ eventId, onClose, onSaved, presentation }: AdminEventE
     return () => {
       cancelled = true
     }
-  }, [eventId])
+  }, [sourceEventId, isCreating])
 
   const patchDraft = (patch: Partial<EventDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }))

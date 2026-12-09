@@ -5,6 +5,7 @@ import {
   Book,
   Calendar,
   CheckCircle,
+  Copy,
   Edit3,
   Image as ImageIcon,
   Layers,
@@ -589,11 +590,17 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
   const [createBaseline, setCreateBaseline] = useState<Record<string, unknown> | null>(null)
   const [editingCategory, setEditingCategory] = useState<AdminDataItem | null>(null)
   const [categoryBaseline, setCategoryBaseline] = useState<AdminDataItem | null>(null)
-  const [editingEventId, setEditingEventId] = useState<string | null>(null)
+  const [eventEditor, setEventEditor] = useState<{
+    mode: 'edit' | 'clone'
+    eventId: string
+  } | null>(null)
   const [videoEditor, setVideoEditor] = useState<{ video: AdminDataItem | null } | null>(null)
   const active = useRouteActive()
   useEffect(() => {
-    if (!active && type === 'videos') setVideoEditor(null)
+    if (!active) {
+      if (type === 'videos') setVideoEditor(null)
+      if (type === 'events') setEventEditor(null)
+    }
   }, [active, type])
   const showDeleted = searchParams.get('includeDeleted') === 'true'
   const scope = JSON.stringify([type, showDeleted])
@@ -637,6 +644,10 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
     }
 
     invalidateApiCacheByPrefix(`/api/admin/${cfg.apiPath}`)
+    if (type === 'events') {
+      invalidateApiCacheByPrefix('/api/events')
+      invalidateApiCacheByPrefix('/api/ticket-listings')
+    }
     if (type === 'videos') {
       invalidateApiCacheByPrefix('/api/videos')
       invalidateApiCacheByPrefix('/api/search')
@@ -689,6 +700,8 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
     setNewItem(createInitialItem(type))
     setEditingCategory(null)
     setCategoryBaseline(null)
+    setEventEditor(null)
+    setVideoEditor(null)
     setCreateSaving(false)
     setCategorySaving(false)
     createClosePendingRef.current = false
@@ -1082,18 +1095,32 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
           </Button>
         )}
         {type === 'events' && !item.isDeleted && !isPending && item.id && (
-          <Button
-            type="button"
-            onClick={() => setEditingEventId(item.id)}
-            data-prefetch-module="AdminEventEditor"
-            variant="warning"
-            appearance="plain"
-            soft
-            size="sm"
-            leftIcon={<Edit3 size={14} />}
-          >
-            编辑
-          </Button>
+          <>
+            <Button
+              type="button"
+              onClick={() => setEventEditor({ mode: 'edit', eventId: item.id })}
+              data-prefetch-module="AdminEventEditor"
+              variant="warning"
+              appearance="plain"
+              soft
+              size="sm"
+              leftIcon={<Edit3 size={14} />}
+            >
+              编辑
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setEventEditor({ mode: 'clone', eventId: item.id })}
+              data-prefetch-module="AdminEventEditor"
+              variant="info"
+              appearance="plain"
+              soft
+              size="sm"
+              leftIcon={<Copy size={14} />}
+            >
+              克隆
+            </Button>
+          </>
         )}
         {type === 'videos' && !item.isDeleted && !isPending && item.id && (
           <Button
@@ -1498,13 +1525,16 @@ export const AdminListPage = ({ type }: { type: ListType }) => {
           />
         ) : null}
       </div>
-      {type === 'events' && editingEventId && (
+      {type === 'events' && active && eventEditor && (
         <React.Suspense fallback={<div role="status">编辑器加载中...</div>}>
           <AdminEventEdit
-            eventId={editingEventId}
-            onClose={() => setEditingEventId(null)}
+            key={`${eventEditor.mode}:${eventEditor.eventId}`}
+            {...(eventEditor.mode === 'edit'
+              ? { eventId: eventEditor.eventId }
+              : { cloneFromEventId: eventEditor.eventId })}
+            onClose={() => setEventEditor(null)}
             onSaved={() => {
-              setEditingEventId(null)
+              setEventEditor(null)
               void fetchData({ silent: true })
             }}
           />
