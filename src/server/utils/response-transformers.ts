@@ -542,8 +542,7 @@ type GalleryInput = {
   tags: unknown
   relatedLinks?: unknown
   eventDate?: string | null
-  locationCode?: string | null
-  locationDetail?: string | null
+  location?: string | null
   copyright?: string | null
   status: ContentStatus
   reviewNote?: string | null
@@ -561,7 +560,6 @@ type GalleryInput = {
   deletedBy?: string | null
   createdAt: Date
   updatedAt: Date
-  location?: { code: string; name: string; fullName: string } | null
   images: MediaImageInput[]
 }
 
@@ -713,9 +711,7 @@ function toGalleryResponseWithImageMaps(
     tags: serializeTags(gallery.tags),
     relatedLinks: arrayJson(gallery.relatedLinks),
     eventDate: gallery.eventDate ?? null,
-    locationCode: gallery.locationCode || null,
-    locationName: gallery.location?.fullName || null,
-    locationDetail: gallery.locationDetail || null,
+    location: gallery.location || '',
     copyright: gallery.copyright || null,
     status: gallery.status,
     reviewNote: gallery.reviewNote ?? null,

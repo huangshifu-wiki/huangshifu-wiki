@@ -73,8 +73,12 @@ const renderTags = (tags: string[] | undefined) => {
   )
 }
 
+const getLocationText = (item: AdminReviewQueueMergedItem) =>
+  item.location || item.locationDetail || item.locationName
+
 const renderLocation = (item: AdminReviewQueueMergedItem, border = false) => {
-  if (!item.locationDetail && !item.locationName) return null
+  const locationText = getLocationText(item)
+  if (!locationText) return null
 
   return (
     <div className={clsx('py-5', border && 'border-b border-border')}>
@@ -83,7 +87,7 @@ const renderLocation = (item: AdminReviewQueueMergedItem, border = false) => {
       </h3>
       <div className="flex items-center gap-2 text-sm text-text-secondary">
         <MapPin size={14} className="text-brand-gold" />
-        <span>{item.locationDetail || item.locationName}</span>
+        <span>{locationText}</span>
       </div>
     </div>
   )
@@ -241,7 +245,7 @@ const renderGalleryPreview = (
         </div>
       </section>
 
-      {(item.tags?.length || item.locationDetail || item.locationName) && (
+      {(item.tags?.length || getLocationText(item)) && (
         <div className="grid grid-cols-1 gap-8 border-t border-border lg:grid-cols-[1fr_280px]">
           <div />
           <aside>

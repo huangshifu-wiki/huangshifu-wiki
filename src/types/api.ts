@@ -835,6 +835,7 @@ export type AdminReviewQueueItem = {
   contact?: string
   copyright?: string | null
   tags?: string[]
+  location?: string | null
   locationCode?: string | null
   locationName?: string | null
   locationDetail?: string | null

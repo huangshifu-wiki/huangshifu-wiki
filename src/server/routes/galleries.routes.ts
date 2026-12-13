@@ -64,16 +64,14 @@ function ensureGalleryTextLimits(
   input: {
     title?: unknown
     description?: unknown
-    locationCode?: unknown
-    locationDetail?: unknown
+    location?: unknown
     copyright?: unknown
   }
 ) {
   return (
     ensureTextLimit(res, input.title, '图集标题', CONTENT_LIMITS.gallery.title) &&
     ensureTextLimit(res, input.description, '图集描述', CONTENT_LIMITS.gallery.description) &&
-    ensureTextLimit(res, input.locationCode, '地点编码', CONTENT_LIMITS.gallery.locationCode) &&
-    ensureTextLimit(res, input.locationDetail, '地点详情', CONTENT_LIMITS.gallery.locationDetail) &&
+    ensureTextLimit(res, input.location, '地点', CONTENT_LIMITS.gallery.location) &&
     ensureTextLimit(res, input.copyright, '版权信息', CONTENT_LIMITS.gallery.copyright)
   )
 }
@@ -705,27 +703,17 @@ router.post(
         return
       }
 
-      const {
-        title,
-        description,
-        tags,
-        images,
-        assetIds,
-        locationCode,
-        locationDetail,
-        copyright,
-        eventDate,
-      } = req.body as {
-        title?: string
-        description?: string
-        tags?: string[]
-        images?: Array<{ assetId?: string; url?: string; name?: string }>
-        assetIds?: string[]
-        locationCode?: string
-        locationDetail?: string
-        copyright?: string
-        eventDate?: string | null
-      }
+      const { title, description, tags, images, assetIds, location, copyright, eventDate } =
+        req.body as {
+          title?: string
+          description?: string
+          tags?: string[]
+          images?: Array<{ assetId?: string; url?: string; name?: string }>
+          assetIds?: string[]
+          location?: string | null
+          copyright?: string
+          eventDate?: string | null
+        }
 
       const normalizedEventDate =
         eventDate === undefined ? null : normalizeOptionalDateOnlyString(eventDate)
@@ -734,6 +722,7 @@ router.post(
         return
       }
 
+      const normalizedLocation = typeof location === 'string' ? location.trim() : ''
       const normalizedCopyright =
         copyright !== undefined
           ? typeof copyright === 'string'
@@ -744,8 +733,7 @@ router.post(
         !ensureGalleryTextLimits(res, {
           title,
           description,
-          locationCode,
-          locationDetail,
+          location: normalizedLocation,
           copyright: normalizedCopyright,
         })
       ) {
@@ -860,8 +848,7 @@ router.post(
             tags: finalTags,
             relatedLinks,
             eventDate: normalizedEventDate,
-            locationCode: locationCode?.trim() || null,
-            locationDetail: locationDetail?.trim() || null,
+            location: normalizedLocation,
             copyright: normalizedCopyright,
             ...galleryStatusData(nextStatus),
             images: {
@@ -942,17 +929,11 @@ router.patch(
       const description =
         typeof req.body?.description === 'string' ? req.body.description.trim() : undefined
       const tags = req.body?.tags !== undefined ? normalizeTagList(req.body.tags) : undefined
-      const locationCode =
-        req.body?.locationCode !== undefined
-          ? typeof req.body.locationCode === 'string' && req.body.locationCode.length > 0
-            ? req.body.locationCode
-            : null
-          : undefined
-      const locationDetail =
-        req.body?.locationDetail !== undefined
-          ? typeof req.body.locationDetail === 'string' && req.body.locationDetail.length > 0
-            ? req.body.locationDetail
-            : null
+      const location =
+        req.body?.location !== undefined
+          ? typeof req.body.location === 'string'
+            ? req.body.location.trim()
+            : ''
           : undefined
       const copyright =
         req.body?.copyright !== undefined
@@ -972,8 +953,7 @@ router.patch(
         !ensureGalleryTextLimits(res, {
           title,
           description,
-          locationCode,
-          locationDetail,
+          location,
           copyright,
         })
       ) {
@@ -1033,8 +1013,7 @@ router.patch(
         tags?: string[]
         relatedLinks?: ContentLink[]
         eventDate?: string | null
-        locationCode?: string | null
-        locationDetail?: string | null
+        location?: string
         copyright?: string | null
         status?: ReturnType<typeof normalizeGalleryWriteStatus>
         reviewNote?: string | null
@@ -1059,11 +1038,8 @@ router.patch(
       if (hasEventDate) {
         data.eventDate = eventDate ?? null
       }
-      if (locationCode !== undefined) {
-        data.locationCode = locationCode
-      }
-      if (locationDetail !== undefined) {
-        data.locationDetail = locationDetail
+      if (location !== undefined) {
+        data.location = location
       }
       if (copyright !== undefined) {
         data.copyright = copyright

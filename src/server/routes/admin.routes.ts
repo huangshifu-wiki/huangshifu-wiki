@@ -1047,7 +1047,6 @@ async function handleReviewAction(
         },
         orderBy: { sortOrder: 'asc' },
       },
-      location: true,
     },
   })
 
@@ -1179,7 +1178,6 @@ router.get(
                 include: { asset: true },
                 orderBy: { sortOrder: 'asc' },
               },
-              location: true,
             },
             orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
             take,
@@ -1328,7 +1326,6 @@ router.get(
                 },
                 orderBy: { sortOrder: 'asc' },
               },
-              location: true,
             },
             orderBy: { updatedAt: 'desc' },
             skip,
@@ -3047,7 +3044,6 @@ router.get(
                 },
                 orderBy: { sortOrder: 'asc' },
               },
-              location: true,
             },
             orderBy: { updatedAt: 'desc' },
             take: limit,

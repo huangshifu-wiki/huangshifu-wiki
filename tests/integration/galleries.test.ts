@@ -347,4 +347,59 @@ describe('Galleries API eventDate handling', () => {
       .query({ tag: ['长'.repeat(51)] })
     expect(tooLong.status).toBe(400)
   })
+
+  it('creates, preserves, updates, clears, and validates string location on galleries', async () => {
+    const { agent, xsrfToken } = await createAuthenticatedAgent(
+      adminUser.user.email,
+      adminUser.plainPassword
+    )
+    const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const asset = await createTestImageAsset(`${suffix}-location`)
+
+    const createResponse = await agent
+      .post('/api/galleries')
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({
+        title: `${GALLERY_TITLE_PREFIX} Location ${suffix}`,
+        description: 'Gallery location test',
+        location: '  上海 · 静安体育中心  ',
+        assetIds: [asset.id],
+      })
+
+    expect(createResponse.status).toBe(201)
+    expect(createResponse.body.gallery.location).toBe('上海 · 静安体育中心')
+
+    const galleryId = createResponse.body.gallery.id as string
+
+    const omittedUpdate = await agent
+      .patch(`/api/galleries/${galleryId}`)
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ description: 'Keep existing location' })
+
+    expect(omittedUpdate.status).toBe(200)
+    expect(omittedUpdate.body.gallery.location).toBe('上海 · 静安体育中心')
+
+    const updatedLocation = await agent
+      .patch(`/api/galleries/${galleryId}`)
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ location: '  杭州大剧院  ' })
+
+    expect(updatedLocation.status).toBe(200)
+    expect(updatedLocation.body.gallery.location).toBe('杭州大剧院')
+
+    const clearedLocation = await agent
+      .patch(`/api/galleries/${galleryId}`)
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ location: '   ' })
+
+    expect(clearedLocation.status).toBe(200)
+    expect(clearedLocation.body.gallery.location).toBe('')
+
+    const tooLongLocation = await agent
+      .patch(`/api/galleries/${galleryId}`)
+      .set('X-XSRF-TOKEN', xsrfToken)
+      .send({ location: '地'.repeat(201) })
+
+    expect(tooLongLocation.status).toBe(400)
+  })
 })

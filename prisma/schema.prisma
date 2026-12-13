@@ -280,7 +280,6 @@ model Region {
   parent      Region?  @relation("RegionParent", fields: [parentCode], references: [code])
   children    Region[] @relation("RegionParent")
   posts       Post[]
-  galleries   Gallery[]
   wikiPages   WikiPage[]
 
   @@index([parentCode])
@@ -695,8 +694,7 @@ model Gallery {
   tags       Json?
   relatedLinks Json     @default("[]")
   eventDate  String?
-  locationCode  String?
-  locationDetail String?
+  location   String         @default("")
   copyright  String?
   status     ContentStatus  @default(draft)
   reviewNote String?
@@ -712,7 +710,6 @@ model Gallery {
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
   author     User           @relation("UserGalleries", fields: [authorUid], references: [uid], onDelete: Cascade)
-  location   Region?        @relation(fields: [locationCode], references: [code])
   images     GalleryImage[]
   comments   PostComment[]  @relation("GalleryComments")
   likes      GalleryLike[]
@@ -726,7 +723,6 @@ model Gallery {
   @@index([status, updatedAt])
   @@index([status, createdAt(sort: Desc)])
   @@index([authorUid])
-  @@index([locationCode])
   @@index([deletedAt])
 }
 

@@ -305,7 +305,10 @@ const renderTagsAndLocation = (item: AdminDataItem) => {
     <div className="space-y-2 text-xs">
       {renderTagBadges(tags)}
       <p className="line-clamp-1 text-wrap-anywhere text-text-muted">
-        {toOptionalText(item.locationName) || toOptionalText(item.locationDetail) || '未设置位置'}
+        {toOptionalText(item.location) ||
+          toOptionalText(item.locationName) ||
+          toOptionalText(item.locationDetail) ||
+          '未设置位置'}
       </p>
     </div>
   )

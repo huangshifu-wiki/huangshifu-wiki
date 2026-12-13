@@ -182,7 +182,7 @@ function GalleryImage({ gallery, image }: { gallery: GalleryItem; image?: Galler
 
 function GalleryTile({ gallery, index }: { gallery: GalleryItem; index: number }) {
   const image = getFirstGalleryImage(gallery)
-  const meta = gallery.publishedAt?.slice(0, 10) || gallery.locationName || '图集'
+  const meta = gallery.publishedAt?.slice(0, 10) || gallery.location || '图集'
 
   return (
     <Link

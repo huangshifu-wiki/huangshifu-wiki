@@ -243,9 +243,7 @@ export interface GalleryItem {
   tags: string[]
   relatedLinks: ContentLink[]
   eventDate?: string | null
-  locationCode: string | null
-  locationName: string | null
-  locationDetail: string | null
+  location: string
   copyright: string | null
   status?: ContentStatus
   reviewNote?: string | null

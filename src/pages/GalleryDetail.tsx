@@ -10,6 +10,7 @@ import {
   Trash2,
   User as UserIcon,
   Clock,
+  MapPin,
 } from '@/src/components/icons'
 import { clsx } from 'clsx'
 import { LinkButton, Button, Checkbox, LoadErrorState, Skeleton } from '@/src/components/ui'
@@ -964,6 +965,11 @@ const GalleryDetail = () => {
             {gallery.eventDate ? (
               <span className="flex items-center gap-1">
                 <Clock size={14} /> {formatDateOnly(gallery.eventDate)}
+              </span>
+            ) : null}
+            {gallery.location ? (
+              <span className="flex items-center gap-1">
+                <MapPin size={14} /> {gallery.location}
               </span>
             ) : null}
             <span className="flex items-center gap-1">

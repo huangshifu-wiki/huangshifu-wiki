@@ -26,7 +26,6 @@ import {
   bookCompactInputClass,
   bookInputClass,
 } from '../components/BookEditor'
-import { LocationTagInput } from '../components/LocationTagInput'
 import { LinkRowsEditor } from '../components/LinkRowsEditor'
 import MarkdownEditor from '../components/MarkdownEditor'
 import { SmartImage } from '../components/SmartImage'
@@ -88,8 +87,7 @@ type GalleryDraft = {
   tagsText: string
   relatedLinks: ContentLink[]
   eventDate: string
-  locationName: string | null
-  locationCode: string | null
+  location: string
   copyrightText: string
   images: EditableGalleryImage[]
 }
@@ -130,8 +128,7 @@ const createDraftFromGallery = (gallery: GalleryItem): GalleryDraft => ({
   tagsText: gallery.tags.join(', '),
   relatedLinks: gallery.relatedLinks,
   eventDate: gallery.eventDate || '',
-  locationName: gallery.locationDetail || gallery.locationName || null,
-  locationCode: gallery.locationCode || null,
+  location: gallery.location || '',
   copyrightText: gallery.copyright || '',
   images: gallery.images.map(toEditableImage),
 })
@@ -142,8 +139,7 @@ const createEmptyDraft = (): GalleryDraft => ({
   tagsText: '',
   relatedLinks: [],
   eventDate: toLocalDateInputValue(),
-  locationName: null,
-  locationCode: null,
+  location: '',
   copyrightText: '',
   images: [],
 })
@@ -479,6 +475,12 @@ const GalleryEdit = () => {
         CONTENT_LIMITS.gallery.description
       ) ||
       validateMaxLength(
+        currentDraft.location,
+        'location',
+        '地点',
+        CONTENT_LIMITS.gallery.location
+      ) ||
+      validateMaxLength(
         currentDraft.copyrightText,
         'copyright',
         '版权信息',
@@ -618,8 +620,7 @@ const GalleryEdit = () => {
         tags: splitTagsInput(currentDraft.tagsText),
         relatedLinks: normalizeContentLinks(currentDraft.relatedLinks),
         eventDate: currentDraft.eventDate || null,
-        locationCode: currentDraft.locationCode,
-        locationDetail: currentDraft.locationName,
+        location: currentDraft.location.trim(),
         copyright: currentDraft.copyrightText.trim() || null,
         status,
       }
@@ -931,27 +932,29 @@ const GalleryEdit = () => {
 
                   <BookFormField
                     label="地点"
+                    htmlFor="gallery-location"
+                    error={feedback.fieldError('location')}
                     counter={
                       <CharacterCount
-                        current={draft.locationName?.length || 0}
-                        max={CONTENT_LIMITS.gallery.locationDetail}
+                        current={draft.location.length}
+                        max={CONTENT_LIMITS.gallery.location}
                       />
                     }
                   >
-                    <LocationTagInput
-                      value={draft.locationName}
-                      locationCode={draft.locationCode}
-                      onChange={(name, code) => {
+                    <Input
+                      id="gallery-location"
+                      name="location"
+                      type="text"
+                      value={draft.location}
+                      onChange={(event) => {
+                        feedback.correct('location')
                         applyDraft((prev) =>
-                          prev ? { ...prev, locationName: name, locationCode: code } : prev
+                          prev ? { ...prev, location: event.target.value } : prev
                         )
                       }}
-                      onClear={() => {
-                        applyDraft((prev) =>
-                          prev ? { ...prev, locationName: null, locationCode: null } : prev
-                        )
-                      }}
-                      variant="book"
+                      maxLength={CONTENT_LIMITS.gallery.location}
+                      placeholder="地点"
+                      className={bookInputClass}
                     />
                   </BookFormField>
                 </div>
