@@ -138,6 +138,39 @@ describe('lrcParser', () => {
       expect(result.metadata).toMatchObject({ lyricist: '词作者', composer: '曲作者' })
       expect(result.lines.map((line) => line.text)).toEqual(['前句', '后句'])
     })
+
+    it('expands compressed multi-timestamp LRC lines and sorts them chronologically', () => {
+      const lrc = `[00:10.00]主歌
+[03:59.52][01:23.15]若我化鹤归来 当庭种了枇杷一棵
+[04:21.48][01:45.10]
+[02:36.77]间奏后`
+
+      const result = parseLyrics(lrc)
+
+      expect(result.type).toBe('line')
+      expect(result.lines).toEqual([
+        { time: 10, text: '主歌' },
+        { time: 83.15, text: '若我化鹤归来 当庭种了枇杷一棵' },
+        { time: 156.77, text: '间奏后' },
+        { time: 239.52, text: '若我化鹤归来 当庭种了枇杷一棵' },
+      ])
+      expect(result.plainText).toBe(
+        '主歌\n若我化鹤归来 当庭种了枇杷一棵\n间奏后\n若我化鹤归来 当庭种了枇杷一棵'
+      )
+    })
+
+    it('expands multi-timestamp word-timed lines with independent word lists', () => {
+      const result = parseLyrics('[01:00.00] [00:10.00]<0,200>你<200,300>好')
+
+      expect(result.type).toBe('word')
+      expect(result.lines).toHaveLength(2)
+      expect(result.lines[0].time).toBe(10)
+      expect(result.lines[1].time).toBe(60)
+      expect(result.lines[0].text).toBe('你好')
+      expect(result.lines[1].text).toBe('你好')
+      expect(result.lines[0].words).toEqual(result.lines[1].words)
+      expect(result.lines[0].words).not.toBe(result.lines[1].words)
+    })
   })
 
   describe('formatTime', () => {

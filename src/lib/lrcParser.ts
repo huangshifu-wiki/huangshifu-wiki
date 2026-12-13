@@ -35,15 +35,13 @@ export interface LyricsData extends LRCData {
 
 const TIME_TAG_SOURCE = String.raw`\[(\d{2}):(\d{2})(?:[:.](\d{2,3}))?\]`
 const TIME_TAG_REGEX = new RegExp(TIME_TAG_SOURCE)
+const TIME_TAG_GLOBAL_REGEX = new RegExp(TIME_TAG_SOURCE, 'g')
+const LEADING_TIME_TAGS_REGEX = new RegExp(`^(?:${TIME_TAG_SOURCE}\\s*)+`)
 const WORD_TAG_REGEX = /<(\d+),(\d+)(?:,\d+)?>/g
 const METADATA_TAG_REGEX =
   /^\[(ti|ar|al|by|lyricist|mu|composer|re|offset|la|ve|km|man|rev|con|phs):([^\]]*)\]/
 
-function parseTime(tag: string): number | null {
-  const match = tag.match(TIME_TAG_REGEX)
-  if (!match) return null
-
-  const [, minutes, seconds, fraction] = match
+function parseTime(minutes: string, seconds: string, fraction?: string): number {
   const fractionSeconds = fraction
     ? Number.parseInt(fraction, 10) / (fraction.length === 3 ? 1000 : 100)
     : 0
@@ -116,20 +114,34 @@ export function parseLyrics(lyric: string): LyricsData {
       continue
     }
 
-    const timeMatch = line.match(TIME_TAG_REGEX)
-    if (!timeMatch) {
+    const leadingTagsMatch = line.match(LEADING_TIME_TAGS_REGEX)
+    if (!leadingTagsMatch) {
       parsedLines.push({ time: -1, text: line })
       continue
     }
 
     hasTimedLine = true
-    const time = parseTime(timeMatch[0])
-    if (time === null) continue
-
-    const parsedText = parseWordLine(line.replace(TIME_TAG_REGEX, ''))
+    const parsedText = parseWordLine(line.slice(leadingTagsMatch[0].length))
     if (!parsedText.text) continue
     if (parsedText.words) hasWordLine = true
-    parsedLines.push({ time, ...parsedText })
+
+    // 展开行首多个连续时间戳（如 [03:59.52][01:23.15]歌词），由后续统一按时间排序
+    let isFirstTag = true
+    for (const [, minutes, seconds, fraction] of leadingTagsMatch[0].matchAll(
+      TIME_TAG_GLOBAL_REGEX
+    )) {
+      const lineEntry: LRCLine = {
+        time: parseTime(minutes, seconds, fraction),
+        text: parsedText.text,
+      }
+      if (parsedText.words) {
+        lineEntry.words = isFirstTag
+          ? parsedText.words
+          : parsedText.words.map((word) => ({ ...word }))
+        isFirstTag = false
+      }
+      parsedLines.push(lineEntry)
+    }
   }
 
   parsedLines.sort((a, b) => a.time - b.time)
