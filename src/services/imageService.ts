@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiUpload } from '../lib/apiClient'
+import { getImageExtensionByMimeType, resolveImageMimeType } from '../lib/uploadLimits'
 import { calculateFileMd5Hex } from '../utils/fileMd5'
 import type { UploadFileResponse } from '../types/api'
 
@@ -358,7 +359,7 @@ export const uploadImageWithStrategy = async (
         {
           imageMapId: existing.id,
           fileName: file.name,
-          mimeType: file.type || 'image/jpeg',
+          mimeType: resolveImageMimeType(file),
           sizeBytes: file.size,
         },
         signal
@@ -441,14 +442,7 @@ export const uploadAvatar = async (
 ): Promise<UploadImageResult> => {
   // 根据 blob.type 选择文件后缀，避免 PNG 被错认成 JPG 导致 server 端校验失败
   const mime = (blob.type || 'image/jpeg').toLowerCase()
-  const extByMime: Record<string, string> = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/gif': 'gif',
-    'image/bmp': 'bmp',
-  }
-  const ext = extByMime[mime] || 'jpg'
+  const ext = (getImageExtensionByMimeType(mime) || '.jpg').slice(1)
   const file = new File([blob], `avatar.${ext}`, { type: mime || 'image/jpeg' })
   return uploadImageWithStrategy(file, { ...options, type: 'avatar' })
 }

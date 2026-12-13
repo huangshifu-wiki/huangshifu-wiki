@@ -11,12 +11,15 @@
 
 import { prisma } from '../prisma'
 import { runtimeConfigService } from './runtimeConfig.service'
-import sharp from 'sharp'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { resolveUploadPathByUrl } from '../utils/upload'
-import { getSharpInputPixelLimit, isSharpPixelLimitError } from '../utils/sharpSafe'
+import {
+  getSharpInputPixelLimit,
+  isSharpPixelLimitError,
+  openSharpImage,
+  resolveUploadPathByUrl,
+} from '../utils'
 import {
   buildUploadPublicUrl,
   createUploadStorageInfo,
@@ -499,7 +502,9 @@ export class VariantGenerator {
         reason,
         claimed || task.databaseClaimed === true
       )
-      if (task.retryCount < task.maxRetries) {
+      // 像素超限属于确定性错误，重试不会成功且会重复消耗解码内存
+      const isNonRetryable = isSharpPixelLimitError(error) || reason.startsWith('Image too large')
+      if (!isNonRetryable && task.retryCount < task.maxRetries) {
         const delay = Math.pow(2, task.retryCount) * 1000
         console.log(
           `[Variant] 🔄 Retrying in ${delay}ms... ` + `(${task.retryCount + 1}/${task.maxRetries})`
@@ -534,9 +539,10 @@ export class VariantGenerator {
     const pixelLimit = getSharpInputPixelLimit()
 
     try {
-      const metadata = await sharp(task.localFilePath, {
+      const baseImage = await openSharpImage(task.localFilePath, {
         limitInputPixels: pixelLimit,
-      }).metadata()
+      })
+      const metadata = await baseImage.clone().metadata()
 
       console.log(
         `[Variant] Processing ${task.targetType}:${task.targetId}: ` +
@@ -559,9 +565,8 @@ export class VariantGenerator {
               )
             : outputPath
           generatedPaths.add(writePath)
-          const result = await sharp(task.localFilePath, {
-            limitInputPixels: pixelLimit,
-          })
+          const result = await baseImage
+            .clone()
             .resize(spec.maxWidth ?? undefined, spec.maxHeight ?? undefined, {
               fit: 'inside',
               withoutEnlargement: true,
@@ -569,7 +574,7 @@ export class VariantGenerator {
             .webp({ quality: spec.quality })
             .toFile(writePath)
 
-          const stat = await fs.promises.stat(writePath)
+          const sizeBytes = result.size ?? (await fs.promises.stat(writePath)).size
           if (task.overwrite) {
             stagedRenames.push({ tmpPath: writePath, outputPath })
           }
@@ -577,7 +582,7 @@ export class VariantGenerator {
           const variantMeta: VariantMetadata = {
             name: spec.name,
             path: `/uploads/variants/${task.targetId}/${spec.name}.webp`,
-            sizeBytes: stat.size,
+            sizeBytes,
             width: result.width,
             height: result.height,
           }
@@ -586,7 +591,7 @@ export class VariantGenerator {
 
           console.log(
             `[Variant] Generated ${spec.name}: ${result.width}x${result.height} ` +
-              `(${this.formatBytes(stat.size)})`
+              `(${this.formatBytes(sizeBytes)})`
           )
         })
 
@@ -606,9 +611,8 @@ export class VariantGenerator {
         )
         const outputPath = path.join(storageInfo.absoluteDir, storageInfo.fileName)
         generatedPaths.add(outputPath)
-        const result = await sharp(task.localFilePath, {
-          limitInputPixels: pixelLimit,
-        })
+        const result = await baseImage
+          .clone()
           .resize(MUSIC_COVER_THUMBNAIL_SIZE, MUSIC_COVER_THUMBNAIL_SIZE, {
             fit: 'inside',
             withoutEnlargement: true,
@@ -616,19 +620,19 @@ export class VariantGenerator {
           .webp({ quality: MUSIC_COVER_THUMBNAIL_QUALITY })
           .toFile(outputPath)
 
-        const stat = await fs.promises.stat(outputPath)
+        const sizeBytes = result.size ?? (await fs.promises.stat(outputPath)).size
 
         variants.set('thumb', {
           name: 'thumb',
           path: buildUploadPublicUrl(storageInfo.storageKey),
-          sizeBytes: stat.size,
+          sizeBytes,
           width: result.width,
           height: result.height,
         })
 
         console.log(
           `[Variant] Generated thumb: ${result.width}x${result.height} ` +
-            `(${this.formatBytes(stat.size)})`
+            `(${this.formatBytes(sizeBytes)})`
         )
       }
 

@@ -6,6 +6,10 @@ import { Prisma, UserRole as PrismaUserRole } from '@prisma/client'
 import type { MusicPlayableOverride } from '@prisma/client'
 import type { WikiRelationType } from '../../lib/relationConstants'
 import type { LyricType } from '../../lib/lrcParser'
+import {
+  ALLOWED_IMAGE_EXTENSIONS as SHARED_ALLOWED_IMAGE_EXTENSIONS,
+  ALLOWED_IMAGE_MIME_TYPES as SHARED_ALLOWED_IMAGE_MIME_TYPES,
+} from '../../lib/uploadLimits'
 
 type UserStatus = 'active' | 'banned'
 type ContentStatus = 'draft' | 'pending' | 'published' | 'rejected'
@@ -327,14 +331,8 @@ type WikiPullRequestWithRelations = {
 
 const WIKI_RELATION_SCAN_LIMIT = 800
 const MUSIC_SECTION_ID = 'music'
-const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'])
-const ALLOWED_IMAGE_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/bmp',
-])
+const ALLOWED_IMAGE_EXTENSIONS = new Set<string>(SHARED_ALLOWED_IMAGE_EXTENSIONS)
+const ALLOWED_IMAGE_MIME_TYPES = new Set<string>(SHARED_ALLOWED_IMAGE_MIME_TYPES)
 
 export type {
   UserStatus,

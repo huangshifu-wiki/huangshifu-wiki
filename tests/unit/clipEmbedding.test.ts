@@ -16,12 +16,19 @@ vi.mock('@huggingface/transformers', () => ({
   },
 }))
 
-// mock sharpSafe：斩断其 runtimeConfigService→prisma 依赖（prisma 实例化会加载项目 .env，
+// mock utils barrel：斩断其 runtimeConfigService→prisma 依赖（prisma 实例化会加载项目 .env，
 // 把 beforeEach 删除的 IMAGE_EMBEDDING_MODEL 写回，污染模型名断言）
-vi.mock('../../src/server/utils/sharpSafe', () => ({
-  getSharpInputPixelLimit: vi.fn(() => 25_000_000),
-  resolveSharpInputPixelLimit: vi.fn((hardCap: number) => hardCap),
-}))
+vi.mock('../../src/server/utils', async () => {
+  const { default: sharp } = await import('sharp')
+  const { detectImageMimeType } = await import('../../src/server/utils/upload')
+  return {
+    detectImageMimeType,
+    getSharpInputPixelLimit: vi.fn(() => 25_000_000),
+    openSharpImage: vi.fn(async (input: unknown, opts?: unknown) =>
+      (sharp as unknown as (i: unknown, o?: unknown) => unknown)(input, opts)
+    ),
+  }
+})
 
 // mock sharp：嵌入预缩在单测中不真实解码；metadata 默认返回空对象（宽高未知，走预缩
 // 路径），透传用例中用 mockResolvedValueOnce 覆盖
@@ -30,6 +37,7 @@ const sharpToBufferMock = vi.hoisted(() => vi.fn().mockResolvedValue(Buffer.from
 
 vi.mock('sharp', () => {
   const mockInstance = {
+    clone: vi.fn().mockReturnThis(),
     metadata: sharpMetadataMock,
     resize: vi.fn().mockReturnThis(),
     webp: vi.fn().mockReturnThis(),

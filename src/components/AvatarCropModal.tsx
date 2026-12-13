@@ -1,9 +1,10 @@
-import React, { useCallback, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Dialog, DialogContent } from '@/src/components/ui'
 import ReactCrop, { type PercentCrop, centerCrop, makeAspectCrop } from 'react-image-crop'
 import 'react-image-crop/dist/ReactCrop.css'
 import { Upload, Loader2 } from '@/src/components/icons'
 
+import { IMAGE_UPLOAD_ACCEPT, validateImageUploadFile } from '../lib/uploadLimits'
 import { uploadAvatar, type UploadImageResult } from '../services/imageService'
 
 interface AvatarCropModalProps {
@@ -14,14 +15,6 @@ interface AvatarCropModalProps {
 
 // 限制头像最大输出边长（足以覆盖 2x DPR 的 256 显示），避免超大 canvas 浪费内存
 const MAX_AVATAR_SIZE = 512
-// 客户端允许的图片 MIME 白名单，与服务端保持一致
-const ALLOWED_AVATAR_MIME = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/bmp',
-])
 
 function centerAspectCrop(mediaWidth: number, mediaHeight: number, aspect: number): PercentCrop {
   return centerCrop(
@@ -44,19 +37,25 @@ export const AvatarCropModal = ({ open, onClose, onSuccess }: AvatarCropModalPro
     setCrop(centerAspectCrop(naturalWidth, naturalHeight, 1))
   }, [])
 
+  useEffect(() => {
+    return () => {
+      if (imageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(imageSrc)
+      }
+    }
+  }, [imageSrc])
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError('')
     const file = e.target.files?.[0]
     if (!file) return
-    const mime = (file.type || '').toLowerCase()
-    if (!ALLOWED_AVATAR_MIME.has(mime)) {
-      setError('仅支持 JPG、PNG、WEBP、GIF、BMP 图片')
+    const validationError = validateImageUploadFile(file)
+    if (validationError) {
+      setError(validationError)
       return
     }
     setCrop(undefined)
-    const reader = new FileReader()
-    reader.onload = () => setImageSrc(reader.result?.toString() || '')
-    reader.readAsDataURL(file)
+    setImageSrc(URL.createObjectURL(file))
   }
 
   const getCroppedBlob = (): Promise<Blob | null> => {
@@ -150,7 +149,7 @@ export const AvatarCropModal = ({ open, onClose, onSuccess }: AvatarCropModalPro
               <input
                 ref={inputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
+                accept={IMAGE_UPLOAD_ACCEPT}
                 onChange={handleFileSelect}
                 className="hidden"
                 id="avatar-file-input"
@@ -178,6 +177,11 @@ export const AvatarCropModal = ({ open, onClose, onSuccess }: AvatarCropModalPro
                     src={imageSrc}
                     alt="待裁剪"
                     onLoad={onImageLoad}
+                    onError={() => {
+                      setImageSrc('')
+                      setCrop(undefined)
+                      setError('当前浏览器无法直接解码该图片格式，请改用 JPG、PNG、WEBP 或 AVIF')
+                    }}
                     className="block"
                     // 保持原图比例，让百分比选区与导出的原图像素对应。
                     style={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: 256 }}

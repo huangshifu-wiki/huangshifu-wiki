@@ -15,12 +15,7 @@ import { getErrorMessage } from '../lib/errorHandler'
 import { useDialog } from './Dialog'
 import { useToast } from './Toast'
 import { uploadImageWithStrategy, type UploadImageResult } from '../services/imageService'
-import {
-  COVER_IMAGE_ACCEPT,
-  isAllowedCoverImage,
-  UPLOAD_MAX_FILE_SIZE_BYTES,
-  formatUploadLimitWithSize,
-} from '../lib/uploadLimits'
+import { IMAGE_UPLOAD_ACCEPT, validateImageUploadFile } from '../lib/uploadLimits'
 
 type CoverItem = {
   id: string
@@ -145,13 +140,9 @@ export const CoverManager = ({
     const file = event.target.files?.[0]
     if (!file) return
     setUploadError('')
-    if (!isAllowedCoverImage(file)) {
-      setUploadError('请选择 JPG、PNG、WEBP、GIF 或 BMP 图片')
-      if (fileInputRef.current) fileInputRef.current.value = ''
-      return
-    }
-    if (file.size > UPLOAD_MAX_FILE_SIZE_BYTES) {
-      setUploadError(`图片大小不能超过 ${formatUploadLimitWithSize()}`)
+    const validationError = validateImageUploadFile(file)
+    if (validationError) {
+      setUploadError(validationError)
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
@@ -345,7 +336,7 @@ export const CoverManager = ({
               ref={fileInputRef}
               aria-label="封面图片文件"
               type="file"
-              accept={COVER_IMAGE_ACCEPT}
+              accept={IMAGE_UPLOAD_ACCEPT}
               onChange={handleFileSelect}
               className="hidden"
             />

@@ -35,7 +35,7 @@ it('文件类型错误时原位保留上传入口，不创建上传会话', asyn
     target: { files: [new File(['svg'], 'cover.svg', { type: 'image/svg+xml' })] },
   })
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    '请选择 JPG、PNG、WEBP、GIF 或 BMP 图片'
+    '请选择 JPG、PNG、WEBP、GIF、BMP、AVIF、HEIC/HEIF、TIFF 图片'
   )
   expect(screen.getByRole('button', { name: '上传新封面' })).toBeEnabled()
   expect(api.requests).not.toContain('/api/uploads/sessions')

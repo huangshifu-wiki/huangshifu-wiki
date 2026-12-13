@@ -60,7 +60,9 @@ export { allocateNumericSlug, isNumericSlug, withNumericSlugTransaction } from '
 export { createApiKeyMaterial, hashApiKeyToken, toApiKeyResponse } from './api-keys'
 export {
   getSharpInputPixelLimit,
+  inspectHeicDimensions,
   isSharpPixelLimitError,
+  openSharpImage,
   resolveSharpInputPixelLimit,
 } from './sharpSafe'
 export { normalizeLyricStorage } from './lyrics'
@@ -240,13 +242,18 @@ export {
   uploadFileToS3,
   uploadToSuperbed,
   deleteFromSuperbed,
+  imageUploadFileFilter,
+  readImageHeaderBytes,
   validateUploadedImage,
+  detectImageMimeType,
+  getExtensionForImageMimeType,
 } from './upload'
 export { createUploadStorageInfo } from '../uploadPath'
 export {
   IMAGE_EXTENSION_BY_FORMAT,
   assertSafeRemoteRestoreUrl,
   downloadRemoteImageBuffer,
+  inspectImageBufferFormat,
   type DownloadRemoteImageOptions,
 } from './remoteImageAsset'
 

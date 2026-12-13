@@ -4,16 +4,13 @@ import multer from 'multer'
 import { rename } from 'node:fs/promises'
 import { prisma } from '../prisma'
 import { isAdminRole, requireAuth, requireActiveUser, requireAdmin } from '../middleware/auth'
-import {
-  ALLOWED_IMAGE_EXTENSIONS,
-  ALLOWED_IMAGE_MIME_TYPES,
-  type AuthenticatedRequest,
-} from '../types'
+import { ALLOWED_IMAGE_MIME_TYPES, type AuthenticatedRequest } from '../types'
 import { asyncHandler } from '../middleware/asyncHandler'
 import { uploadLimiter } from '../middleware/rateLimiter'
 import { createRouter } from '../utils/typed-router'
 import {
   createUploadSessionExpiresAt,
+  imageUploadFileFilter,
   isUploadSessionExpired,
   validateUploadedImage,
   deleteFromSuperbed,
@@ -33,7 +30,7 @@ import { variantGenerator } from '../services/variantGenerator'
 import { secretsConfigService } from '../services/secretsConfig.service'
 import path from 'path'
 import crypto from 'crypto'
-import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { resolveImageMimeType, UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
 
 const router = createRouter()
 
@@ -52,15 +49,7 @@ const upload = multer({
   limits: {
     fileSize: UPLOAD_MAX_FILE_SIZE_BYTES,
   },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase()
-    const mime = (file.mimetype || '').toLowerCase()
-    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext) || !ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
-      cb(new Error('仅支持 JPG、PNG、WEBP、GIF、BMP 图片上传'))
-      return
-    }
-    cb(null, true)
-  },
+  fileFilter: imageUploadFileFilter,
 })
 
 /**
@@ -325,13 +314,18 @@ router.post(
         mimeType?: unknown
         sizeBytes?: unknown
       }
+      const fileName = typeof body.fileName === 'string' ? body.fileName.trim() : ''
+      const rawMimeType = typeof body.mimeType === 'string' ? body.mimeType.trim() : ''
+      const normalizedMimeType =
+        fileName && typeof body.mimeType === 'string'
+          ? resolveImageMimeType({ name: fileName, type: rawMimeType }, '')
+          : ''
       if (
         typeof body.imageMapId !== 'string' ||
         !body.imageMapId.trim() ||
-        typeof body.fileName !== 'string' ||
-        !body.fileName.trim() ||
-        typeof body.mimeType !== 'string' ||
-        !ALLOWED_IMAGE_MIME_TYPES.has(body.mimeType.toLowerCase()) ||
+        !fileName ||
+        !normalizedMimeType ||
+        !ALLOWED_IMAGE_MIME_TYPES.has(normalizedMimeType) ||
         !Number.isInteger(body.sizeBytes) ||
         Number(body.sizeBytes) < 1 ||
         Number(body.sizeBytes) > UPLOAD_MAX_FILE_SIZE_BYTES
@@ -342,8 +336,8 @@ router.post(
 
       const result = await ensureMediaAssetForImageMap({
         imageMapId: body.imageMapId.trim(),
-        fileName: body.fileName.trim(),
-        mimeType: body.mimeType.toLowerCase(),
+        fileName,
+        mimeType: normalizedMimeType,
         sizeBytes: Number(body.sizeBytes),
       })
       res.status(201).json({ asset: result.asset, storageErrors: result.storageErrors })

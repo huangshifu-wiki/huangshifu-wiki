@@ -54,6 +54,7 @@ vi.mock('sharp', async () => {
   const realPath = await import('path')
 
   const mockSharp = {
+    clone: vi.fn().mockReturnThis(),
     resize: vi.fn().mockReturnThis(),
     webp: vi.fn().mockReturnThis(),
     toFile: vi.fn(async (outputPath: string) => {

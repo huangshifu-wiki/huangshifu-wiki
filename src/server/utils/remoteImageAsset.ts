@@ -4,10 +4,12 @@ import net from 'node:net'
 import path from 'path'
 import sharp from 'sharp'
 
-import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { UPLOAD_MAX_FILE_SIZE_BYTES, UPLOAD_MAX_FILE_SIZE_MB } from '../../lib/uploadLimits'
 import { buildUploadPublicUrl, createUploadStorageInfo } from '../uploadPath'
 import { ALLOWED_IMAGE_EXTENSIONS, ALLOWED_IMAGE_MIME_TYPES } from '../types'
 import { uploadsDir } from './config'
+import { inspectHeicDimensions } from './sharpSafe'
+import { detectImageMimeType, getExtensionForImageMimeType } from './upload'
 import {
   createOrReuseUploadedAsset,
   findReadyMediaAssetByPublicUrl,
@@ -36,6 +38,7 @@ export const IMAGE_EXTENSION_BY_FORMAT: Record<string, string> = {
   webp: '.webp',
   gif: '.gif',
   bmp: '.bmp',
+  heic: '.heic',
   heif: '.heic',
   avif: '.avif',
   tiff: '.tiff',
@@ -49,6 +52,10 @@ const IMAGE_MIME_BY_FORMAT: Record<string, string> = {
   webp: 'image/webp',
   gif: 'image/gif',
   bmp: 'image/bmp',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  tiff: 'image/tiff',
 }
 
 function normalizeRemoteImageUrl(url: string) {
@@ -69,8 +76,13 @@ function getFileNameFromUrl(url: URL, fallbackName: string) {
   return basename && basename.includes('.') ? basename : fallbackName
 }
 
-function normalizeExtension(format: string | undefined, originalName: string) {
-  const detectedExt = format ? IMAGE_EXTENSION_BY_FORMAT[format] : ''
+function normalizeExtension(
+  format: string | undefined,
+  originalName: string,
+  detectedMime?: string | null
+) {
+  const mimeExt = detectedMime ? getExtensionForImageMimeType(detectedMime) : null
+  const detectedExt = mimeExt || (format ? IMAGE_EXTENSION_BY_FORMAT[format] : '')
   const originalExt = path.extname(originalName).toLowerCase()
   const ext = detectedExt || originalExt || '.jpg'
   if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
@@ -79,10 +91,14 @@ function normalizeExtension(format: string | undefined, originalName: string) {
   return ext
 }
 
-function normalizeMimeType(format: string | undefined, responseContentType: string | null) {
-  const detectedMime = format ? IMAGE_MIME_BY_FORMAT[format] : ''
+function normalizeMimeType(
+  format: string | undefined,
+  responseContentType: string | null,
+  detectedMime?: string | null
+) {
+  const formatMime = detectedMime || (format ? IMAGE_MIME_BY_FORMAT[format] : '')
   const headerMime = responseContentType?.split(';')[0]?.trim().toLowerCase() || ''
-  const mime = detectedMime || headerMime
+  const mime = formatMime || headerMime
   if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
     throw new Error(`不支持的图片类型：${mime || 'unknown'}`)
   }
@@ -175,7 +191,7 @@ export async function downloadRemoteImageBuffer(
 
   const contentLength = Number(response.headers.get('content-length') || 0)
   if (contentLength > UPLOAD_MAX_FILE_SIZE_BYTES) {
-    throw new Error('图片超过 20MB 限制')
+    throw new Error(`图片超过 ${UPLOAD_MAX_FILE_SIZE_MB}MB 限制`)
   }
 
   if (!response.body) {
@@ -188,7 +204,7 @@ export async function downloadRemoteImageBuffer(
     const buffer = Buffer.from(chunk)
     total += buffer.length
     if (total > UPLOAD_MAX_FILE_SIZE_BYTES) {
-      throw new Error('图片超过 20MB 限制')
+      throw new Error(`图片超过 ${UPLOAD_MAX_FILE_SIZE_MB}MB 限制`)
     }
     chunks.push(buffer)
   }
@@ -217,6 +233,36 @@ async function resolveLocalUploadMediaAsset(
   }
 }
 
+/**
+ * 校验并解析图片 Buffer 的真实格式与扩展名：
+ * - 优先基于魔数区分 AVIF / HEIC / HEIF（sharp.metadata() 统一返回 format='heif'）
+ * - HEIC/HEIF 通过 libheif 容器头部校验完整性（不解码像素），防止截断/伪造文件落库
+ * - 其他格式通过 sharp.metadata() 做纯头部校验，不触发像素上限拒绝
+ */
+export async function inspectImageBufferFormat(buffer: Buffer): Promise<{
+  detectedMime: string | null
+  detectedFormat: string | undefined
+  extension: string
+  formatLabel: string
+}> {
+  const detectedMime = detectImageMimeType(buffer)
+  let detectedFormat: string | undefined
+
+  if (detectedMime === 'image/heic' || detectedMime === 'image/heif') {
+    await inspectHeicDimensions(buffer)
+  } else {
+    const metadata = await sharp(buffer, { animated: true }).metadata()
+    detectedFormat = metadata.format
+  }
+
+  const mimeExt = detectedMime ? getExtensionForImageMimeType(detectedMime) || '' : ''
+  const extension =
+    mimeExt || (detectedFormat ? IMAGE_EXTENSION_BY_FORMAT[detectedFormat] || '' : '')
+  const formatLabel = detectedMime || detectedFormat || 'unknown'
+
+  return { detectedMime, detectedFormat, extension, formatLabel }
+}
+
 export async function localizeImageUrlAsMediaAsset(
   imageUrl: string,
   options: LocalizeRemoteImageOptions
@@ -232,11 +278,13 @@ export async function localizeImageUrlAsMediaAsset(
 
   const parsedUrl = normalizeRemoteImageUrl(trimmed)
   const { buffer, contentType } = await downloadRemoteImageBuffer(parsedUrl)
-  // metadata 只做头部解析、不解码像素，无需像素限制；超限的合法大图也应正常落库，
-  // 后续变体/blurhash 各自优雅降级
-  const metadata = await sharp(buffer, { animated: true }).metadata()
-  const ext = normalizeExtension(metadata.format, getFileNameFromUrl(parsedUrl, 'image.jpg'))
-  const mimeType = normalizeMimeType(metadata.format, contentType)
+  const { detectedMime, detectedFormat } = await inspectImageBufferFormat(buffer)
+  const ext = normalizeExtension(
+    detectedFormat,
+    getFileNameFromUrl(parsedUrl, 'image.jpg'),
+    detectedMime
+  )
+  const mimeType = normalizeMimeType(detectedFormat, contentType, detectedMime)
   const originalName = getFileNameFromUrl(parsedUrl, options.fallbackName || `image${ext}`)
   const basename = path.basename(originalName, path.extname(originalName)) || 'image'
   const normalizedName = `${basename}${ext}`

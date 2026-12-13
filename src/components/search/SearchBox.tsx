@@ -9,6 +9,7 @@ import type { SearchSuggestion } from '../../hooks/useSearch'
 import type { SearchHistoryItem } from '../../hooks/useSearchHistory'
 import { Button, IconButton, Input, Switch } from '@/src/components/ui'
 import styles from '../Navbar.module.css'
+import { IMAGE_UPLOAD_ACCEPT } from '../../lib/uploadLimits'
 import { getSuggestionUrl, suggestionClasses, suggestionLabels } from './searchSuggestions'
 
 interface SearchBoxProps {
@@ -436,7 +437,7 @@ export const SearchBox: React.FC<SearchBoxProps> = ({
               type="file"
               ref={fileInputRef}
               onChange={handleFileChange}
-              accept="image/*"
+              accept={IMAGE_UPLOAD_ACCEPT}
               className="hidden"
             />
           </>

@@ -58,7 +58,13 @@ import {
   THUMBNAIL_POLL_INTERVAL_MS,
   THUMBNAIL_POLL_MAX_ATTEMPTS,
 } from '../lib/galleryThumbnails'
-import { formatUploadLimitWithSize, UPLOAD_MAX_FILE_SIZE_BYTES } from '../lib/uploadLimits'
+import {
+  formatUploadLimitWithSize,
+  IMAGE_UPLOAD_ACCEPT,
+  isAllowedImageFile,
+  resolveImageMimeType,
+  UPLOAD_MAX_FILE_SIZE_BYTES,
+} from '../lib/uploadLimits'
 import { findExistingImageMapByMd5, getImagePreference } from '../services/imageService'
 import { runInBatches } from '../utils/asyncBatch'
 import { calculateFileMd5Hex } from '../utils/fileMd5'
@@ -88,7 +94,6 @@ type GalleryDraft = {
   images: EditableGalleryImage[]
 }
 
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp']
 const UPLOAD_BATCH_SIZE = 3
 
 const toEditableImage = (image: GalleryImageItem): EditableGalleryImage => ({
@@ -366,7 +371,7 @@ const GalleryEdit = () => {
     const validImages: EditableGalleryImage[] = []
 
     files.forEach((file) => {
-      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      if (!isAllowedImageFile(file)) {
         invalidFiles.push(`${file.name} (${t('gallery.unsupportedFileType')})`)
         return
       }
@@ -556,7 +561,7 @@ const GalleryEdit = () => {
                   {
                     imageMapId: existing.id,
                     fileName: file.name,
-                    mimeType: file.type || 'image/jpeg',
+                    mimeType: resolveImageMimeType(file),
                     sizeBytes: file.size,
                   }
                 )
@@ -978,7 +983,7 @@ const GalleryEdit = () => {
                   ref={addImagesInputRef}
                   type="file"
                   multiple
-                  accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"
+                  accept={IMAGE_UPLOAD_ACCEPT}
                   className="hidden"
                   onChange={handleAddImages}
                 />

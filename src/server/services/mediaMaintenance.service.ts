@@ -5,6 +5,7 @@ import path from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 
 import type { PrismaClient } from '@prisma/client'
+import { getImageMimeTypeByExtension } from '../../lib/uploadLimits'
 import { prisma as defaultPrisma } from '../prisma'
 import { resolveUploadPathByUrl } from '../utils/upload'
 import {
@@ -861,16 +862,7 @@ type LegacyTarget = {
 
 type LegacyCursor = { phase: LegacyPhase; id: string | null }
 function getLegacyMimeType(filePath: string) {
-  const extension = path.extname(filePath).toLowerCase()
-  return extension === '.png'
-    ? 'image/png'
-    : extension === '.webp'
-      ? 'image/webp'
-      : extension === '.gif'
-        ? 'image/gif'
-        : extension === '.bmp'
-          ? 'image/bmp'
-          : 'image/jpeg'
+  return getImageMimeTypeByExtension(filePath) || 'image/jpeg'
 }
 
 function encodeLegacyCursor(cursor: LegacyCursor) {

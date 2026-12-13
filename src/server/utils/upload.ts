@@ -6,9 +6,12 @@ import { uploadsDir } from './config'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
 import { parseInteger } from './parsers'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
-import type { ALLOWED_IMAGE_EXTENSIONS, ALLOWED_IMAGE_MIME_TYPES } from '../types'
+import {
+  getImageExtensionByMimeType,
+  isAllowedImageFile,
+  SUPPORTED_IMAGE_FORMATS_LABEL,
+} from '../../lib/uploadLimits'
 import { logger } from './logger'
-
 import {
   ALLOWED_IMAGE_EXTENSIONS as allowedImageExtensions,
   ALLOWED_IMAGE_MIME_TYPES as allowedImageMimeTypes,
@@ -341,24 +344,60 @@ export async function deleteFromSuperbed(
 // ─── 图片校验 ───────────────────────────────────────────────────────
 
 const IMAGE_EXTENSIONS_BY_MIME: Record<string, string[]> = {
-  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/jpeg': ['.jpg', '.jpeg', '.jfif'],
   'image/png': ['.png'],
   'image/webp': ['.webp'],
   'image/gif': ['.gif'],
   'image/bmp': ['.bmp'],
+  'image/avif': ['.avif'],
+  'image/heic': ['.heic', '.heif'],
+  'image/heif': ['.heif', '.heic'],
+  'image/tiff': ['.tiff', '.tif'],
+}
+
+// 仅读取文件头部字节用于魔数识别，避免 200MB 大图整文件读入内存
+const IMAGE_HEADER_READ_BYTES = 64
+
+export async function readImageHeaderBytes(
+  input: Buffer | string,
+  bytes = IMAGE_HEADER_READ_BYTES
+): Promise<Buffer> {
+  if (Buffer.isBuffer(input)) {
+    return input.subarray(0, bytes)
+  }
+  const handle = await fs.promises.open(input, 'r')
+  try {
+    const buffer = Buffer.alloc(bytes)
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0)
+    return buffer.subarray(0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+}
+
+export function imageUploadFileFilter(
+  _req: unknown,
+  file: Express.Multer.File,
+  cb: (error: Error | null, acceptFile?: boolean) => void
+) {
+  if (!isAllowedImageFile({ name: file.originalname, type: file.mimetype })) {
+    cb(new Error(`仅支持 ${SUPPORTED_IMAGE_FORMATS_LABEL} 图片上传`))
+    return
+  }
+  cb(null, true)
 }
 
 export async function validateUploadedImage(
   file: Express.Multer.File
 ): Promise<{ mimeType: string; extension: string }> {
   const ext = path.extname(file.originalname).toLowerCase()
-  if (!(allowedImageExtensions as Set<string>).has(ext)) {
+  if (!allowedImageExtensions.has(ext)) {
     throw new Error('不支持的图片扩展名')
   }
 
-  const buffer = await fs.promises.readFile(file.path)
-  const detectedMimeType = detectImageMimeType(buffer)
-  if (!detectedMimeType || !(allowedImageMimeTypes as Set<string>).has(detectedMimeType)) {
+  const header = await readImageHeaderBytes(file.path)
+  const detectedMimeType = detectImageMimeType(header)
+  if (!detectedMimeType || !allowedImageMimeTypes.has(detectedMimeType)) {
     throw new Error('文件内容与图片格式不匹配')
   }
 
@@ -370,7 +409,59 @@ export async function validateUploadedImage(
   }
 }
 
-function detectImageMimeType(buffer: Buffer): string | null {
+/**
+ * 解析 ISO BMFF (ftyp box) 头部中的 major brand 与 compatible brands，用于区分 AVIF / HEIC / HEIF
+ */
+function detectIsoBmffImageMimeType(buffer: Buffer): string | null {
+  if (buffer.length < 16) return null
+  // offset 4..7 必须为 'ftyp'
+  if (buffer.toString('ascii', 4, 8) !== 'ftyp') return null
+
+  const boxSize = buffer.readUInt32BE(0)
+  let majorOffset = 8
+  let compatibleOffset = 16
+  let limit: number
+
+  if (boxSize === 0) {
+    // boxSize === 0 表示 box 延伸到文件末尾
+    limit = buffer.length
+  } else if (boxSize === 1) {
+    // boxSize === 1 表示 64-bit extended size（位于 offset 8..15）
+    if (buffer.length < 24) return null
+    const extendedSize = Number(buffer.readBigUInt64BE(8))
+    if (!Number.isFinite(extendedSize) || extendedSize < 24) return null
+    majorOffset = 16
+    compatibleOffset = 24
+    limit = Math.min(extendedSize, buffer.length)
+  } else if (boxSize >= 16) {
+    limit = Math.min(boxSize, buffer.length)
+  } else {
+    // 合法 ftyp box 至少 16 字节，2..15 为畸形 box
+    return null
+  }
+
+  const brands: string[] = [buffer.toString('ascii', majorOffset, majorOffset + 4)]
+  for (let offset = compatibleOffset; offset + 4 <= limit; offset += 4) {
+    brands.push(buffer.toString('ascii', offset, offset + 4))
+  }
+
+  if (brands.some((brand) => brand === 'avif' || brand === 'avis')) {
+    return 'image/avif'
+  }
+  if (
+    brands.some(
+      (brand) => brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx'
+    )
+  ) {
+    return 'image/heic'
+  }
+  if (brands.some((brand) => brand === 'mif1' || brand === 'msf1' || brand === 'heif')) {
+    return 'image/heif'
+  }
+  return null
+}
+
+export function detectImageMimeType(buffer: Buffer): string | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return 'image/jpeg'
   }
@@ -419,5 +510,24 @@ function detectImageMimeType(buffer: Buffer): string | null {
     return 'image/bmp'
   }
 
-  return null
+  // TIFF (little-endian II* / BigTIFF II+) 与 (big-endian MM* / BigTIFF MM+)
+  if (
+    buffer.length >= 4 &&
+    ((buffer[0] === 0x49 &&
+      buffer[1] === 0x49 &&
+      (buffer[2] === 0x2a || buffer[2] === 0x2b) &&
+      buffer[3] === 0x00) ||
+      (buffer[0] === 0x4d &&
+        buffer[1] === 0x4d &&
+        buffer[2] === 0x00 &&
+        (buffer[3] === 0x2a || buffer[3] === 0x2b)))
+  ) {
+    return 'image/tiff'
+  }
+
+  return detectIsoBmffImageMimeType(buffer)
+}
+
+export function getExtensionForImageMimeType(mimeType: string): string | null {
+  return getImageExtensionByMimeType(mimeType)
 }

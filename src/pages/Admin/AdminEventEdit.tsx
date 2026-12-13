@@ -25,13 +25,9 @@ import { useTagSuggestions } from '../../hooks/useTagSuggestions'
 import { useFileDropZone } from '../../hooks/useFileDropZone'
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard'
 import { useContentEditorNavigation } from '../../hooks/useContentEditorNavigation'
-import {
-  EVENT_ALLOWED_IMAGE_TYPES,
-  EVENT_IMAGE_ACCEPT,
-  isEventTicketPrice,
-} from '../../lib/eventFormat'
+import { isEventTicketPrice } from '../../lib/eventFormat'
 import { validateMaxLength, validateRequiredText, validateTags } from '../../lib/clientValidation'
-import { formatUploadLimitWithSize, UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { IMAGE_UPLOAD_ACCEPT, validateImageUploadFile } from '../../lib/uploadLimits'
 import { uploadImageWithStrategy } from '../../services/imageService'
 import type {
   AdminEventDetailResponse,
@@ -554,11 +550,9 @@ const AdminEventEdit = ({
   }
 
   const validateImageFile = (file: File) => {
-    if (!EVENT_ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      throw new Error('请选择 jpg、png、gif、webp 或 bmp 图片')
-    }
-    if (file.size > UPLOAD_MAX_FILE_SIZE_BYTES) {
-      throw new Error(`图片大小不能超过 ${formatUploadLimitWithSize()}`)
+    const validationError = validateImageUploadFile(file)
+    if (validationError) {
+      throw new Error(validationError)
     }
   }
 
@@ -1377,7 +1371,7 @@ const AdminEventEdit = ({
             <input
               ref={coverInputRef}
               type="file"
-              accept={EVENT_IMAGE_ACCEPT}
+              accept={IMAGE_UPLOAD_ACCEPT}
               className="hidden"
               onChange={handleCoverChange}
             />
@@ -1455,7 +1449,7 @@ const AdminEventEdit = ({
               ref={postersInputRef}
               type="file"
               multiple
-              accept={EVENT_IMAGE_ACCEPT}
+              accept={IMAGE_UPLOAD_ACCEPT}
               className="hidden"
               onChange={handlePostersChange}
             />

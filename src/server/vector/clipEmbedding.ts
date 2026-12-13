@@ -13,8 +13,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { execFileSync } from 'child_process'
-import sharp from 'sharp'
-import { getSharpInputPixelLimit } from '../utils/sharpSafe'
+import { detectImageMimeType, getSharpInputPixelLimit, openSharpImage } from '../utils'
 
 const DEFAULT_MODEL_NAME = 'OFA-Sys/chinese-clip-vit-base-patch16'
 const DEFAULT_VECTOR_SIZE = 512
@@ -640,17 +639,24 @@ async function getTextTokenizer() {
 const EMBEDDING_IMAGE_MAX_SIDE = 1024
 
 // 嵌入前把图片控制在 CLIP 足够用的尺寸：已达标图片直接透传，避免有损再编码与重复解码；
-// 超大原图则预缩，避免 transformers 内置 sharp 无像素限制地解码
+// 超大原图或 transformers 内置 sharp 不支持的格式（如 HEIC/HEIF/TIFF）则统一转为 WebP
 async function prepareEmbeddingImageBuffer(imageBuffer: Buffer): Promise<Buffer> {
   const pixelLimit = getSharpInputPixelLimit()
-  const metadata = await sharp(imageBuffer, { limitInputPixels: pixelLimit }).metadata()
+  const detectedMime = detectImageMimeType(imageBuffer)
+  const image = await openSharpImage(imageBuffer, { limitInputPixels: pixelLimit, detectedMime })
+  const metadata = await image.clone().metadata()
+  const needsTranscode =
+    detectedMime === 'image/heic' || detectedMime === 'image/heif' || detectedMime === 'image/tiff'
+
   if (
+    !needsTranscode &&
     (metadata.width ?? Infinity) <= EMBEDDING_IMAGE_MAX_SIDE &&
     (metadata.height ?? Infinity) <= EMBEDDING_IMAGE_MAX_SIDE
   ) {
     return imageBuffer
   }
-  return sharp(imageBuffer, { limitInputPixels: pixelLimit })
+  return image
+    .clone()
     .resize(EMBEDDING_IMAGE_MAX_SIDE, EMBEDDING_IMAGE_MAX_SIDE, {
       fit: 'inside',
       withoutEnlargement: true,

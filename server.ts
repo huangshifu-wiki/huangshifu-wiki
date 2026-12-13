@@ -51,7 +51,7 @@ import { registerMusicSongRoutes } from './src/server/routes/music-song.routes'
 import { registerUploadRoutes } from './src/server/routes/uploads.routes'
 import { registerSetupRoutes } from './src/server/routes/setup.routes'
 import { registerSeoRoutes } from './src/server/routes/seo.routes'
-import { UPLOAD_MAX_FILE_SIZE_MB } from './src/lib/uploadLimits'
+import { SEARCH_IMAGE_MAX_FILE_SIZE_MB, UPLOAD_MAX_FILE_SIZE_MB } from './src/lib/uploadLimits'
 import { registerAdminSystemRoutes } from './src/server/routes/admin.system.routes'
 import { registerAdminMediaRoutes } from './src/server/routes/admin.media.routes'
 import { cloudSyncService } from './src/server/services/cloudSyncService'
@@ -332,10 +332,16 @@ app.use(express.json({ limit: '1mb' }))
 app.use(express.urlencoded({ extended: true, limit: '1mb' }))
 app.use(cookieParser())
 
-// 请求超时中间件（30秒）— 防止慢请求占用连接
-// 注意：备份等长时操作路由需自行处理超时（如使用 AbortSignal）
-app.use((_req, res, next) => {
-  res.setTimeout(30_000, () => {
+// 请求超时中间件：常规接口 30 秒，需认证的大文件上传与恢复路由放宽至 5 分钟
+function isLongUploadRoute(pathname: string): boolean {
+  return (
+    (pathname.startsWith('/api/uploads/sessions/') && pathname.endsWith('/files')) ||
+    pathname.startsWith('/api/admin/backup/restore')
+  )
+}
+app.use((req, res, next) => {
+  const timeoutMs = isLongUploadRoute(req.path) ? 300_000 : 30_000
+  res.setTimeout(timeoutMs, () => {
     if (!res.headersSent) {
       res.sendStatus(503)
     }
@@ -399,10 +405,13 @@ registerS3Routes(app)
 registerMusicSongRoutes(app)
 registerUploadRoutes(app)
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      res.status(413).json({ error: `上传文件不能超过 ${UPLOAD_MAX_FILE_SIZE_MB}MB` })
+      const limitMb = req.path.startsWith('/api/search/by-image')
+        ? SEARCH_IMAGE_MAX_FILE_SIZE_MB
+        : UPLOAD_MAX_FILE_SIZE_MB
+      res.status(413).json({ error: `上传文件不能超过 ${limitMb}MB` })
       return
     }
     res.status(400).json({ error: err.message || '上传参数不合法' })

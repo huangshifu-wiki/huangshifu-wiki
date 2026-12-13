@@ -92,7 +92,10 @@ describe('remote image asset localization', () => {
       expect(accept).toContain('image/webp')
       expect(accept).toContain('image/gif')
       expect(accept).toContain('image/bmp')
-      expect(accept).not.toContain('image/avif')
+      expect(accept).toContain('image/avif')
+      expect(accept).toContain('image/heic')
+      expect(accept).toContain('image/heif')
+      expect(accept).toContain('image/tiff')
       expect(accept).not.toContain('image/svg+xml')
       return new Response(png, {
         status: 200,

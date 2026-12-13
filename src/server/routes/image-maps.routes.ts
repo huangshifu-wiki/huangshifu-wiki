@@ -16,6 +16,7 @@ import {
 import { isBlurhashEnabled, shouldAutoGenerate, generateBlurhashFromFile } from '../blurhashService'
 import { getPublicConfig } from '../s3/s3Service'
 import path from 'path'
+import { getImageMimeTypeByExtension } from '../../lib/uploadLimits'
 import type { AuthenticatedRequest } from '../types'
 import {
   collectMediaReferences,
@@ -821,16 +822,7 @@ router.post('/migrate-to-s3', requireAuth, requireAdmin, async (req, res) => {
           continue
         }
 
-        const ext = path.extname(filePath).toLowerCase()
-        const contentTypeMap: Record<string, string> = {
-          '.jpg': 'image/jpeg',
-          '.jpeg': 'image/jpeg',
-          '.png': 'image/png',
-          '.webp': 'image/webp',
-          '.gif': 'image/gif',
-          '.bmp': 'image/bmp',
-        }
-        const contentType = contentTypeMap[ext] || 'application/octet-stream'
+        const contentType = getImageMimeTypeByExtension(filePath) || 'application/octet-stream'
         const syncResult = await ensureImageMapStorage(imageMap.id, 's3', {
           sourceFilePath: filePath,
           sourceFileName: path.basename(filePath),

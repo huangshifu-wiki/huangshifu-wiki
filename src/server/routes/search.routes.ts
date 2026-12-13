@@ -34,10 +34,13 @@ import {
   isSemanticSearchEnabled,
   isSearchHotKeywordsEnabled,
   isSharpPixelLimitError,
+  imageUploadFileFilter,
+  readImageHeaderBytes,
+  detectImageMimeType,
 } from '../utils'
 import { prisma } from '../prisma'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
-import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { SEARCH_IMAGE_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
 import { formatMusicCredits } from '../../lib/musicCredits'
 import { parseLyrics } from '../../lib/lrcParser'
 import type { LyricMatchLine, LyricSearchItem } from '../../types/entities'
@@ -285,25 +288,9 @@ const searchImageUpload = multer({
     },
   }),
   limits: {
-    fileSize: UPLOAD_MAX_FILE_SIZE_BYTES,
+    fileSize: SEARCH_IMAGE_MAX_FILE_SIZE_BYTES,
   },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase()
-    const mime = (file.mimetype || '').toLowerCase()
-    const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'])
-    const ALLOWED_IMAGE_MIME_TYPES = new Set([
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-      'image/gif',
-      'image/bmp',
-    ])
-    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext) || !ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
-      cb(new Error('仅支持 JPG、PNG、WEBP、GIF、BMP 图片上传'))
-      return
-    }
-    cb(null, true)
-  },
+  fileFilter: imageUploadFileFilter,
 })
 
 type TextSearchResult = {
@@ -1684,6 +1671,11 @@ router.post(
       let imageBuffer: Buffer | null = null
 
       if (tempFile?.path) {
+        const header = await readImageHeaderBytes(tempFile.path).catch(() => null)
+        if (!header || !detectImageMimeType(header)) {
+          res.status(400).json({ error: '文件内容与图片格式不匹配' })
+          return
+        }
         try {
           imageBuffer = await fs.promises.readFile(tempFile.path)
         } catch {
@@ -1702,6 +1694,10 @@ router.post(
       }
       if (!imageBuffer || imageBuffer.length === 0) {
         res.status(400).json({ error: '请上传图片文件，或提供 imageBase64' })
+        return
+      }
+      if (!tempFile?.path && !detectImageMimeType(imageBuffer)) {
+        res.status(400).json({ error: '文件内容与图片格式不匹配' })
         return
       }
 

@@ -68,7 +68,7 @@
 - 运行时行为参数（功能开关、缓存调优、S3、向量检索等）在管理后台「系统参数」，存于 `SiteConfig` 键 `runtime_config`（见 `src/server/services/runtimeConfig.service.ts`）
 - 外部服务凭证（S3、Qdrant、图床、高德、微信等）在管理后台「服务凭证」维护，AES-256-GCM 加密存于 `SiteConfig` 键 `secrets_config`
 - 环境变量以 `.env.example` 为准；任何 `VITE_` 前缀变量都会进前端包，不能放密钥
-- 已知限额：请求体 1MB；上传单文件 20MB，白名单 `.jpg` `.jpeg` `.png` `.webp` `.gif` `.bmp`；请求超时 30 秒
+- 已知限额：请求体 1MB；上传单文件 200MB，白名单 `.jpg` `.jpeg` `.jfif` `.png` `.webp` `.gif` `.bmp` `.avif` `.heic` `.heif` `.tif` `.tiff`；常规请求超时 30 秒，大文件上传与恢复路由 5 分钟
 - 改静态资源或 Service Worker 策略时，同步检查 `public/sw.js` 缓存版本
 
 ## 完成前

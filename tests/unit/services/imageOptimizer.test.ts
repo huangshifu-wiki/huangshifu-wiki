@@ -2,12 +2,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock sharp 模块
 vi.mock('sharp', () => {
+  const outputBuffer = Buffer.from('optimized')
   const mockInstance = {
+    clone: vi.fn().mockReturnThis(),
     resize: vi.fn().mockReturnThis(),
     webp: vi.fn().mockReturnThis(),
     jpeg: vi.fn().mockReturnThis(),
     png: vi.fn().mockReturnThis(),
-    toBuffer: vi.fn().mockResolvedValue(Buffer.from('optimized')),
+    toBuffer: vi.fn().mockImplementation(async (options?: { resolveWithObject?: boolean }) => {
+      if (options?.resolveWithObject) {
+        return {
+          data: outputBuffer,
+          info: { width: 800, height: 600, size: outputBuffer.length },
+        }
+      }
+      return outputBuffer
+    }),
     metadata: vi.fn().mockResolvedValue({ width: 800, height: 600 }),
   }
 
@@ -16,11 +26,16 @@ vi.mock('sharp', () => {
   }
 })
 
-// Mock sharpSafe：斩断其 runtimeConfigService→prisma 依赖，避免单测实例化真实 Prisma client
-vi.mock('../../../src/server/utils/sharpSafe', () => ({
-  getSharpInputPixelLimit: vi.fn(() => 25_000_000),
-  resolveSharpInputPixelLimit: vi.fn((hardCap: number) => hardCap),
-}))
+// Mock utils barrel：斩断 runtimeConfigService→prisma 依赖，避免单测实例化真实 Prisma client
+vi.mock('../../../src/server/utils', async () => {
+  const { default: sharp } = await import('sharp')
+  return {
+    getSharpInputPixelLimit: vi.fn(() => 25_000_000),
+    openSharpImage: vi.fn(async (input: unknown, opts?: unknown) =>
+      (sharp as unknown as (i: unknown, o?: unknown) => unknown)(input, opts)
+    ),
+  }
+})
 
 // Mock blurhashService
 vi.mock('../../../src/server/blurhashService', () => ({

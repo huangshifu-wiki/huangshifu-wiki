@@ -17,12 +17,7 @@ import { validateMaxLength, validateRequiredText, validateTags } from '../lib/cl
 import { CONTENT_LIMITS } from '../lib/contentLimits'
 import { validateContentLinks } from '../lib/contentLinks'
 import { getErrorMessage } from '../lib/errorHandler'
-import {
-  COVER_IMAGE_ACCEPT,
-  formatUploadLimitWithSize,
-  isAllowedCoverImage,
-  UPLOAD_MAX_FILE_SIZE_BYTES,
-} from '../lib/uploadLimits'
+import { IMAGE_UPLOAD_ACCEPT, validateImageUploadFile } from '../lib/uploadLimits'
 import { isValidVideoTimeString, VIDEO_PLATFORM_LINK_RULES } from '../lib/videoFormat'
 import { getCoverImageSrc } from '../utils/imageFormat'
 import { uploadImageWithStrategy } from '../services/imageService'
@@ -164,12 +159,9 @@ export const AdminVideoFormModal = ({ video, onClose, onSuccess }: AdminVideoFor
   }
 
   const startCoverUpload = async (file: File) => {
-    if (!isAllowedCoverImage(file)) {
-      show('请选择 jpg、png、gif、webp 或 bmp 图片', { variant: 'error' })
-      return
-    }
-    if (file.size > UPLOAD_MAX_FILE_SIZE_BYTES) {
-      show(`图片大小不能超过 ${formatUploadLimitWithSize()}`, { variant: 'error' })
+    const validationError = validateImageUploadFile(file)
+    if (validationError) {
+      show(validationError, { variant: 'error' })
       return
     }
 
@@ -486,7 +478,7 @@ export const AdminVideoFormModal = ({ video, onClose, onSuccess }: AdminVideoFor
             <Input
               ref={coverInputRef}
               type="file"
-              accept={COVER_IMAGE_ACCEPT}
+              accept={IMAGE_UPLOAD_ACCEPT}
               className="hidden"
               onChange={handleCoverChange}
             />

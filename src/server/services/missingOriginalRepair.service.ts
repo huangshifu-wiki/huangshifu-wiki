@@ -3,19 +3,18 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { Prisma, type PrismaClient } from '@prisma/client'
-import sharp from 'sharp'
 
 import { prisma as defaultPrisma } from '../prisma'
 import { getPresignedDownloadUrl, getPublicConfig } from '../s3/s3Service'
 import { ALLOWED_IMAGE_EXTENSIONS } from '../types'
 import {
-  IMAGE_EXTENSION_BY_FORMAT,
   assertSafeRemoteRestoreUrl,
   buildUploadPublicUrl,
   calculateFileMD5,
   createUploadStorageInfo,
   downloadRemoteImageBuffer,
   extractStorageKeyFromUploadUrl,
+  inspectImageBufferFormat,
   resolveUploadPathByStorageKey,
   uploadsDir as defaultUploadsDir,
 } from '../utils'
@@ -820,10 +819,9 @@ async function applyRemoteRestore(
     throw new Error(`远端文件 MD5（${actualMd5.slice(0, 8)}）与原记录不一致，已拒绝恢复`)
   }
 
-  const metadata = await sharp(buffer).metadata()
-  const detectedExt = metadata.format ? IMAGE_EXTENSION_BY_FORMAT[metadata.format] : ''
+  const { extension: detectedExt, formatLabel } = await inspectImageBufferFormat(buffer)
   if (!detectedExt || !ALLOWED_IMAGE_EXTENSIONS.has(detectedExt)) {
-    throw new Error(`远端文件不是受支持的图片格式（${metadata.format || 'unknown'}）`)
+    throw new Error(`远端文件不是受支持的图片格式（${formatLabel}）`)
   }
 
   // 优先原地恢复到原预期路径；若原路径不合法则生成新的规范上传路径

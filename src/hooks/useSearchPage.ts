@@ -21,6 +21,7 @@ import type {
   SemanticSearchCategoryPages,
 } from '../types/api'
 import { apiGet } from '../lib/apiClient'
+import { SEARCH_IMAGE_MAX_FILE_SIZE_BYTES, validateImageUploadFile } from '../lib/uploadLimits'
 import {
   createEmptySearchResultPage,
   SEARCH_API_PAGE_PARAM_BY_CATEGORY,
@@ -522,6 +523,16 @@ export function useSearchPage(options?: { hotKeywordsEnabled?: boolean }) {
   // 图片搜索 -- 委托给 mixedSearch.searchByImage()
   const handleImageSearch = useCallback(
     async (file: File) => {
+      const validationError = validateImageUploadFile(file, SEARCH_IMAGE_MAX_FILE_SIZE_BYTES)
+      if (validationError) {
+        setState((prev) => ({
+          ...prev,
+          error: validationError,
+          loading: false,
+          aiSearching: false,
+        }))
+        return
+      }
       const requestId = ++searchRequestRef.current
       setSearchParams(
         (prev) => {

@@ -1,9 +1,6 @@
-import fs from 'fs'
 import { encode } from 'blurhash'
-import sharp from 'sharp'
 import { runtimeConfigService } from './services/runtimeConfig.service'
-import { EnhancedCache } from './utils/cache'
-import { getSharpInputPixelLimit } from './utils/sharpSafe'
+import { EnhancedCache, getSharpInputPixelLimit, openSharpImage } from './utils'
 
 export interface BlurhashConfig {
   enabled: boolean
@@ -39,30 +36,17 @@ export function shouldAutoGenerate(): boolean {
 const blurhashCache = new EnhancedCache({ stdTTL: 3600 })
 
 async function extractPixels(
-  buffer: Buffer
+  input: Buffer | string
 ): Promise<{ data: Uint8ClampedArray; width: number; height: number } | null> {
   try {
     const pixelLimit = getSharpInputPixelLimit()
-    const metadata = await sharp(buffer, { limitInputPixels: pixelLimit }).metadata()
-
-    // Downsize very large images to keep encoding fast
+    const image = await openSharpImage(input, { limitInputPixels: pixelLimit })
     const MAX_DIMENSION = 100
-    let targetWidth = metadata.width ?? 64
-    let targetHeight = metadata.height ?? 64
 
-    if (metadata.width && metadata.height) {
-      const maxSide = Math.max(metadata.width, metadata.height)
-      if (maxSide > MAX_DIMENSION) {
-        const scale = MAX_DIMENSION / maxSide
-        targetWidth = Math.max(1, Math.round(metadata.width * scale))
-        targetHeight = Math.max(1, Math.round(metadata.height * scale))
-      }
-    }
-
-    const { data, info } = await sharp(buffer, { limitInputPixels: pixelLimit })
+    const { data, info } = await image
       .ensureAlpha()
       .removeAlpha()
-      .resize(targetWidth, targetHeight, { fit: 'inside' })
+      .resize(MAX_DIMENSION, MAX_DIMENSION, { fit: 'inside', withoutEnlargement: true })
       .raw()
       .toBuffer({ resolveWithObject: true })
 
@@ -75,6 +59,34 @@ async function extractPixels(
     console.error('[Blurhash] Failed to extract pixels:', error)
     return null
   }
+}
+
+async function generateBlurhashFromInput(
+  input: Buffer | string,
+  config: BlurhashConfig
+): Promise<string | null> {
+  const pixels = await extractPixels(input)
+  if (!pixels) {
+    return null
+  }
+
+  const blurhash = encode(
+    pixels.data,
+    pixels.width,
+    pixels.height,
+    config.componentsX,
+    config.componentsY
+  )
+
+  if (!blurhash || blurhash.length < 4) {
+    console.warn('[Blurhash] Invalid blurhash generated')
+    return null
+  }
+
+  console.log(
+    `[Blurhash] Generated blurhash (${pixels.width}x${pixels.height}): ${blurhash.substring(0, 20)}...`
+  )
+  return blurhash
 }
 
 export async function generateBlurhashFromBuffer(buffer: Buffer): Promise<string | null> {
@@ -90,28 +102,7 @@ export async function generateBlurhashFromBuffer(buffer: Buffer): Promise<string
   }
 
   try {
-    const pixels = await extractPixels(buffer)
-    if (!pixels) {
-      return null
-    }
-
-    const blurhash = encode(
-      pixels.data,
-      pixels.width,
-      pixels.height,
-      config.componentsX,
-      config.componentsY
-    )
-
-    if (!blurhash || blurhash.length < 4) {
-      console.warn('[Blurhash] Invalid blurhash generated')
-      return null
-    }
-
-    console.log(
-      `[Blurhash] Generated blurhash (${pixels.width}x${pixels.height}): ${blurhash.substring(0, 20)}...`
-    )
-    return blurhash
+    return await generateBlurhashFromInput(buffer, config)
   } catch (error) {
     console.error('[Blurhash] Error generating blurhash from buffer:', error)
     return null
@@ -119,7 +110,8 @@ export async function generateBlurhashFromBuffer(buffer: Buffer): Promise<string
 }
 
 export async function generateBlurhashFromFile(filePath: string): Promise<string | null> {
-  if (!isBlurhashEnabled()) {
+  const config = getBlurhashConfig()
+  if (!config.enabled) {
     console.log('[Blurhash] Blurhash is disabled')
     return null
   }
@@ -137,8 +129,8 @@ export async function generateBlurhashFromFile(filePath: string): Promise<string
   }
 
   try {
-    const buffer = await fs.promises.readFile(filePath)
-    const blurhash = await generateBlurhashFromBuffer(buffer)
+    // 直接传文件路径交由 libvips 流式读取，避免 200MB 原图整块读入内存
+    const blurhash = await generateBlurhashFromInput(filePath, config)
 
     if (blurhash) {
       blurhashCache.set(cacheKey, blurhash)

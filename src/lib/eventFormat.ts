@@ -1,9 +1,6 @@
 import { formatDate, formatWeekday, toDateValue } from './dateUtils'
 import type { EventTicketPrice, EventTimeSlot, EventTimeStatus } from '../types/entities'
 
-export const EVENT_IMAGE_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,image/bmp'
-export const EVENT_ALLOWED_IMAGE_TYPES = EVENT_IMAGE_ACCEPT.split(',')
-
 const EVENT_TIME_STATUS_LABELS: Record<EventTimeStatus, string> = {
   pending: '待定',
   postponed: '推迟',

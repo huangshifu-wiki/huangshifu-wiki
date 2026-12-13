@@ -90,6 +90,7 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
+    "libheif-js": "^1.23.7",
     "multer": "^2.4.0",
     "node-cache": "^5.1.2",
     "nodemailer": "^10.6.3",

@@ -11,7 +11,7 @@
 
 import { prisma } from '../prisma'
 import { logger, setLogLevel } from '../utils/logger'
-import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { ALLOWED_IMAGE_MIME_TYPES, UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
 
 export interface RuntimeConfig {
   // 功能开关
@@ -111,7 +111,7 @@ export const DEFAULT_RUNTIME_CONFIG: RuntimeConfig = {
   s3DefaultAcl: 'public-read',
   s3ExpiresIn: 3600,
   s3MaxFileSize: UPLOAD_MAX_FILE_SIZE_BYTES,
-  s3AllowedContentTypes: 'image/jpeg,image/png,image/gif,image/webp,image/bmp',
+  s3AllowedContentTypes: ALLOWED_IMAGE_MIME_TYPES.join(','),
   s3EnableMd5Verification: false,
   qdrantUrl: 'http://127.0.0.1:6333',
   qdrantCollection: 'hsf_image_embeddings',
