@@ -53,7 +53,7 @@ description: 查找黄诗扶 Wiki 的音乐和图片资源。
 
 ## 操作与核验
 
-- 操作网站前阅读 `public/api-docs.md`，先查询现有条目和来源，避免重复创建；涉及用户确认的内容，确认后再写入。
+- 操作网站前阅读 `api-docs.md`，先查询现有条目和来源，避免重复创建；涉及用户确认的内容，确认后再写入。（以目标网站为准，默认 `https://huangshifu.wiki/api-docs.md`）
 - API 密钥从用户指定的安全位置读取，不输出到聊天、日志、URL 或仓库。
 - 用户指定 `API_KEY` 时，先检查环境变量；未设置再检查项目 `.env` 中的同名键。仅在进程内读取，通过 `Authorization: Bearer` 发送到已确认的网站域名，不打印环境文件内容或密钥。
 - 新歌优先走平台导入：先调用 `POST /api/music/parse-url` 核对 `resource.songs` 的艺人、来源、版本与匹配状态，再调用 `POST /api/music/import`，显式提供目标 `selectedSongIds`，避免误导入整个专辑或歌单。只新增时使用 `duplicateStrategy: 'skip'`，补全已有条目才使用 `fill`。
