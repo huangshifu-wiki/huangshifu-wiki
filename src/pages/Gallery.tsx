@@ -3,9 +3,11 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { Image as ImageIcon, Plus } from '@/src/components/icons'
 import { GalleryCard } from '../components/Gallery/GalleryCard'
 import { IncrementalLoadFooter } from '../components/IncrementalLoadFooter'
+import { MobileTagFilters } from '../components/MobileTagFilters'
 import Pagination from '../components/Pagination'
+import { TagFilterPanel } from '../components/TagFilterPanel'
 import { ViewModeSelector } from '../components/ViewModeSelector'
-import { LinkButton, Spinner } from '@/src/components/ui'
+import { Button, EmptyState, LinkButton, Spinner } from '@/src/components/ui'
 import { ListPageContentState, ListPageLoadingBoundary } from '../components/ListPageState'
 import { getListLoadState } from '../lib/listLoadState'
 import { useAuth } from '../context/AuthContext'
@@ -13,6 +15,8 @@ import { useUserPreferences } from '../context/UserPreferencesContext'
 import { useIncrementalListLoader } from '../hooks/useIncrementalListLoader'
 import { useRouteActive } from '../lib/routeActivity'
 import { useRoutedPagination } from '../hooks/useRoutedPagination'
+import { useTagFilter } from '../hooks/useTagFilter'
+import { useTagSuggestions } from '../hooks/useTagSuggestions'
 import { apiGet, invalidateApiCacheByPrefix } from '../lib/apiClient'
 import { getErrorMessage } from '../lib/errorHandler'
 import {
@@ -33,13 +37,23 @@ const GalleryList = () => {
   const active = useRouteActive()
   const location = useLocation()
   const [, setSearchParams] = useSearchParams()
+  const tagFilter = useTagFilter({
+    tagParam: 'tag',
+    modeParam: 'tagMode',
+    pageParams: ['page', 'pageSize'],
+  })
+  const { filter } = tagFilter
+  const tags = useTagSuggestions('gallery', active)
   const [galleries, setGalleries] = useState<GalleryItem[]>([])
   const [loading, setLoading] = useState(true)
   const [galleryLoadError, setGalleryLoadError] = useState<unknown | null>(null)
   const { user, isAdmin, isBanned } = useAuth()
   const [isGalleryAdminOnly, setIsGalleryAdminOnly] = useState(false)
   const [galleryAccessLoaded, setGalleryAccessLoaded] = useState(false)
-  const [totalGalleries, setTotalGalleries] = useState<number>()
+  const [totalGalleriesState, setTotalGalleries] = useState<{ scope: string; total: number }>()
+  const scope = JSON.stringify([filter])
+  const totalGalleries =
+    totalGalleriesState?.scope === scope ? totalGalleriesState.total : undefined
   const mobile = useNavigationMode() === 'mobile'
   const { preferences, getScopedViewMode, setScopedViewMode } = useUserPreferences()
   const viewMode = normalizeViewMode(getScopedViewMode('gallery'), mobile)
@@ -60,6 +74,8 @@ const GalleryList = () => {
       const query = {
         page,
         limit: pageSize,
+        tag: filter.tags,
+        tagMode: filter.mode,
         refreshThumbnails: options?.bypassCache ? true : undefined,
       }
       const data = await apiGet<GalleryListResponse>(
@@ -77,14 +93,15 @@ const GalleryList = () => {
         total: data.total ?? 0,
       }
     },
-    [pageSize]
+    [filter, pageSize]
   )
   const incrementalList = useIncrementalListLoader({
     enabled: isIncrementalMode,
     pageSize,
-    resetKey: 'gallery',
+    resetKey: `gallery:${scope}`,
     fetchPage: (page, signal) => fetchGalleryPage(page, { signal }),
     getItemKey: (gallery) => gallery.id,
+    preserveItemsOnReset: true,
   })
   const visibleGalleries = isIncrementalMode ? incrementalList.items : galleries
   const visibleTotal = isIncrementalMode ? incrementalList.total : totalGalleries
@@ -120,7 +137,7 @@ const GalleryList = () => {
         const data = await fetchGalleryPage(galleryPagination.page, options)
         if (options?.signal?.aborted) return
         setGalleries(data.items)
-        setTotalGalleries(data.total)
+        setTotalGalleries({ scope, total: data.total })
       } catch (error) {
         if (options?.signal?.aborted) return
         if (error instanceof DOMException && error.name === 'AbortError') {
@@ -136,7 +153,7 @@ const GalleryList = () => {
         }
       }
     },
-    [fetchGalleryPage, galleryPagination.page, isIncrementalMode]
+    [fetchGalleryPage, galleryPagination.page, isIncrementalMode, scope]
   )
 
   const handleRetry = () => {
@@ -208,91 +225,122 @@ const GalleryList = () => {
     fetchGalleryAccess()
   }, [])
 
+  const tagPanelProps = {
+    tags,
+    value: filter,
+    onToggleTag: tagFilter.toggleTag,
+    onModeChange: tagFilter.setMode,
+    onClear: tagFilter.clear,
+  }
+  const hasActiveTagFilter = filter.tags.length > 0
+
   return (
     <ListPageLoadingBoundary variant="gallery" isInitialLoading={galleryState.isInitialLoading}>
       <div className="mobile-page-shell">
         <div className="mobile-page-container mobile-page-container--grouped gallery-page">
-          <header className="mobile-inset mobile-page-header">
+          <header className="mobile-inset mobile-page-header grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 md:block">
             <div className="mobile-page-titlebar">
               <h1 className="mobile-page-title mobile-page-icon-title">
                 <ImageIcon aria-hidden="true" />
                 画廊
               </h1>
-              <div className="mobile-action-row">
-                {galleryState.isPending && <Spinner size="sm" label="图集刷新中" />}
-                <ViewModeSelector
-                  value={viewMode}
-                  onChange={(mode) => void setScopedViewMode('gallery', mode)}
-                  size="sm"
-                />
-                {canUpload && (
-                  <LinkButton
-                    to="/gallery/new"
-                    state={{ editorBackground: location }}
-                    leftIcon={<Plus size={15} aria-hidden="true" />}
-                  >
-                    上传图集
-                  </LinkButton>
-                )}
-              </div>
+              {galleryState.isPending && <Spinner size="sm" label="图集刷新中" />}
             </div>
+            <MobileTagFilters scopeKey="gallery" {...tagPanelProps} />
           </header>
 
-          <ListPageContentState
-            hasItems={galleryState.hasItems}
-            isPending={galleryState.isPending}
-            error={galleryState.error}
-            onRetry={galleryState.retry}
-            staleDescription="当前图集可能不是最新内容。"
-            empty={
-              <div className="border-y border-[var(--book-ink-line)] py-20 text-center">
-                <ImageIcon size={48} className="mx-auto mb-6 text-border" />
-                <p className="text-[0.9375rem] tracking-[0.08em] text-text-muted">
-                  暂无图集，快来上传吧！
-                </p>
-              </div>
-            }
-          >
-            <>
-              <div className={getBrowseListClassName(viewMode, 'gallery-large-grid')}>
-                {visibleGalleries.map((gallery, index) => (
-                  <GalleryCard
-                    key={gallery.id}
-                    gallery={gallery}
-                    viewMode={viewMode}
-                    priority={index < 3}
+          <div className="mobile-detail-grid">
+            <div className="min-w-0">
+              <div className="mobile-inset mobile-filterbar justify-end">
+                <div className="mobile-filter-actions">
+                  <ViewModeSelector
+                    value={viewMode}
+                    onChange={(mode) => void setScopedViewMode('gallery', mode)}
+                    size="sm"
                   />
-                ))}
+                  {canUpload && (
+                    <LinkButton
+                      to="/gallery/new"
+                      state={{ editorBackground: location }}
+                      leftIcon={<Plus size={15} aria-hidden="true" />}
+                    >
+                      上传图集
+                    </LinkButton>
+                  )}
+                </div>
               </div>
-              {isIncrementalMode ? (
-                <IncrementalLoadFooter
-                  hasMore={incrementalList.hasMore}
-                  loading={incrementalList.loadingMore}
-                  total={visibleTotal || 0}
-                  pageSize={pageSize}
-                  loaded={visibleGalleries.length}
-                  onLoadMore={incrementalList.loadMore}
-                  sentinelRef={incrementalList.sentinelRef}
-                  error={
-                    galleryState.loadMoreError
-                      ? getErrorMessage(galleryState.loadMoreError, '加载失败，请重试')
-                      : undefined
-                  }
-                  onRetry={galleryState.retry}
-                />
-              ) : galleryPagination.hasMultiplePages ? (
-                <Pagination
-                  page={galleryPagination.page}
-                  totalPages={galleryPagination.totalPages}
-                  onPageChange={galleryPagination.handlePageChange}
-                  pageSize={galleryPagination.pageSize}
-                  onPageSizeChange={galleryPagination.handlePageSizeChange}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  showPageSizeSelector
-                />
-              ) : null}
-            </>
-          </ListPageContentState>
+
+              <ListPageContentState
+                hasItems={galleryState.hasItems}
+                isPending={galleryState.isPending}
+                error={galleryState.error}
+                onRetry={galleryState.retry}
+                staleDescription="当前图集可能不是最新内容。"
+                empty={
+                  <EmptyState
+                    className="border-y border-[var(--book-ink-line)] py-20"
+                    icon={<ImageIcon size={48} className="text-border" aria-hidden="true" />}
+                    title={hasActiveTagFilter ? '当前筛选条件下暂无图集' : '暂无图集，快来上传吧！'}
+                    action={
+                      hasActiveTagFilter ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={tagFilter.clear}
+                        >
+                          清空筛选
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                }
+              >
+                <>
+                  <div className={getBrowseListClassName(viewMode, 'gallery-large-grid')}>
+                    {visibleGalleries.map((gallery, index) => (
+                      <GalleryCard
+                        key={gallery.id}
+                        gallery={gallery}
+                        viewMode={viewMode}
+                        priority={index < 3}
+                      />
+                    ))}
+                  </div>
+                  {isIncrementalMode ? (
+                    <IncrementalLoadFooter
+                      hasMore={incrementalList.hasMore}
+                      loading={incrementalList.loadingMore}
+                      total={visibleTotal || 0}
+                      pageSize={pageSize}
+                      loaded={visibleGalleries.length}
+                      onLoadMore={incrementalList.loadMore}
+                      sentinelRef={incrementalList.sentinelRef}
+                      error={
+                        galleryState.loadMoreError
+                          ? getErrorMessage(galleryState.loadMoreError, '加载失败，请重试')
+                          : undefined
+                      }
+                      onRetry={galleryState.retry}
+                    />
+                  ) : galleryPagination.hasMultiplePages ? (
+                    <Pagination
+                      page={galleryPagination.page}
+                      totalPages={galleryPagination.totalPages}
+                      onPageChange={galleryPagination.handlePageChange}
+                      pageSize={galleryPagination.pageSize}
+                      onPageSizeChange={galleryPagination.handlePageSizeChange}
+                      pageSizeOptions={PAGE_SIZE_OPTIONS}
+                      showPageSizeSelector
+                    />
+                  ) : null}
+                </>
+              </ListPageContentState>
+            </div>
+            <aside className="mobile-detail-aside hidden md:block">
+              <TagFilterPanel {...tagPanelProps} />
+            </aside>
+          </div>
         </div>
       </div>
     </ListPageLoadingBoundary>

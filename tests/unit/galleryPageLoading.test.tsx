@@ -74,6 +74,9 @@ const configureApi = (galleryRequest: Promise<GalleryResponse>) => {
     if (path === '/api/config/gallery-access') {
       return Promise.resolve({ adminOnly: false }) as never
     }
+    if (path === '/api/galleries/tags') {
+      return Promise.resolve({ tags: [] }) as never
+    }
     return Promise.reject(new Error(`unexpected apiGet path: ${path}`)) as never
   })
 }
@@ -118,6 +121,9 @@ describe('画廊列表加载状态', () => {
     mockedApiGet.mockImplementation((path: string) => {
       if (path === '/api/config/gallery-access') {
         return Promise.resolve({ adminOnly: false }) as never
+      }
+      if (path === '/api/galleries/tags') {
+        return Promise.resolve({ tags: [] }) as never
       }
       if (path === '/api/galleries') {
         attempts += 1

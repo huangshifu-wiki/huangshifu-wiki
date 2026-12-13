@@ -11,10 +11,16 @@ import { MusicProvider } from '../../src/context/MusicContext'
 import { ToastProvider } from '../../src/components/Toast'
 import { createLocalApi } from './localApi'
 
-export type FilterResource = 'music' | 'albums' | 'events' | 'videos'
+export type FilterResource = 'music' | 'albums' | 'events' | 'videos' | 'galleries'
 
 export function filterRows(resource: FilterResource) {
-  const label = { music: '歌曲', albums: '专辑', events: '游记', videos: '视频' }[resource]
+  const label = {
+    music: '歌曲',
+    albums: '专辑',
+    events: '游记',
+    videos: '视频',
+    galleries: '图集',
+  }[resource]
   return [['古风'], ['现场'], ['古风', '现场'], []].map((tags, index) => ({
     id: `${resource}-${index}`,
     docId: `${resource}-${index}`,
@@ -38,6 +44,14 @@ export function filterRows(resource: FilterResource) {
       platforms: [{ label: 'B站', url: '' }],
       videoTime: '2025-05-01',
     }),
+    ...(resource === 'galleries' && {
+      description: '',
+      authorUid: 'user-1',
+      authorName: '作者',
+      images: [],
+      status: 'published',
+      published: true,
+    }),
   }))
 }
 
@@ -53,7 +67,13 @@ export function filterResponse(resource: FilterResource, url: string) {
   )
   const page = Number(query.get('page') || 1)
   const limit = Number(query.get('limit') || 50)
-  const key = { music: 'songs', albums: 'albums', events: 'events', videos: 'videos' }[resource]
+  const key = {
+    music: 'songs',
+    albums: 'albums',
+    events: 'events',
+    videos: 'videos',
+    galleries: 'galleries',
+  }[resource]
   return {
     [key]: rows.slice((page - 1) * limit, page * limit),
     total: rows.length,
@@ -68,7 +88,8 @@ export async function createTagFilterApi() {
   const api = await createLocalApi()
   api.json('/api/auth/me', { user: null })
   api.json('/api/videos/platforms', { platforms: ['B站'] })
-  for (const resource of ['music', 'albums', 'events', 'videos'] as const) {
+  api.json('/api/config/gallery-access', { adminOnly: false })
+  for (const resource of ['music', 'albums', 'events', 'videos', 'galleries'] as const) {
     api.json(`/api/${resource}/tags`, { tags: ['古风', '现场'] })
     api.handlers.set(`/api/${resource}`, (req, res) => {
       res.end(JSON.stringify(filterResponse(resource, req.url!)))

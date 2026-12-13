@@ -5,6 +5,7 @@ import { clearApiCache } from '../../src/lib/apiClient'
 import { resetAuthStateForTests } from '../../src/lib/auth'
 import { writeStoredPreferences } from '../../src/lib/theme'
 import Events from '../../src/pages/Events'
+import Gallery from '../../src/pages/Gallery'
 import Music from '../../src/pages/Music'
 import Videos from '../../src/pages/Videos'
 import { deferred } from '../setup/deferred'
@@ -74,6 +75,24 @@ const cases = [
     refresh: '音乐刷新中',
     empty: '暂无专辑，快去创建吧',
     item: '专辑',
+  },
+  {
+    Page: Gallery,
+    entry: '/gallery?tag=旧标签',
+    resource: 'galleries',
+    listLoadMode: 'pagination',
+    refresh: '图集刷新中',
+    empty: '当前筛选条件下暂无图集',
+    item: '图集',
+  },
+  {
+    Page: Gallery,
+    entry: '/gallery?tag=旧标签',
+    resource: 'galleries',
+    listLoadMode: 'incremental',
+    refresh: '图集刷新中',
+    empty: '当前筛选条件下暂无图集',
+    item: '图集',
   },
 ] as const
 

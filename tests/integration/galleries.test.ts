@@ -294,4 +294,57 @@ describe('Galleries API eventDate handling', () => {
     expect(authenticatedResponse.body.tags).not.toContain('他人画廊草稿标签')
     expect(authenticatedResponse.body.tags).not.toContain('删除画廊标签')
   })
+
+  it('supports tag filtering with any/all modes, length validation, and isolated public cache', async () => {
+    const uniqueTagA = `画廊筛选A_${Date.now()}`
+    const uniqueTagB = `画廊筛选B_${Date.now()}`
+
+    const [onlyA, onlyB, bothAB] = await Promise.all([
+      createTestGallery({
+        title: `${GALLERY_TITLE_PREFIX} Tag Only A`,
+        authorUid: adminUser.user.uid,
+      }),
+      createTestGallery({
+        title: `${GALLERY_TITLE_PREFIX} Tag Only B`,
+        authorUid: adminUser.user.uid,
+      }),
+      createTestGallery({
+        title: `${GALLERY_TITLE_PREFIX} Tag Both AB`,
+        authorUid: adminUser.user.uid,
+      }),
+    ])
+
+    await Promise.all([
+      prisma.gallery.update({ where: { id: onlyA.id }, data: { tags: [uniqueTagA] } }),
+      prisma.gallery.update({ where: { id: onlyB.id }, data: { tags: [uniqueTagB] } }),
+      prisma.gallery.update({
+        where: { id: bothAB.id },
+        data: { tags: [uniqueTagA, uniqueTagB] },
+      }),
+    ])
+
+    // 先触发无筛选公开缓存，验证后续带标签查询不会误命中全量缓存
+    const unfiltered = await request(app).get('/api/galleries').query({ limit: 50 })
+    expect(unfiltered.status).toBe(200)
+
+    const anyMode = await request(app)
+      .get('/api/galleries')
+      .query({ tag: [uniqueTagA, uniqueTagB], tagMode: 'any', limit: 50 })
+    expect(anyMode.status).toBe(200)
+    const anyIds = (anyMode.body.galleries as Array<{ id: string }>).map((item) => item.id)
+    expect(anyIds).toEqual(expect.arrayContaining([onlyA.id, onlyB.id, bothAB.id]))
+    expect(anyIds).toHaveLength(3)
+
+    const allMode = await request(app)
+      .get('/api/galleries')
+      .query({ tag: [uniqueTagA, uniqueTagB], tagMode: 'all', limit: 50 })
+    expect(allMode.status).toBe(200)
+    const allIds = (allMode.body.galleries as Array<{ id: string }>).map((item) => item.id)
+    expect(allIds).toEqual([bothAB.id])
+
+    const tooLong = await request(app)
+      .get('/api/galleries')
+      .query({ tag: ['长'.repeat(51)] })
+    expect(tooLong.status).toBe(400)
+  })
 })

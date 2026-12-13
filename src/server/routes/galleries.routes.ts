@@ -38,8 +38,10 @@ import {
   allocateNumericSlug,
   isNumericSlug,
   fetchVisibleTagSuggestions,
+  buildTagFilterWhere,
 } from '../utils'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
+import { normalizeTagFilter } from '../../lib/tagFilters'
 import { enqueueGalleryImageEmbeddings } from '../vector/embeddingSync'
 import { prisma } from '../prisma'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
@@ -360,14 +362,24 @@ router.get(
     try {
       const { limit, page, offset: skip } = parsePagination(req.query)
       const refreshThumbnails = parseBoolean(req.query.refreshThumbnails, false)
+      const filter = normalizeTagFilter(req.query.tag, req.query.tagMode)
+
+      if (filter.tags.some((tag) => tag.length > CONTENT_LIMITS.gallery.tag)) {
+        res.status(400).json({ error: `标签不能超过${CONTENT_LIMITS.gallery.tag}个字符` })
+        return
+      }
 
       const where = {
         status: 'published' as ContentStatus,
         deletedAt: null,
+        ...buildTagFilterWhere(filter),
       }
 
-      if (!req.authUser && !refreshThumbnails) {
-        const cacheKey = `gallery_list_public:${page}:${limit}`
+      const cacheKey = !req.authUser
+        ? `gallery_list_public:${page}:${limit}:${JSON.stringify([filter.tags, filter.mode])}`
+        : null
+
+      if (cacheKey && !refreshThumbnails) {
         const cached = enhancedCache.get(cacheKey)
         if (cached) {
           res.json(cached)
@@ -400,8 +412,7 @@ router.get(
         ...createPaginationMeta(total, page, limit, galleries.length),
       }
 
-      if (!req.authUser) {
-        const cacheKey = `gallery_list_public:${page}:${limit}`
+      if (cacheKey) {
         enhancedCache.set(cacheKey, result, 120)
       }
 
