@@ -79,7 +79,6 @@
     "axios": "^1.22.0",
     "bcryptjs": "^2.4.3",
     "blurhash": "^2.0.5",
-    "cheerio": "^1.2.0",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -175,7 +174,7 @@
     "brace-expansion": "5.0.12",
     "effect": "3.22.6",
     "form-data": "4.0.6",
-    "protobufjs": "7.6.5",
+    "protobufjs": "7.6.6",
     "adm-zip": "$adm-zip",
     "deepmerge-ts": "8.0.0",
     "tar": "7.5.22",
@@ -185,8 +184,8 @@
     "@qdrant/js-client-rest": {
       "undici": "^6.28.1"
     },
-    "cheerio": {
-      "undici": "^7.30.0"
+    "prisma": {
+      "mysql2": "3.25.0"
     },
     "jsdom": {
       "undici": "^7.30.0"
