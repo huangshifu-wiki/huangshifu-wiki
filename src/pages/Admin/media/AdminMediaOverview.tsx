@@ -142,11 +142,14 @@ export const AdminMediaOverview: React.FC = () => {
       data.relations.unboundMediaAssets +
       data.relations.legacyUrlOnlyRecords +
       data.relations.remoteCandidates
+    const remoteCleanupCount =
+      data.cleanup.s3ObjectsPendingManualCleanup + data.cleanup.externalObjectsPendingManualCleanup
     const cleanupAttentionCount =
       data.cleanup.cleanupCandidates +
       data.cleanup.totalOrphanFiles +
       data.cleanup.expiredUploadSessions +
-      data.cleanup.retiredMediaReady
+      data.cleanup.retiredMediaReady +
+      remoteCleanupCount
     return {
       totalVariantItems,
       totalVariantMissing,
@@ -156,6 +159,7 @@ export const AdminMediaOverview: React.FC = () => {
       orphanVariantTotal,
       relationIssueTotal,
       cleanupAttentionCount,
+      remoteCleanupCount,
     }
   }, [data])
 
@@ -241,6 +245,7 @@ export const AdminMediaOverview: React.FC = () => {
     orphanVariantTotal,
     relationIssueTotal,
     cleanupAttentionCount,
+    remoteCleanupCount,
   } = aggregated
 
   return (
@@ -459,10 +464,10 @@ export const AdminMediaOverview: React.FC = () => {
           actionTo="/admin/media/cleanup"
           actionLabel="前往清理与回收"
           secondaryAction={
-            data.cleanup.externalObjectsPendingManualCleanup > 0
+            remoteCleanupCount > 0
               ? {
                   to: '/admin/media/cleanup?tab=lifecycle',
-                  label: `${data.cleanup.externalObjectsPendingManualCleanup} 个外链待手动清理`,
+                  label: `${remoteCleanupCount} 个远端对象待手动清理`,
                 }
               : undefined
           }

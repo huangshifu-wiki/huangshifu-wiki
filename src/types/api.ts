@@ -258,6 +258,19 @@ export interface ImagePreference {
   fallback: boolean
 }
 
+export interface ImageSyncTask {
+  id: string
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+  strategy: 's3' | 'external'
+  total: number
+  processed: number
+  succeeded: number
+  failed: number
+  errors: string[]
+  progress: number
+  completedAt?: string
+}
+
 export type MediaHealthScanMode = 'strict' | 'business'
 
 export type MediaHealthRecordType = 'mediaAsset' | 'imageMap'
@@ -312,6 +325,7 @@ export interface ImageMapListItem {
   localUrl: string
   externalUrl?: string | null
   s3Url?: string | null
+  s3Key?: string | null
   thumbnailUrl?: string | null
   storageType?: 'local' | 's3' | 'external'
   blurhash?: string | null
@@ -454,17 +468,10 @@ export interface RuntimeAdminConfig {
   s3PublicBucketName: string
   s3PublicBucketRegion: string
   s3PublicBucketPrefix: string
-  s3PrivateBucketName: string
-  s3PrivateBucketRegion: string
   s3EndpointUrl: string
   s3ForcePathStyle: boolean
-  s3SslEnabled: boolean
-  s3SignatureVersion: string
   s3PublicDomain: string
   s3DefaultAcl: string
-  s3ExpiresIn: number
-  s3MaxFileSize: number
-  s3AllowedContentTypes: string
   s3EnableMd5Verification: boolean
   qdrantUrl: string
   qdrantCollection: string
@@ -1231,12 +1238,14 @@ export interface MediaLifecycleOverview {
     url: string
     retiredAt: string
   }>
+  s3ObjectsPendingManualCleanup: Array<{ id: string; object: string }>
   summary: {
     expiredUploadSessions: number
     retiredMediaTotal: number
     retiredMediaReady: number
     retiredMediaInGrace: number
     externalObjectsPendingManualCleanup: number
+    s3ObjectsPendingManualCleanup: number
   }
 }
 
@@ -1247,6 +1256,7 @@ export interface MediaLifecycleRunStepResult {
   failed: number
   errors: string[]
   externalObjectsPendingManualCleanup: string[]
+  s3ObjectsPendingManualCleanup: string[]
 }
 
 export interface MediaLifecycleRunResponse {
@@ -1292,6 +1302,7 @@ export interface MediaOverviewData {
     retiredMediaReady: number
     retiredMediaInGrace: number
     externalObjectsPendingManualCleanup: number
+    s3ObjectsPendingManualCleanup: number
   }
   disk: {
     status: 'healthy' | 'warning' | 'critical'

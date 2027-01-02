@@ -147,6 +147,18 @@ export function invalidateMusicContentCaches() {
   enhancedCache.invalidateByPrefix('album_list:')
   enhancedCache.invalidateByPrefix('search:')
 }
+let mediaDeliveryCacheGeneration = 0
+
+export function getMediaDeliveryCacheGeneration() {
+  return mediaDeliveryCacheGeneration
+}
+
+export function invalidateMediaDeliveryCaches() {
+  // Generation is part of public media cache keys, so an in-flight request
+  // cannot repopulate the currently visible cache with an earlier URL.
+  mediaDeliveryCacheGeneration++
+}
+
 export function invalidateTicketListingCaches() {
   enhancedCache.invalidateByPrefix('ticket_listing_list:')
 }

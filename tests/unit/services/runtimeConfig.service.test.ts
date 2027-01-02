@@ -47,17 +47,15 @@ describe('normalizeRuntimeConfigUpdate', () => {
 
   it('数字字段越界时 clamp 到约束范围', () => {
     const result = normalizeRuntimeConfigUpdate({
-      s3ExpiresIn: 999999,
-      s3MaxFileSize: 0,
+      uploadSessionTtlMinutes: 999999,
       lskyTimeout: 50,
     })
-    expect(result.s3ExpiresIn).toBe(86400)
-    expect(result.s3MaxFileSize).toBe(1)
+    expect(result.uploadSessionTtlMinutes).toBe(1440)
     expect(result.lskyTimeout).toBe(1000)
   })
 
   it('拒绝类型非法的数字字段', () => {
-    expect(() => normalizeRuntimeConfigUpdate({ s3ExpiresIn: 'fast' })).toThrow(
+    expect(() => normalizeRuntimeConfigUpdate({ lskyTimeout: 'fast' })).toThrow(
       RuntimeConfigValidationError
     )
   })
@@ -79,11 +77,7 @@ describe('normalizeRuntimeConfigUpdate', () => {
 
   it('枚举字段接受合法值并拒绝越界值', () => {
     expect(normalizeRuntimeConfigUpdate({ logLevel: 'debug' }).logLevel).toBe('debug')
-    expect(normalizeRuntimeConfigUpdate({ s3SignatureVersion: 'v4' }).s3SignatureVersion).toBe('v4')
     expect(() => normalizeRuntimeConfigUpdate({ logLevel: 'verbose' })).toThrow(
-      RuntimeConfigValidationError
-    )
-    expect(() => normalizeRuntimeConfigUpdate({ s3SignatureVersion: 'v2' })).toThrow(
       RuntimeConfigValidationError
     )
   })

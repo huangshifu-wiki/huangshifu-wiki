@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { uploadsDir } from './config'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
+import { putS3File } from '../s3/s3Service'
 import { parseInteger } from './parsers'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import {
@@ -151,58 +152,15 @@ export async function safeDeleteUploadFileByStorageKey(storageKey: string): Prom
 
 // ─── 存储上传（S3 / Superbed）────────────────────────────────────────
 
-let s3ModuleCache: {
-  s3Service: typeof import('../s3/s3Service')
-  clientS3: typeof import('@aws-sdk/client-s3')
-} | null = null
-
-async function getS3Modules() {
-  if (!s3ModuleCache) {
-    s3ModuleCache = await Promise.all([
-      import('../s3/s3Service'),
-      import('@aws-sdk/client-s3'),
-    ]).then(([s3Service, clientS3]) => ({ s3Service, clientS3 }))
-  }
-  return s3ModuleCache
-}
-
 export async function uploadFileToS3(
   filePath: string,
   objectKey: string,
-  contentType: string
-): Promise<{ success: boolean; url?: string; error?: string }> {
+  contentType: string,
+  options?: { fullKey: boolean }
+): Promise<{ success: true; key: string; url: string } | { success: false; error: string }> {
   try {
-    const { getS3ClientWrite, getPublicConfig } = (await getS3Modules()).s3Service
-    const { PutObjectCommand } = (await getS3Modules()).clientS3
-
-    const s3Client = getS3ClientWrite()
-    const config = getPublicConfig()
-
-    if (!config.enabled) {
-      return { success: false, error: 'S3 not enabled' }
-    }
-
-    const fileBuffer = await fs.promises.readFile(filePath)
-
-    const s3Key = config.prefix ? `${config.prefix}${objectKey}` : objectKey
-
-    await s3Client.send(
-      new PutObjectCommand({
-        Bucket: config.bucket,
-        Key: s3Key,
-        Body: fileBuffer,
-        ContentType: contentType,
-      }),
-      { requestTimeout: 10000 }
-    )
-
-    // URL 中的 key 需要编码
-    const encodedKeyForUrl = encodeURIComponent(s3Key).replace(/%2F/g, '/')
-    const url = config.publicDomain
-      ? `${config.publicDomain}/${encodedKeyForUrl}`
-      : `${config.endpoint}/${config.bucket}/${encodedKeyForUrl}`
-
-    return { success: true, url }
+    const result = await putS3File(filePath, objectKey, contentType, options?.fullKey ?? false)
+    return { success: true, ...result }
   } catch (error) {
     console.error('[S3 Upload] Error:', error)
     return {

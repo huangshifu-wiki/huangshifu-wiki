@@ -50,10 +50,11 @@ import {
   apiPatch,
   apiPost,
   invalidateApiCacheByPrefix,
+  invalidateMusicApiCaches,
 } from '../../../lib/apiClient'
 import { formatDateTime } from '../../../lib/dateUtils'
 import { getApiErrorMessage, getErrorMessage } from '../../../lib/errorHandler'
-import { clearImagePreferenceCache } from '../../../services/imageService'
+import { updateImagePreference } from '../../../services/imageService'
 import type {
   ApiSuccessResponse,
   CloudSyncAdminStats,
@@ -61,6 +62,7 @@ import type {
   ImageMapReferenceDetail,
   ImageMapStats,
   ImagePreference,
+  ImageSyncTask,
   VariantRebuildResponse,
 } from '../../../types/api'
 import { MediaPageHeader, NO_CACHE_OPTIONS, ReferenceBadgeList } from './mediaShared'
@@ -77,6 +79,30 @@ const STORAGE_STRATEGY_LABELS: Record<ImagePreference['strategy'], string> = {
 const STORAGE_STRATEGY_OPTIONS = Object.entries(STORAGE_STRATEGY_LABELS) as Array<
   [ImagePreference['strategy'], string]
 >
+
+const S3_SYNC_PATH = '/api/config/image-sync'
+const SYNC_STATUS_LABELS: Record<ImageSyncTask['status'], string> = {
+  pending: '排队中',
+  running: '同步中',
+  completed: '已完成',
+  failed: '任务失败',
+  cancelled: '已取消',
+}
+
+function isSyncActive(task: ImageSyncTask | null) {
+  return (
+    task?.status === 'pending' ||
+    task?.status === 'running' ||
+    (task?.status === 'cancelled' && !task.completedAt)
+  )
+}
+
+function invalidateMediaDisplay() {
+  invalidateMusicApiCaches()
+  for (const prefix of ['/api/galleries', '/api/events', '/api/videos']) {
+    invalidateApiCacheByPrefix(prefix)
+  }
+}
 
 const STORAGE_OPTIONS: ReadonlyArray<{ value: StorageFilter; label: string }> = [
   { value: 'all', label: '全部存储' },
@@ -128,6 +154,10 @@ export const AdminMediaLibrary: React.FC = () => {
   const [batchToolsOpen, setBatchToolsOpen] = useState(false)
   const [batchBlurhashLoading, setBatchBlurhashLoading] = useState(false)
   const [batchS3Loading, setBatchS3Loading] = useState(false)
+  const [s3Task, setS3Task] = useState<ImageSyncTask | null>(null)
+  const [s3TaskError, setS3TaskError] = useState<string | null>(null)
+  const [s3TaskId, setS3TaskId] = useState<string | undefined>()
+  const [cancellingS3, setCancellingS3] = useState(false)
 
   const [importOpen, setImportOpen] = useState(false)
   const [importMode, setImportMode] = useState<'upsert' | 'update' | 'create'>('upsert')
@@ -202,7 +232,7 @@ export const AdminMediaLibrary: React.FC = () => {
   const fetchMeta = useCallback(async () => {
     const [statsRes, prefRes, cloudRes] = await Promise.allSettled([
       apiGet<ImageMapStats>('/api/image-maps/stats', undefined, NO_CACHE_OPTIONS),
-      apiGet<ImagePreference>('/api/config/image-preference'),
+      apiGet<ImagePreference>('/api/config/image-preference', undefined, NO_CACHE_OPTIONS),
       apiGet<ApiSuccessResponse<CloudSyncAdminStats>>(
         '/api/admin/media/cloud-sync/stats',
         undefined,
@@ -226,6 +256,42 @@ export const AdminMediaLibrary: React.FC = () => {
   useEffect(() => {
     void fetchMeta()
   }, [fetchMeta])
+
+  useEffect(() => {
+    if (!batchToolsOpen) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    let activeTaskSeen = false
+    const poll = async () => {
+      try {
+        const { task } = await apiGet<{ task: ImageSyncTask | null }>(
+          S3_SYNC_PATH,
+          s3TaskId ? { taskId: s3TaskId } : { strategy: 's3' },
+          NO_CACHE_OPTIONS,
+          controller.signal
+        )
+        if (controller.signal.aborted) return
+        setS3Task(task)
+        setS3TaskError(null)
+        if (isSyncActive(task)) {
+          activeTaskSeen = true
+          timer = window.setTimeout(() => void poll(), 1500)
+        } else if (task && (activeTaskSeen || s3TaskId)) {
+          invalidateMediaDisplay()
+          void refreshAll()
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setS3TaskError(getErrorMessage(error, '获取 S3 迁移进度失败'))
+        timer = window.setTimeout(() => void poll(), 4000)
+      }
+    }
+    void poll()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [batchToolsOpen, refreshAll, s3TaskId])
 
   const handleSearchSubmit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -340,31 +406,37 @@ export const AdminMediaLibrary: React.FC = () => {
   }
 
   const handleBatchMigrateS3 = async () => {
-    if (batchS3Loading) return
+    if (batchS3Loading || isSyncActive(s3Task)) return
     const confirmed = await dialog.confirm({
       title: '批量迁移本地图片至 S3',
-      message: '将最多读取 100 张尚未上传 S3 的本地图片并上传至已配置的 S3 存储桶。确认继续吗？',
+      message:
+        '后台将把尚未同步的原图、1080h 变体和音乐封面缩略图上传至 S3。可以关闭此窗口，任务将继续运行。',
       confirmText: '开始迁移',
       variant: 'warning',
     })
     if (!confirmed) return
     setBatchS3Loading(true)
     try {
-      const res = await apiPost<{
-        success: boolean
-        total: number
-        processed: number
-        failed: number
-        message?: string
-      }>('/api/image-maps/migrate-to-s3?limit=100', {})
-      show(res.message || `S3 迁移完成：成功 ${res.processed} 张，失败 ${res.failed} 张`, {
-        variant: res.failed > 0 ? 'warning' : 'success',
+      const { task } = await apiPost<{ task: Pick<ImageSyncTask, 'id'> }>(S3_SYNC_PATH, {
+        strategy: 's3',
       })
-      await refreshAll()
+      setS3TaskId(task.id)
     } catch (error) {
-      show(getErrorMessage(error, '迁移到 S3 失败'), { variant: 'error' })
+      show(getErrorMessage(error, '启动 S3 迁移失败'), { variant: 'error' })
     } finally {
       setBatchS3Loading(false)
+    }
+  }
+
+  const handleCancelS3 = async () => {
+    if (!s3Task || cancellingS3) return
+    setCancellingS3(true)
+    try {
+      await apiDelete(`${S3_SYNC_PATH}/${encodeURIComponent(s3Task.id)}`)
+    } catch (error) {
+      show(getErrorMessage(error, '取消 S3 迁移失败'), { variant: 'error' })
+    } finally {
+      setCancellingS3(false)
     }
   }
 
@@ -400,20 +472,23 @@ export const AdminMediaLibrary: React.FC = () => {
       let items: unknown[]
       try {
         const parsed = JSON.parse(importText)
-        items = Array.isArray(parsed) ? parsed : [parsed]
+        items = Array.isArray(parsed) ? parsed : (parsed?.items ?? [parsed])
       } catch {
-        const lines = importText.trim().split('\n')
-        items = lines.map((line) => {
-          const parts = line.split(',').map((p) => p.trim().replace(/^"|"$/g, ''))
-          return {
-            id: parts[0],
-            md5: parts[1],
-            localUrl: parts[2],
-            s3Url: parts[3] || undefined,
-            externalUrl: parts[4] || undefined,
-            storageType: (parts[5] as 'local' | 's3' | 'external') || undefined,
-          }
-        })
+        const rows = importText
+          .trim()
+          .split(/\r?\n/)
+          .map((line) =>
+            [...line.matchAll(/(?:^|,)[\t ]*(?:"((?:[^"]|"")*)"|([^",]*?))[\t ]*(?=,|$)/g)].map(
+              ([, quoted, unquoted]) => quoted?.replaceAll('""', '"') ?? unquoted
+            )
+          )
+        const columns =
+          rows[0]?.[0] === 'id' && rows[0]?.[1] === 'md5'
+            ? rows.shift()!
+            : ['id', 'md5', 'localUrl', 's3Url', 'externalUrl', 'storageType', 's3Key']
+        items = rows.map((row) =>
+          Object.fromEntries(columns.map((name, index) => [name, row[index] || undefined]))
+        )
       }
       const response = await apiPost<{ success: number; failed: number; errors: string[] }>(
         '/api/image-maps/import',
@@ -445,6 +520,7 @@ export const AdminMediaLibrary: React.FC = () => {
           localUrl: editingImage.localUrl || null,
           externalUrl: editingImage.externalUrl || null,
           s3Url: editingImage.s3Url || null,
+          s3Key: editingImage.s3Key || null,
           storageType: editingImage.storageType,
         }
       )
@@ -482,8 +558,9 @@ export const AdminMediaLibrary: React.FC = () => {
     if (savingPreference) return
     setSavingPreference(true)
     try {
-      await apiPatch('/api/config/image-preference', preference)
-      clearImagePreferenceCache()
+      const result = await updateImagePreference(preference)
+      setPreference(result.preference)
+      invalidateMediaDisplay()
       setPreferenceOpen(false)
       show('图片加载策略已保存', { variant: 'success' })
     } catch (error) {
@@ -590,7 +667,7 @@ export const AdminMediaLibrary: React.FC = () => {
           </div>
           {cloudSync.s3Enabled && cloudSync.pendingS3Migration > 0 && (
             <Button variant="ghost" size="sm" type="button" onClick={() => setBatchToolsOpen(true)}>
-              还有 {cloudSync.pendingS3Migration} 张待迁移 S3
+              还有 {cloudSync.pendingS3Migration} 张原图待迁移 S3
             </Button>
           )}
         </Panel>
@@ -999,7 +1076,17 @@ export const AdminMediaLibrary: React.FC = () => {
                   id="edit-img-s3"
                   value={editingImage.s3Url || ''}
                   placeholder="https://cdn.example.com/..."
-                  onChange={(e) => setEditingImage({ ...editingImage, s3Url: e.target.value })}
+                  onChange={(e) =>
+                    setEditingImage({ ...editingImage, s3Url: e.target.value, s3Key: null })
+                  }
+                />
+              </Field>
+              <Field label="S3 完整对象键" controlId="edit-img-s3-key">
+                <Input
+                  id="edit-img-s3-key"
+                  value={editingImage.s3Key || ''}
+                  placeholder="例如 public/image-maps/example.webp"
+                  onChange={(e) => setEditingImage({ ...editingImage, s3Key: e.target.value })}
                 />
               </Field>
               <Field label="外部图床 URL" controlId="edit-img-external">
@@ -1107,7 +1194,13 @@ export const AdminMediaLibrary: React.FC = () => {
       </Dialog>
 
       {/* 批处理与导入导出弹窗 */}
-      <Dialog open={batchToolsOpen} onOpenChange={setBatchToolsOpen}>
+      <Dialog
+        open={batchToolsOpen}
+        onOpenChange={(open) => {
+          setBatchToolsOpen(open)
+          if (!open) setS3TaskId(undefined)
+        }}
+      >
         <DialogContent
           title="批处理与导入导出"
           description="执行批量 Blurhash 补全、S3 迁移或导出/导入图片映射表。"
@@ -1141,11 +1234,13 @@ export const AdminMediaLibrary: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-sm font-semibold text-text-primary">批量迁移本地图片到 S3</h4>
                 <Badge variant={cloudSync?.s3Enabled ? 'primary' : 'neutral'}>
-                  {cloudSync?.s3Enabled ? `待迁移 ${cloudSync.pendingS3Migration} 张` : 'S3 未启用'}
+                  {cloudSync?.s3Enabled
+                    ? `待迁移原图 ${cloudSync.pendingS3Migration} 张`
+                    : 'S3 未启用'}
                 </Badge>
               </div>
               <p className="text-xs text-text-muted">
-                将尚未同步至 S3 的本地原图批量上传至已配置的对象存储桶，每批最多 100 张。
+                在后台同步缺少 S3 副本的原图、1080h 变体和音乐封面缩略图。
               </p>
               <Button
                 variant="secondary"
@@ -1153,12 +1248,64 @@ export const AdminMediaLibrary: React.FC = () => {
                 type="button"
                 leftIcon={<Cloud size={14} />}
                 loading={batchS3Loading}
-                loadingText="迁移中…"
-                disabled={!cloudSync?.s3Enabled}
+                loadingText="正在启动…"
+                disabled={!cloudSync?.s3Enabled || isSyncActive(s3Task)}
                 onClick={() => void handleBatchMigrateS3()}
               >
-                迁移这一批到 S3
+                启动 S3 迁移
               </Button>
+              {s3Task && (
+                <div className="space-y-2">
+                  <div
+                    className="flex flex-wrap justify-between gap-2 text-sm text-text-primary"
+                    aria-live="polite"
+                  >
+                    <span>
+                      {s3Task.status === 'cancelled' && !s3Task.completedAt
+                        ? '正在取消'
+                        : SYNC_STATUS_LABELS[s3Task.status]}{' '}
+                      · {s3Task.processed} / {s3Task.total}
+                    </span>
+                    <span>
+                      成功 {s3Task.succeeded} · 失败 {s3Task.failed}
+                    </span>
+                  </div>
+                  <div
+                    className="h-1.5 overflow-hidden rounded-full bg-surface"
+                    role="progressbar"
+                    aria-label="S3 迁移进度"
+                    aria-valuenow={s3Task.progress}
+                  >
+                    <div
+                      className="h-full rounded-full bg-brand-gold transition-all"
+                      style={{ width: `${s3Task.progress}%` }}
+                    />
+                  </div>
+                  {s3Task.errors.length > 0 && (
+                    <ul className="max-h-36 list-disc overflow-auto ps-5 text-xs text-text-muted">
+                      {s3Task.errors.map((error, index) => (
+                        <li key={index}>{error}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {(s3Task.status === 'running' || s3Task.status === 'pending') && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      loading={cancellingS3}
+                      onClick={() => void handleCancelS3()}
+                    >
+                      取消迁移
+                    </Button>
+                  )}
+                </div>
+              )}
+              {s3TaskError && (
+                <p role="alert" className="text-xs text-text-muted">
+                  {s3TaskError}
+                </p>
+              )}
             </div>
 
             <div className="rounded border border-border bg-surface-alt p-4 space-y-3">
@@ -1204,7 +1351,7 @@ export const AdminMediaLibrary: React.FC = () => {
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent
           title="批量导入图片映射"
-          description="支持粘贴 JSON 数组或 CSV 行（id,md5,localUrl,s3Url,externalUrl,storageType）。"
+          description="支持粘贴 JSON 数组或 CSV 行（id,md5,localUrl,s3Url,externalUrl,storageType,s3Key）。"
           maxWidthClassName="max-w-2xl"
         >
           <div className="space-y-4">

@@ -8,6 +8,7 @@
  * 4. 详细统计报告
  */
 
+import type { ImageMap } from '@prisma/client'
 import { prisma } from '../prisma'
 import fs from 'fs'
 import path from 'path'
@@ -52,7 +53,11 @@ export class VariantCleanupService {
   /**
    * 清理指定 ImageMap 的所有变体文件
    */
-  async cleanupByImageMapId(imageMapId: string, trigger: CleanupTrigger): Promise<CleanupResult> {
+  async cleanupByImageMapId(
+    imageMapId: string,
+    trigger: CleanupTrigger,
+    snapshot?: Pick<ImageMap, 'thumbnailUrl' | 'variantStatus'>
+  ): Promise<CleanupResult> {
     const startTime = Date.now()
     const deletedFiles = []
     const errors = []
@@ -72,13 +77,12 @@ export class VariantCleanupService {
       }
 
       // 1. 查询 ImageMap 获取变体路径
-      const imageMap = await prisma.imageMap.findUnique({
-        where: { id: imageMapId },
-        select: {
-          thumbnailUrl: true,
-          variantStatus: true,
-        },
-      })
+      const imageMap =
+        snapshot ??
+        (await prisma.imageMap.findUnique({
+          where: { id: imageMapId },
+          select: { thumbnailUrl: true, variantStatus: true },
+        }))
 
       if (!imageMap) {
         if (trigger === CleanupTrigger.ON_DELETE || trigger === CleanupTrigger.SCHEDULED) {

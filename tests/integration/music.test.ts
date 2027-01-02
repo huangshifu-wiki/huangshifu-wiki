@@ -1164,7 +1164,8 @@ describe('Music API - 音乐接口测试', () => {
     )
   })
 
-  it('后台音乐列表返回歌曲描述与自定义平台链接', async () => {
+  it('后台音乐列表与公开搜索返回歌曲封面缩略图', async () => {
+    const thumbnailUrl = '/uploads/variants/song-cover-320.webp'
     const song = await prisma.musicTrack.create({
       data: {
         slug: nextTestNumericSlug(),
@@ -1172,6 +1173,14 @@ describe('Music API - 音乐接口测试', () => {
         artists: ['黄诗扶'],
         album: '',
         description: '后台列表应返回的歌曲描述',
+        covers: {
+          create: {
+            publicUrl: '/uploads/song-cover.webp',
+            storageKey: 'song-cover.webp',
+            thumbnailUrl,
+            isDefault: true,
+          },
+        },
         customPlatformLinks: [
           { label: '个人主页', url: 'https://example.com/huangshifu' },
         ] as unknown as Prisma.InputJsonValue,
@@ -1182,6 +1191,16 @@ describe('Music API - 音乐接口测试', () => {
     const row = response.body.data.find((item: { docId: string }) => item.docId === song.docId)
     expect(row).toBeTruthy()
     expect(row.description).toBe('后台列表应返回的歌曲描述')
+    expect(row.coverThumbnail).toBe(thumbnailUrl)
+    const search = await request(app)
+      .get('/api/search')
+      .query({ q: song.title, type: 'music' })
+      .expect(200)
+    expect(search.body.music.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ docId: song.docId, coverThumbnail: thumbnailUrl }),
+      ])
+    )
     expect(row.customPlatformLinks).toEqual([
       { label: '个人主页', url: 'https://example.com/huangshifu' },
     ])

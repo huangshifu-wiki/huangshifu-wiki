@@ -75,31 +75,49 @@ export const getBestImageFormat = async (): Promise<SupportedImageFormat> => {
   return 'jpeg'
 }
 
-/**
- * 将 URL 转换为指定格式的 URL
- * 支持在 URL 后添加格式参数或通过 CDN 转换
- */
+const transformCdnOrigins = new Set(
+  (import.meta.env?.VITE_IMAGE_TRANSFORM_CDN_ORIGINS ?? '')
+    .split(',')
+    .map((origin: string) => origin.trim().replace(/\/$/, '').toLowerCase())
+    .filter(Boolean)
+)
+const signedQueryKey =
+  /^(?:x-(?:amz|goog|oss|cos)-|q-sign-|(?:sig|signature|x-signature|auth_key|token|policy|key-pair-id)$)/i
+
+function getTransformableUrl(url: string): URL | null {
+  if (!transformCdnOrigins.size || !/^https?:\/\//i.test(url)) return null
+
+  try {
+    const parsed = new URL(url)
+    if (!transformCdnOrigins.has(parsed.origin) || !parsed.href.startsWith(`${parsed.origin}/`)) {
+      return null
+    }
+    for (const name of parsed.searchParams.keys()) {
+      if (signedQueryKey.test(name)) return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function setImageFormat(url: URL, format: SupportedImageFormat, quality: number): void {
+  url.searchParams.set('f', format)
+  url.searchParams.set('q', String(quality))
+}
+
+/** 仅为明确支持 f/q/w 参数的 CDN 修改未签名 URL。 */
 export const convertToFormat = (
   url: string,
   format: SupportedImageFormat,
   quality = 80
 ): string => {
-  // 仅对可拼接查询参数的资源 URL 做格式优化，避免破坏 blob/data 等本地预览地址
-  if (
-    format === 'jpeg' ||
-    url.startsWith('data:') ||
-    url.startsWith('blob:') ||
-    url.startsWith('file:')
-  ) {
-    return url
-  }
+  if (format === 'jpeg') return url
+  const parsed = getTransformableUrl(url)
+  if (!parsed) return url
 
-  // 检测 URL 是否已经有查询参数
-  const separator = url.includes('?') ? '&' : '?'
-
-  // 对于 S3 或其他支持格式转换的 CDN，添加格式参数
-  // 这里使用通用的 f= 参数，实际使用时可根据 CDN 提供商调整
-  return `${url}${separator}f=${format}&q=${quality}`
+  setImageFormat(parsed, format, quality)
+  return parsed.href
 }
 
 /**
@@ -113,13 +131,16 @@ export interface ResponsiveImageOptions {
 }
 
 export const generateSrcSet = (baseUrl: string, options: ResponsiveImageOptions): string => {
+  const parsed = getTransformableUrl(baseUrl)
+  if (!parsed) return ''
+
   const { widths, format = 'webp', quality = 80 } = options
+  if (format !== 'jpeg') setImageFormat(parsed, format, quality)
 
   return widths
     .map((width) => {
-      const url = convertToFormat(baseUrl, format, quality)
-      const separator = url.includes('?') ? '&' : '?'
-      return `${url}${separator}w=${width} ${width}w`
+      parsed.searchParams.set('w', String(width))
+      return `${parsed.href} ${width}w`
     })
     .join(', ')
 }

@@ -1954,8 +1954,8 @@
     "/api/s3/config": {
       "get": {
         "tags": ["s3"],
-        "summary": "读取 s3 / config",
-        "description": "允许匿名访问，也可携带 API 密钥；身份可能改变可见内容\n\n权限与业务条件：公开/可选身份。",
+        "summary": "读取 S3 存储配置",
+        "description": "返回公共桶的连接与访问配置。仅管理员或超级管理员可访问。",
         "operationId": "get_api_s3_config",
         "responses": {
           "200": {
@@ -1979,15 +1979,6 @@
                     },
                     "publicDomain": {
                       "type": "string"
-                    },
-                    "maxFileSize": {
-                      "type": "number"
-                    },
-                    "allowedContentTypes": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
                     },
                     "md5Required": {
                       "type": "boolean"
@@ -2018,6 +2009,16 @@
               }
             }
           },
+          "403": {
+            "description": "管理员权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "触发账号或 IP 限流，配额由站点配置决定",
             "content": {
@@ -2040,324 +2041,10 @@
           }
         },
         "security": [
-          {},
           {
             "bearerAuth": []
           }
         ]
-      }
-    },
-    "/api/s3/presign-upload": {
-      "get": {
-        "tags": ["s3"],
-        "summary": "读取 s3 / presign upload",
-        "description": "需要有效 API 密钥\n\n权限与业务条件：已认证且未封禁。\n\n账号必须未封禁。",
-        "operationId": "get_api_s3_presign_upload",
-        "parameters": [
-          {
-            "name": "filename",
-            "in": "query",
-            "required": false,
-            "description": "filename 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "contentType",
-            "in": "query",
-            "required": false,
-            "description": "contentType 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "contentMd5",
-            "in": "query",
-            "required": false,
-            "description": "contentMd5 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "fileSize",
-            "in": "query",
-            "required": false,
-            "description": "fileSize 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "uploadUrl": {
-                      "type": "string"
-                    },
-                    "url": {
-                      "type": "string"
-                    },
-                    "key": {
-                      "type": "string"
-                    },
-                    "expiresIn": {
-                      "type": "number"
-                    },
-                    "md5Required": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": ["uploadUrl", "url", "key", "expiresIn", "md5Required"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限、账号状态或资源归属不允许",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BannedError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "处理器或依赖服务返回的业务错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/s3/presign-download/{key}": {
-      "get": {
-        "tags": ["s3"],
-        "summary": "读取 s3 / presign download",
-        "description": "认证，可访问需授权对象并得到 downloadUrl。GET /api/s3/presign-delete/*key：管理员，得到 deleteUrl；拿到签名并未自动删除，危险操作由调用方执行。\n\n需要有效 API 密钥\n\n权限与业务条件：已认证。",
-        "operationId": "get_api_s3_presign_download_key",
-        "parameters": [
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "description": "对象存储键，可包含多级 /，如 folder/image.jpg。",
-            "schema": {
-              "type": "string",
-              "example": "folder/image.jpg"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "downloadUrl": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["downloadUrl"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器处理失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/s3/presign-delete/{key}": {
-      "get": {
-        "tags": ["s3"],
-        "summary": "读取 s3 / presign delete",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
-        "operationId": "get_api_s3_presign_delete_key",
-        "parameters": [
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "description": "对象存储键，可包含多级 /，如 folder/image.jpg。",
-            "schema": {
-              "type": "string",
-              "example": "folder/image.jpg"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "deleteUrl": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["deleteUrl"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限、账号状态或资源归属不允许",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器处理失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/wiki": {
@@ -14653,8 +14340,8 @@
     "/api/admin/wiki-links/sync-with-imagemap": {
       "post": {
         "tags": ["admin"],
-        "summary": "创建/提交/触发 admin / wiki links / sync with imagemap",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "summary": "按图片映射精确同步 Wiki 图片链接",
+        "description": "仅管理员。将已登记的图片链接精确替换为目标存储的 URL；无匹配对象则保留原链接。",
         "operationId": "post_api_admin_wiki_links_sync_with_imagemap",
         "responses": {
           "200": {
@@ -14841,7 +14528,7 @@
           }
         },
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -26096,6 +25783,124 @@
                     }
                   },
                   "required": ["success", "error"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/s3/test": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "测试 S3 连接",
+        "description": "仅超级管理员。使用已保存的写入和读取凭证测试连接，不保存覆盖参数。检查公共桶、写入、对象读取权限和清理；配置公开域名时另检查公网读取。远端检查失败通过步骤状态返回。",
+        "operationId": "post_api_admin_s3_test",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchApiAdminRuntimeConfigRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回诊断结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data"],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": ["success", "steps"],
+                      "properties": {
+                        "success": {
+                          "type": "boolean"
+                        },
+                        "steps": {
+                          "type": "object",
+                          "required": [
+                            "headBucket",
+                            "putObject",
+                            "headObject",
+                            "publicRead",
+                            "deleteObject"
+                          ],
+                          "properties": {
+                            "headBucket": {
+                              "$ref": "#/components/schemas/S3DiagnosticStep"
+                            },
+                            "putObject": {
+                              "$ref": "#/components/schemas/S3DiagnosticStep"
+                            },
+                            "headObject": {
+                              "$ref": "#/components/schemas/S3DiagnosticStep"
+                            },
+                            "publicRead": {
+                              "$ref": "#/components/schemas/S3DiagnosticStep"
+                            },
+                            "deleteObject": {
+                              "$ref": "#/components/schemas/S3DiagnosticStep"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "缺少有效凭证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "需要超级管理员权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "无法完成诊断",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortError"
                 }
               }
             }
@@ -38546,14 +38351,8 @@
                             ]
                           },
                           "s3Key": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
+                            "type": ["string", "null"],
+                            "description": "完整对象键，仅管理员可见。"
                           },
                           "storageType": {
                             "anyOf": [
@@ -38647,6 +38446,9 @@
                           },
                           "isDeleted": {
                             "type": "boolean"
+                          },
+                          "thumbnailS3Url": {
+                            "type": ["string", "null"]
                           }
                         },
                         "required": [
@@ -38655,7 +38457,6 @@
                           "localUrl",
                           "externalUrl",
                           "s3Url",
-                          "s3Key",
                           "storageType",
                           "blurhash",
                           "thumbhash",
@@ -39052,14 +38853,8 @@
                             ]
                           },
                           "s3Key": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
+                            "type": ["string", "null"],
+                            "description": "完整对象键。"
                           },
                           "storageType": {
                             "anyOf": [
@@ -39153,6 +38948,9 @@
                           },
                           "isDeleted": {
                             "type": "boolean"
+                          },
+                          "thumbnailS3Url": {
+                            "type": ["string", "null"]
                           }
                         },
                         "required": [
@@ -39606,14 +39404,8 @@
                           ]
                         },
                         "s3Key": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": ["string", "null"],
+                          "description": "完整对象键，仅管理员可见。"
                         },
                         "storageType": {
                           "anyOf": [
@@ -39707,6 +39499,9 @@
                         },
                         "isDeleted": {
                           "type": "boolean"
+                        },
+                        "thumbnailS3Url": {
+                          "type": ["string", "null"]
                         }
                       },
                       "required": [
@@ -39715,7 +39510,6 @@
                         "localUrl",
                         "externalUrl",
                         "s3Url",
-                        "s3Key",
                         "storageType",
                         "blurhash",
                         "thumbhash",
@@ -39840,14 +39634,8 @@
                           ]
                         },
                         "s3Key": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": ["string", "null"],
+                          "description": "完整对象键。"
                         },
                         "storageType": {
                           "anyOf": [
@@ -39941,6 +39729,9 @@
                         },
                         "isDeleted": {
                           "type": "boolean"
+                        },
+                        "thumbnailS3Url": {
+                          "type": ["string", "null"]
                         }
                       },
                       "required": [
@@ -40372,153 +40163,6 @@
           },
           "404": {
             "description": "资源不存在、不可见或条件服务未启用",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器处理失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/image-maps/migrate-to-s3": {
-      "post": {
-        "tags": ["image-maps"],
-        "summary": "创建/提交/触发 image maps / migrate to s3",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
-        "operationId": "post_api_image_maps_migrate_to_s3",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "limit 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "success": {
-                          "type": "boolean",
-                          "const": true
-                        },
-                        "message": {
-                          "type": "string",
-                          "maxLength": 80
-                        },
-                        "total": {
-                          "type": "integer",
-                          "const": 0
-                        },
-                        "processed": {
-                          "type": "integer",
-                          "const": 0
-                        },
-                        "failed": {
-                          "type": "integer",
-                          "const": 0
-                        },
-                        "errors": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 80
-                          }
-                        }
-                      },
-                      "required": ["success", "message", "total", "processed", "failed", "errors"]
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "success": {
-                          "type": "boolean",
-                          "const": true
-                        },
-                        "total": {
-                          "type": "integer"
-                        },
-                        "processed": {
-                          "type": "integer"
-                        },
-                        "failed": {
-                          "type": "number"
-                        },
-                        "errors": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        }
-                      },
-                      "required": ["success", "total", "processed", "failed", "errors"]
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限、账号状态或资源归属不允许",
             "content": {
               "application/json": {
                 "schema": {
@@ -43145,46 +42789,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "strategy": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "const": "local"
-                            },
-                            {
-                              "type": "string",
-                              "const": "s3"
-                            },
-                            {
-                              "type": "string",
-                              "const": "external"
-                            }
-                          ]
-                        },
-                        "fallback": {
-                          "type": "boolean"
-                        }
-                      }
+                  "type": "object",
+                  "required": ["strategy", "fallback"],
+                  "properties": {
+                    "strategy": {
+                      "type": "string",
+                      "enum": ["local", "s3", "external"]
                     },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "strategy": {
-                          "type": "string",
-                          "const": "local"
-                        },
-                        "fallback": {
-                          "type": "boolean",
-                          "const": true
-                        }
-                      },
-                      "required": ["strategy", "fallback"]
+                    "fallback": {
+                      "type": "boolean"
                     }
-                  ]
+                  }
                 }
               }
             }
@@ -43229,8 +42844,8 @@
       },
       "patch": {
         "tags": ["config"],
-        "summary": "部分更新 config / image preference",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "summary": "部分更新图片加载策略",
+        "description": "仅更新请求中的字段。切换到 S3 前必须启用并完成 S3 配置；切换存储源后可自动启动后台同步。",
         "operationId": "patch_api_config_image_preference",
         "responses": {
           "200": {
@@ -43277,7 +42892,8 @@
                               "type": "string"
                             },
                             "status": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": ["pending", "running", "completed", "failed", "cancelled"]
                             },
                             "strategy": {
                               "type": "string"
@@ -43295,6 +42911,16 @@
                     }
                   },
                   "required": ["success", "preference", "syncTask"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "图片偏好设置无效或 S3 未就绪",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShortError"
                 }
               }
             }
@@ -43374,6 +43000,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "description": "不指定任务 ID 时，按策略查找最新任务。",
+            "schema": {
+              "type": "string",
+              "enum": ["s3", "external"]
+            }
           }
         ],
         "responses": {
@@ -43402,7 +43037,8 @@
                               "type": "string"
                             },
                             "status": {
-                              "type": "string"
+                              "type": "string",
+                              "enum": ["pending", "running", "completed", "failed", "cancelled"]
                             },
                             "strategy": {
                               "type": "string"
@@ -43518,8 +43154,8 @@
       },
       "post": {
         "tags": ["config"],
-        "summary": "创建/提交/触发 config / image sync",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
+        "summary": "启动异步图片同步",
+        "description": "管理员可启动后台同步任务。S3 同步包括原图、1080h 变体及音乐封面缩略图，不等待同步完成即可返回。",
         "operationId": "post_api_config_image_sync",
         "responses": {
           "200": {
@@ -43540,24 +43176,8 @@
                           "type": "string"
                         },
                         "status": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "const": "pending"
-                            },
-                            {
-                              "type": "string",
-                              "const": "running"
-                            },
-                            {
-                              "type": "string",
-                              "const": "completed"
-                            },
-                            {
-                              "type": "string",
-                              "const": "failed"
-                            }
-                          ]
+                          "type": "string",
+                          "enum": ["pending", "running", "completed", "failed", "cancelled"]
                         },
                         "strategy": {
                           "anyOf": [
@@ -43684,426 +43304,6 @@
                     }
                   },
                   "required": ["success"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限、账号状态或资源归属不允许",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器处理失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/config/s3/config": {
-      "get": {
-        "tags": ["config"],
-        "summary": "读取 config / s3 / config",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
-        "operationId": "get_api_config_s3_config",
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "endpoint": {
-                      "type": "string"
-                    },
-                    "bucket": {
-                      "type": "string"
-                    },
-                    "prefix": {
-                      "type": "string"
-                    },
-                    "publicDomain": {
-                      "type": "string"
-                    },
-                    "maxFileSize": {
-                      "type": "number"
-                    },
-                    "allowedContentTypes": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "md5Required": {
-                      "type": "boolean"
-                    },
-                    "s3BaseUrl": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "enabled",
-                    "endpoint",
-                    "bucket",
-                    "prefix",
-                    "md5Required",
-                    "s3BaseUrl"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限、账号状态或资源归属不允许",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器处理失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/config/s3/presign-upload": {
-      "get": {
-        "tags": ["config"],
-        "summary": "读取 config / s3 / presign upload",
-        "description": "需要有效 API 密钥\n\n权限与业务条件：已认证且未封禁。\n\n账号必须未封禁。",
-        "operationId": "get_api_config_s3_presign_upload",
-        "parameters": [
-          {
-            "name": "filename",
-            "in": "query",
-            "required": false,
-            "description": "filename 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "contentType",
-            "in": "query",
-            "required": false,
-            "description": "contentType 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "contentMd5",
-            "in": "query",
-            "required": false,
-            "description": "contentMd5 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "fileSize",
-            "in": "query",
-            "required": false,
-            "description": "fileSize 查询参数。",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "uploadUrl": {
-                      "type": "string"
-                    },
-                    "url": {
-                      "type": "string"
-                    },
-                    "key": {
-                      "type": "string"
-                    },
-                    "expiresIn": {
-                      "type": "number"
-                    },
-                    "md5Required": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": ["uploadUrl", "url", "key", "expiresIn", "md5Required"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "权限、账号状态或资源归属不允许",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BannedError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "处理器或依赖服务返回的业务错误",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/config/s3/presign-download/{key}": {
-      "get": {
-        "tags": ["config"],
-        "summary": "读取 config / s3 / presign download",
-        "description": "需要有效 API 密钥\n\n权限与业务条件：已认证。",
-        "operationId": "get_api_config_s3_presign_download_key",
-        "parameters": [
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "description": "对象存储键，可包含多级 /，如 folder/image.jpg。",
-            "schema": {
-              "type": "string",
-              "example": "folder/image.jpg"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "downloadUrl": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["downloadUrl"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "请求参数或业务条件不合法",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "凭证无效、缺失或当前密码校验失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ShortError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ApiKeyError"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "触发账号或 IP 限流，配额由站点配置决定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器处理失败",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ShortError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/config/s3/presign-delete/{key}": {
-      "get": {
-        "tags": ["config"],
-        "summary": "读取 config / s3 / presign delete",
-        "description": "管理员或超级管理员\n\n权限与业务条件：管理员。",
-        "operationId": "get_api_config_s3_presign_delete_key",
-        "parameters": [
-          {
-            "name": "key",
-            "in": "path",
-            "required": true,
-            "description": "对象存储键，可包含多级 /，如 folder/image.jpg。",
-            "schema": {
-              "type": "string",
-              "example": "folder/image.jpg"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "请求成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "deleteUrl": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["deleteUrl"]
                 }
               }
             }
@@ -52848,7 +52048,33 @@
                     },
                     "data": {
                       "type": "object",
-                      "additionalProperties": true
+                      "additionalProperties": true,
+                      "properties": {
+                        "s3ObjectsPendingManualCleanup": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "object": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "object"]
+                          }
+                        },
+                        "summary": {
+                          "type": "object",
+                          "additionalProperties": true,
+                          "properties": {
+                            "s3ObjectsPendingManualCleanup": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
                     }
                   },
                   "required": ["success", "data"]
@@ -52930,7 +52156,47 @@
                     },
                     "data": {
                       "type": "object",
-                      "additionalProperties": true
+                      "additionalProperties": true,
+                      "properties": {
+                        "expiredSessions": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": true,
+                              "properties": {
+                                "s3ObjectsPendingManualCleanup": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "retiredMedia": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": true,
+                              "properties": {
+                                "s3ObjectsPendingManualCleanup": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
                     }
                   },
                   "required": ["success", "data"]
@@ -56500,37 +55766,16 @@
           "s3PublicBucketPrefix": {
             "type": "string"
           },
-          "s3PrivateBucketName": {
-            "type": "string"
-          },
-          "s3PrivateBucketRegion": {
-            "type": "string"
-          },
           "s3EndpointUrl": {
             "type": "string"
           },
           "s3ForcePathStyle": {
             "type": "boolean"
           },
-          "s3SslEnabled": {
-            "type": "boolean"
-          },
-          "s3SignatureVersion": {
-            "type": "string"
-          },
           "s3PublicDomain": {
             "type": "string"
           },
           "s3DefaultAcl": {
-            "type": "string"
-          },
-          "s3ExpiresIn": {
-            "type": "number"
-          },
-          "s3MaxFileSize": {
-            "type": "number"
-          },
-          "s3AllowedContentTypes": {
             "type": "string"
           },
           "s3EnableMd5Verification": {
@@ -56584,17 +55829,10 @@
           "s3PublicBucketName",
           "s3PublicBucketRegion",
           "s3PublicBucketPrefix",
-          "s3PrivateBucketName",
-          "s3PrivateBucketRegion",
           "s3EndpointUrl",
           "s3ForcePathStyle",
-          "s3SslEnabled",
-          "s3SignatureVersion",
           "s3PublicDomain",
           "s3DefaultAcl",
-          "s3ExpiresIn",
-          "s3MaxFileSize",
-          "s3AllowedContentTypes",
           "s3EnableMd5Verification",
           "qdrantUrl",
           "qdrantCollection",
@@ -58794,6 +58032,15 @@
           "retiredMedia",
           "externalObjectsPendingManualCleanup"
         ]
+      },
+      "S3DiagnosticStep": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["passed", "failed", "skipped"] },
+          "message": { "type": "string" },
+          "statusCode": { "type": "integer" }
+        }
       },
       "ShortError": {
         "type": "object",
@@ -61135,16 +60382,20 @@
             "type": "boolean"
           }
         },
-        "required": ["fromStorage", "toStorage", "config"]
+        "required": ["fromStorage", "toStorage"]
       },
       "PostApiAdminWikiLinksSyncWithImagemapRequest": {
         "type": "object",
         "properties": {
           "dryRun": {
             "type": "boolean"
+          },
+          "targetStorage": {
+            "type": "string",
+            "enum": ["local", "s3", "external"],
+            "default": "external"
           }
-        },
-        "required": ["dryRun"]
+        }
       },
       "PostApiAdminBackupCreateRequest": {
         "type": "object",
@@ -61505,38 +60756,16 @@
           "s3PublicBucketPrefix": {
             "type": "string"
           },
-          "s3PrivateBucketName": {
-            "type": "string"
-          },
-          "s3PrivateBucketRegion": {
-            "type": "string"
-          },
           "s3EndpointUrl": {
             "type": "string"
           },
           "s3ForcePathStyle": {
             "type": "boolean"
           },
-          "s3SslEnabled": {
-            "type": "boolean"
-          },
-          "s3SignatureVersion": {
-            "type": "string",
-            "const": "v4"
-          },
           "s3PublicDomain": {
             "type": "string"
           },
           "s3DefaultAcl": {
-            "type": "string"
-          },
-          "s3ExpiresIn": {
-            "type": "number"
-          },
-          "s3MaxFileSize": {
-            "type": "number"
-          },
-          "s3AllowedContentTypes": {
             "type": "string"
           },
           "s3EnableMd5Verification": {
@@ -62710,6 +61939,10 @@
                       "const": "s3"
                     }
                   ]
+                },
+                "s3Key": {
+                  "type": ["string", "null"],
+                  "description": "实际完整 S3 对象键，包含前缀；留空时从可识别的 S3 URL 反推。"
                 }
               }
             }
@@ -62766,9 +61999,13 @@
                 "const": "s3"
               }
             ]
+          },
+          "s3Key": {
+            "type": ["string", "null"],
+            "description": "实际完整 S3 对象键，包含前缀；留空时从可识别的 S3 URL 反推。"
           }
         },
-        "required": ["id", "md5"]
+        "required": ["id", "md5", "localUrl"]
       },
       "PatchApiImageMapsIdRequest": {
         "type": "object",
@@ -62838,9 +62075,12 @@
                 "type": "null"
               }
             ]
+          },
+          "s3Key": {
+            "type": ["string", "null"],
+            "description": "实际完整 S3 对象键，包含前缀；留空时从可识别的 S3 URL 反推。"
           }
-        },
-        "required": ["localUrl"]
+        }
       },
       "PostApiGalleriesRequest": {
         "type": "object",

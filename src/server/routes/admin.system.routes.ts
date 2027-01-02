@@ -32,7 +32,9 @@ import {
   normalizeRuntimeConfigUpdate,
   runtimeConfigService,
 } from '../services/runtimeConfig.service'
+import { testS3Connection } from '../s3/s3Service'
 import { getDashboardOverview } from '../utils'
+import { invalidateMediaDeliveryCaches } from '../utils/cache'
 
 const router = Router()
 
@@ -163,6 +165,14 @@ router.patch(
     try {
       const partial = normalizeRuntimeConfigUpdate(req.body)
       const config = await runtimeConfigService.updateConfig(partial)
+      if (
+        partial.s3PublicDomain !== undefined ||
+        partial.s3EndpointUrl !== undefined ||
+        partial.s3PublicBucketName !== undefined ||
+        partial.s3ForcePathStyle !== undefined
+      ) {
+        invalidateMediaDeliveryCaches()
+      }
 
       await logConfigUpdate(req, 'runtime', configFieldNames(partial))
 
@@ -195,6 +205,7 @@ router.post(
   async (req: AuthenticatedRequest, res) => {
     try {
       const config = await runtimeConfigService.resetConfig()
+      invalidateMediaDeliveryCaches()
 
       await logConfigUpdate(req, 'runtime', 'reset')
 
@@ -209,6 +220,20 @@ router.post(
     }
   }
 )
+
+// 测试表单中的连接参数，不保存参数，也不接收凭证明文。
+router.post('/s3/test', requireAuth, requireSuperAdmin, async (req, res) => {
+  try {
+    const overrides = normalizeRuntimeConfigUpdate(req.body ?? {})
+    res.json({ success: true, data: await testS3Connection(overrides) })
+  } catch (error) {
+    if (error instanceof RuntimeConfigValidationError) {
+      res.status(400).json({ success: false, error: error.message })
+      return
+    }
+    res.status(500).json({ success: false, error: 'S3 连接测试失败' })
+  }
+})
 
 // ============================================================================
 // 🔐 服务凭证管理 API

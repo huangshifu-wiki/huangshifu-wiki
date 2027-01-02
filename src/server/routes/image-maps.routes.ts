@@ -14,13 +14,11 @@ import {
   uploadsDir,
 } from '../utils'
 import { isBlurhashEnabled, shouldAutoGenerate, generateBlurhashFromFile } from '../blurhashService'
-import { getPublicConfig } from '../s3/s3Service'
-import path from 'path'
-import { getImageMimeTypeByExtension } from '../../lib/uploadLimits'
+import { resolveS3ObjectKey, validateObjectKey } from '../s3/s3Service'
+import { normalizePublicS3Url } from '../services/mediaDelivery.service'
 import type { AuthenticatedRequest } from '../types'
 import {
   collectMediaReferences,
-  ensureImageMapStorage,
   getMediaRetiredAt,
   isMediaReferenced,
   MediaAssetRequestError,
@@ -76,6 +74,14 @@ function assertStorageTypeConsistency(input: {
   }
 }
 
+function normalizeS3Key(key: unknown, url: string | null | undefined) {
+  if (key === null || key === undefined || key === '') return resolveS3ObjectKey(null, url)
+  if (typeof key !== 'string' || !validateObjectKey(key).valid) {
+    throw new MediaAssetRequestError(400, 'S3 对象键不合法')
+  }
+  return key
+}
+
 /**
  * Normalize an ImageMap record for API responses.
  * Converts dates to ISO strings and overrides storageType with inferred value.
@@ -87,6 +93,8 @@ function normalizeImageMap(
     localUrl: string
     externalUrl: string | null
     s3Url: string | null
+    s3Key?: string | null
+    thumbnailS3Key?: string | null
     thumbnailUrl: string | null
     storageType: string
     blurhash: string | null
@@ -97,10 +105,14 @@ function normalizeImageMap(
     deletedBy?: string | null
     createdAt: Date
   },
-  extra?: { localFileMissing?: boolean; thumbnailFileMissing?: boolean }
+  extra?: { localFileMissing?: boolean; thumbnailFileMissing?: boolean },
+  exposeKeys = true
 ) {
+  const { s3Key, thumbnailS3Key, ...publicItem } = item
   return {
-    ...item,
+    ...publicItem,
+    s3Url: exposeKeys ? item.s3Url : normalizePublicS3Url(item.s3Url, s3Key),
+    ...(exposeKeys ? { s3Key, thumbnailS3Key } : {}),
     storageType: inferStorageType(item),
     isDeleted: Boolean(item.deletedAt),
     deletedAt: item.deletedAt ? item.deletedAt.toISOString() : null,
@@ -138,8 +150,10 @@ async function checkLocalAndThumbnailMissing(item: {
 }
 
 // GET /api/image-maps - List image maps (支持前台按 md5 查询与后台关键词/存储/异常筛选)
-router.get('/', async (req, res) => {
+router.get('/', async (req: AuthenticatedRequest, res) => {
   try {
+    const role = req.authUser?.role
+    const exposeKeys = role === 'admin' || role === 'super_admin'
     const md5 = typeof req.query.md5 === 'string' ? req.query.md5.trim() : ''
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
     const storageType =
@@ -195,7 +209,7 @@ router.get('/', async (req, res) => {
       })
       const checked = await mapWithConcurrency(candidates, 24, async (item) => {
         const flags = await checkLocalAndThumbnailMissing(item)
-        return flags.localFileMissing ? normalizeImageMap(item, flags) : null
+        return flags.localFileMissing ? normalizeImageMap(item, flags, exposeKeys) : null
       })
       const missingItems = checked.filter((item): item is NonNullable<typeof item> => item !== null)
       const pageItems = missingItems.slice(skip, skip + limit)
@@ -218,7 +232,7 @@ router.get('/', async (req, res) => {
 
     if (checkLocal || issue === 'missing-thumbnail') {
       const enriched = await mapWithConcurrency(items, 24, async (item) =>
-        normalizeImageMap(item, await checkLocalAndThumbnailMissing(item))
+        normalizeImageMap(item, await checkLocalAndThumbnailMissing(item), exposeKeys)
       )
       res.json({
         items: enriched,
@@ -228,7 +242,7 @@ router.get('/', async (req, res) => {
     }
 
     res.json({
-      items: items.map((item) => normalizeImageMap(item)),
+      items: items.map((item) => normalizeImageMap(item, undefined, exposeKeys)),
       ...createPaginationMeta(total, page, limit, items.length),
     })
   } catch (error) {
@@ -247,20 +261,30 @@ router.get('/export', requireAuth, requireAdmin, async (req, res) => {
     })
 
     if (format === 'csv') {
-      const headers = ['id', 'md5', 'localUrl', 'externalUrl', 's3Url', 'storageType', 'createdAt']
+      const headers = [
+        'id',
+        'md5',
+        'localUrl',
+        's3Url',
+        'externalUrl',
+        'storageType',
+        's3Key',
+        'createdAt',
+      ]
       const csvRows = [headers.join(',')]
 
       for (const item of items) {
         const row = [
           item.id,
           item.md5,
-          `"${item.localUrl || ''}"`,
-          `"${item.externalUrl || ''}"`,
-          `"${item.s3Url || ''}"`,
-          `"${inferStorageType(item)}"`,
+          item.localUrl,
+          item.s3Url || '',
+          item.externalUrl || '',
+          inferStorageType(item),
+          item.s3Key || '',
           item.createdAt.toISOString(),
         ]
-        csvRows.push(row.join(','))
+        csvRows.push(row.map((value) => `"${value.replaceAll('"', '""')}"`).join(','))
       }
 
       res.setHeader('Content-Type', 'text/csv')
@@ -308,6 +332,7 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
         localUrl?: string
         externalUrl?: string
         s3Url?: string
+        s3Key?: string | null
         storageType?: 'local' | 'external' | 's3'
       }>
       mode?: 'update' | 'create' | 'upsert'
@@ -341,6 +366,7 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
           })
         }
         if (mode !== 'upsert' && !item.id) throw new Error('该模式需要提供 id')
+        const s3Key = normalizeS3Key(item.s3Key, item.s3Url)
 
         if (mode === 'create') {
           const conflict = await prisma.imageMap.findFirst({
@@ -355,6 +381,7 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
               localUrl: item.localUrl.trim(),
               externalUrl: item.externalUrl || null,
               s3Url: item.s3Url || null,
+              s3Key,
               storageType: requestedStorageType,
             },
           })
@@ -376,6 +403,7 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
               localUrl: item.localUrl.trim(),
               externalUrl: item.externalUrl || null,
               s3Url: item.s3Url || null,
+              s3Key,
               storageType,
               deletedAt: null,
               deletedBy: null,
@@ -389,6 +417,7 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
               localUrl: item.localUrl.trim(),
               externalUrl: item.externalUrl || null,
               s3Url: item.s3Url || null,
+              s3Key,
               ...(item.storageType !== undefined ? { storageType: item.storageType } : {}),
               deletedAt: null,
               deletedBy: null,
@@ -400,6 +429,7 @@ router.post('/import', requireAuth, requireAdmin, async (req, res) => {
               localUrl: item.localUrl.trim(),
               externalUrl: item.externalUrl || null,
               s3Url: item.s3Url || null,
+              s3Key,
               storageType: requestedStorageType,
             },
           })
@@ -508,7 +538,7 @@ router.get('/:id/references', requireAuth, requireAdmin, async (req, res) => {
 })
 
 // GET /api/image-maps/:id - Get image map by ID
-router.get('/:id', async (req, res) => {
+router.get('/:id', async (req: AuthenticatedRequest, res) => {
   try {
     const item = await prisma.imageMap.findUnique({
       where: { id: req.params.id },
@@ -520,7 +550,11 @@ router.get('/:id', async (req, res) => {
     }
 
     res.json({
-      item: normalizeImageMap(item),
+      item: normalizeImageMap(
+        item,
+        undefined,
+        req.authUser?.role === 'admin' || req.authUser?.role === 'super_admin'
+      ),
     })
   } catch (error) {
     console.error('Fetch image map detail error:', error)
@@ -531,12 +565,13 @@ router.get('/:id', async (req, res) => {
 // POST /api/image-maps - Create image map
 router.post('/', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
   try {
-    const { id, md5, localUrl, externalUrl, s3Url, storageType } = req.body as {
+    const { id, md5, localUrl, externalUrl, s3Url, s3Key, storageType } = req.body as {
       id?: string
       md5?: string
       localUrl?: string
       externalUrl?: string
       s3Url?: string
+      s3Key?: string | null
       storageType?: 'local' | 'external' | 's3'
     }
     if (!id || !md5 || !/^[a-f0-9]{32}$/i.test(md5) || typeof localUrl !== 'string') {
@@ -571,12 +606,17 @@ router.post('/', requireAuth, requireAdmin, async (req: AuthenticatedRequest, re
         localUrl: localUrl.trim(),
         externalUrl: externalUrl || null,
         s3Url: s3Url || null,
+        s3Key: normalizeS3Key(s3Key, s3Url),
         storageType: storageType === undefined ? 'local' : storageType,
         ...(blurhash ? { blurhash } : {}),
       },
     })
     res.status(201).json({ item: normalizeImageMap(item) })
   } catch (error) {
+    if (error instanceof MediaAssetRequestError) {
+      res.status(error.statusCode).json({ error: error.message })
+      return
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       res.status(409).json({ error: '图片映射已存在，请使用管理员导入或更新接口' })
       return
@@ -588,10 +628,11 @@ router.post('/', requireAuth, requireAdmin, async (req: AuthenticatedRequest, re
 
 router.patch('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { localUrl, externalUrl, s3Url, storageType, blurhash, thumbhash } = req.body as {
+    const { localUrl, externalUrl, s3Url, s3Key, storageType, blurhash, thumbhash } = req.body as {
       localUrl?: string | null
       externalUrl?: string | null
       s3Url?: string | null
+      s3Key?: string | null
       storageType?: 'local' | 'external' | 's3'
       blurhash?: string | null
       thumbhash?: string | null
@@ -608,6 +649,7 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res) => {
         localUrl !== undefined ||
         externalUrl !== undefined ||
         s3Url !== undefined ||
+        s3Key !== undefined ||
         storageType !== undefined
       if (changesPhysicalStorage) {
         await tx.$executeRaw(
@@ -617,6 +659,10 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res) => {
         if (!existing) throw new MediaAssetRequestError(404, '图片映射不存在')
         const effectiveLocalUrl = localUrl === undefined ? existing.localUrl : localUrl.trim()
         const effectiveS3Url = s3Url === undefined ? existing.s3Url : s3Url || null
+        const effectiveS3Key =
+          s3Key !== undefined || effectiveS3Url !== existing.s3Url
+            ? normalizeS3Key(s3Key, effectiveS3Url)
+            : existing.s3Key
         const effectiveExternalUrl =
           externalUrl === undefined ? existing.externalUrl : externalUrl || null
         const effectiveStorageType = storageType === undefined ? existing.storageType : storageType
@@ -657,6 +703,7 @@ router.patch('/:id', requireAuth, requireAdmin, async (req, res) => {
           data: {
             localUrl: effectiveLocalUrl,
             s3Url: effectiveS3Url,
+            s3Key: effectiveS3Key,
             externalUrl: effectiveExternalUrl,
             storageType: effectiveStorageType,
             ...(blurhash !== undefined ? { blurhash: blurhash || null } : {}),
@@ -764,107 +811,6 @@ router.post('/:id/refresh-blurhash', requireAuth, requireAdmin, async (req, res)
   } catch (error) {
     console.error('Refresh blurhash error:', error)
     res.status(500).json({ error: '刷新 blurhash 失败' })
-  }
-})
-
-// POST /api/image-maps/migrate-to-s3 - Migrate local images to S3
-router.post('/migrate-to-s3', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const { limit = '100' } = req.query as { limit?: string }
-    const limitNum = Math.max(1, Math.min(1000, parseInt(limit, 10) || 100))
-
-    // Check if S3 is enabled
-    const s3Config = getPublicConfig()
-    if (!s3Config.enabled) {
-      res.status(400).json({ error: 'S3 存储未启用，请先配置 S3' })
-      return
-    }
-
-    // Query all ImageMap records where s3Url is null
-    const imageMaps = await prisma.imageMap.findMany({
-      where: {
-        deletedAt: null,
-        s3Url: null,
-      },
-      select: { id: true, localUrl: true, blurhash: true },
-      take: limitNum,
-      orderBy: { createdAt: 'asc' },
-    })
-
-    if (imageMaps.length === 0) {
-      res.json({
-        success: true,
-        message: '没有需要迁移到 S3 的图片',
-        total: 0,
-        processed: 0,
-        failed: 0,
-        errors: [],
-      })
-      return
-    }
-
-    const total = imageMaps.length
-    const processed: number[] = []
-    const errors: string[] = []
-
-    for (const imageMap of imageMaps) {
-      try {
-        // Convert localUrl to absolute file path
-        const filePath = resolveUploadPathByUrl(imageMap.localUrl)
-
-        if (!filePath) {
-          errors.push(`无法解析本地路径: ${imageMap.id} (${imageMap.localUrl})`)
-          continue
-        }
-
-        if (!(await isReadableFile(filePath))) {
-          errors.push(`本地文件不存在: ${imageMap.id} (${filePath})`)
-          continue
-        }
-
-        const contentType = getImageMimeTypeByExtension(filePath) || 'application/octet-stream'
-        const syncResult = await ensureImageMapStorage(imageMap.id, 's3', {
-          sourceFilePath: filePath,
-          sourceFileName: path.basename(filePath),
-          sourceMimeType: contentType,
-        })
-        if (syncResult.errors.length > 0) {
-          errors.push(`S3 上传失败: ${imageMap.id} - ${syncResult.errors.join('; ')}`)
-          continue
-        }
-
-        let blurhash: string | undefined
-        if (!imageMap.blurhash && isBlurhashEnabled() && shouldAutoGenerate()) {
-          try {
-            blurhash = await generateBlurhashFromFile(filePath)
-          } catch (blurhashError) {
-            console.error(
-              `[Migrate to S3] Blurhash generation failed for ${imageMap.id}:`,
-              blurhashError
-            )
-          }
-        }
-        if (blurhash) {
-          await prisma.imageMap.update({ where: { id: imageMap.id }, data: { blurhash } })
-        }
-        processed.push(processed.length + 1)
-        console.log(`[Migrate to S3] Processed ${processed.length}/${total}:`, imageMap.id)
-      } catch (err) {
-        errors.push(`处理失败: ${imageMap.id} - ${(err as Error).message}`)
-        console.error(`[Migrate to S3] Error for ${imageMap.id}:`, err)
-      }
-    }
-
-    res.json({
-      success: true,
-      total,
-      processed: processed.length,
-      failed: total - processed.length,
-      errors,
-    })
-  } catch (error) {
-    console.error('Migrate to S3 error:', error)
-    res.status(500).json({ error: '迁移到 S3 失败' })
   }
 })
 

@@ -11,6 +11,10 @@
 
 import { prisma } from '../prisma'
 import { runtimeConfigService } from './runtimeConfig.service'
+import { invalidateMediaDeliveryCaches } from '../utils/cache'
+import { logger } from '../utils/logger'
+import { scheduleCloudThumbnail } from './cloudSyncService'
+import { queueS3ThumbnailCleanup } from './mediaLifecycle.persistence'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -151,19 +155,16 @@ export class VariantGenerator {
     data: {
       variantStatus: 'pending' | 'processing' | 'completed'
       thumbnailUrl?: string | null
+      thumbnailS3Url?: null
+      thumbnailS3Key?: null
       variantGeneratedAt?: Date
       lastError?: null
-    }
+    },
+    client: Pick<typeof prisma, 'songCover' | 'albumCover'> = prisma
   ) {
     return targetType === 'songCover'
-      ? prisma.songCover.updateMany({ where, data })
-      : prisma.albumCover.updateMany({ where, data })
-  }
-
-  private findCoverThumbnail(targetType: 'songCover' | 'albumCover', id: string) {
-    return targetType === 'songCover'
-      ? prisma.songCover.findUnique({ where: { id }, select: { thumbnailUrl: true } })
-      : prisma.albumCover.findUnique({ where: { id }, select: { thumbnailUrl: true } })
+      ? client.songCover.updateMany({ where, data })
+      : client.albumCover.updateMany({ where, data })
   }
 
   private async resetRecoveredProcessingState(
@@ -668,47 +669,53 @@ export class VariantGenerator {
     variants: Map<string, VariantMetadata>
   ): Promise<void> {
     const thumbnailFilter = task.overwrite ? {} : { thumbnailUrl: null as null }
+    const thumbnailUrl = variants.get(task.targetType === 'imageMap' ? '1080h' : 'thumb')?.path
+    if (!thumbnailUrl) throw new Error('变体生成未产生缩略图')
 
-    if (task.targetType === 'imageMap') {
-      const variant = variants.get('1080h')
-      if (!variant?.path) throw new Error('变体生成未产生缩略图')
-      const updated = await prisma.imageMap.updateMany({
-        where: {
-          id: task.targetId,
-          deletedAt: null,
-          variantStatus: 'processing',
-          ...thumbnailFilter,
-        },
-        data: { thumbnailUrl: variant.path, variantStatus: 'completed' },
-      })
+    const previousThumbnail = await prisma.$transaction(async (tx) => {
+      const query = {
+        where: { id: task.targetId },
+        select: { thumbnailUrl: true, thumbnailS3Key: true, thumbnailS3Url: true },
+      } as const
+      const previous = !task.overwrite
+        ? null
+        : await (task.targetType === 'imageMap'
+            ? tx.imageMap.findUnique(query)
+            : task.targetType === 'songCover'
+              ? tx.songCover.findUnique(query)
+              : tx.albumCover.findUnique(query))
+      const where = { id: task.targetId, variantStatus: 'processing' as const, ...thumbnailFilter }
+      const data = {
+        thumbnailUrl,
+        thumbnailS3Key: null,
+        thumbnailS3Url: null,
+        variantStatus: 'completed' as const,
+      }
+      const updated = await (task.targetType === 'imageMap'
+        ? tx.imageMap.updateMany({ where: { ...where, deletedAt: null, retiredAt: null }, data })
+        : this.updateCoverMany(
+            task.targetType,
+            where,
+            {
+              ...data,
+              variantGeneratedAt: new Date(),
+              lastError: null,
+            },
+            tx
+          ))
       if (updated.count !== 1) throw new Error('变体目标状态已变化')
-      invalidateMissingLocalVariantCache('imageMap')
-      return
-    }
-    const thumbnailUrl = variants.get('thumb')?.path || null
-    const previousCover = task.overwrite
-      ? await this.findCoverThumbnail(task.targetType, task.targetId)
-      : null
-    try {
-      const updated = await this.updateCoverMany(
-        task.targetType,
-        { id: task.targetId, variantStatus: 'processing', ...thumbnailFilter },
-        {
-          thumbnailUrl,
-          variantStatus: 'completed',
-          variantGeneratedAt: new Date(),
-          lastError: null,
-        }
-      )
-      if (updated.count !== 1) throw new Error('变体目标状态已变化')
-    } catch (error) {
-      if (thumbnailUrl) await deleteMusicCoverThumbnail(thumbnailUrl, uploadsDir)
-      throw error
-    }
+      if (previous) await queueS3ThumbnailCleanup(tx, previous)
+      return previous?.thumbnailUrl
+    })
+
     invalidateMissingLocalVariantCache(task.targetType)
-    // DB 已提交成功后单独清理旧缩略图文件，避免清理异常误回滚删除刚提交的新文件
-    if (previousCover?.thumbnailUrl && previousCover.thumbnailUrl !== thumbnailUrl) {
-      await deleteMusicCoverThumbnail(previousCover.thumbnailUrl, uploadsDir).catch((error) => {
+    invalidateMediaDeliveryCaches()
+    void scheduleCloudThumbnail(task.targetType, task.targetId).catch((err) =>
+      logger.error({ err, id: task.targetId }, '[Variant] Cloud thumbnail scheduling failed')
+    )
+
+    if (task.targetType !== 'imageMap' && previousThumbnail && previousThumbnail !== thumbnailUrl) {
+      await deleteMusicCoverThumbnail(previousThumbnail, uploadsDir).catch((error) => {
         console.warn(`[Variant] Failed to delete old cover thumbnail:`, error)
       })
     }

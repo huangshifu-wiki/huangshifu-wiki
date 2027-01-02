@@ -1,13 +1,14 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
-const mockSiteConfigFindUnique = vi.hoisted(() => vi.fn())
+const mockImagePreference = vi.hoisted(() => vi.fn())
 const mockImageMapFindMany = vi.hoisted(() => vi.fn())
+
+vi.mock('../../src/server/services/imagePreference.service', () => ({
+  getImagePreferenceCached: mockImagePreference,
+}))
 
 vi.mock('../../src/server/utils/config', () => ({
   prisma: {
-    siteConfig: {
-      findUnique: mockSiteConfigFindUnique,
-    },
     imageMap: {
       findMany: mockImageMapFindMany,
     },
@@ -17,7 +18,7 @@ vi.mock('../../src/server/utils/config', () => ({
 describe('gallery response transformers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockSiteConfigFindUnique.mockResolvedValue({ value: { strategy: 'local' } })
+    mockImagePreference.mockResolvedValue({ strategy: 'local', fallback: true })
   })
 
   it('returns thumbnail status without using the original image as thumbnail fallback', async () => {
@@ -75,10 +76,10 @@ describe('gallery response transformers', () => {
     })
   })
 
-  it('keeps gallery originals local even when external image maps exist', async () => {
+  it('serves the external original and the local thumbnail when its S3 mirror is missing', async () => {
     const { toGalleryResponse } = await import('../../src/server/utils/response-transformers')
 
-    mockSiteConfigFindUnique.mockResolvedValue({ value: { strategy: 'external' } })
+    mockImagePreference.mockResolvedValue({ strategy: 'external', fallback: true })
     mockImageMapFindMany.mockResolvedValue([
       {
         localUrl: '/uploads/galleries/test.jpg',
@@ -125,10 +126,61 @@ describe('gallery response transformers', () => {
 
     expect(result.images[0]).toMatchObject({
       url: '/uploads/variants/test-thumb.webp',
-      originalUrl: '/uploads/galleries/test.jpg',
+      originalUrl: 'https://cdn.example.com/test.jpg',
       thumbnailUrl: '/uploads/variants/test-thumb.webp',
     })
-    expect(mockSiteConfigFindUnique).not.toHaveBeenCalled()
+  })
+
+  it('uses the S3 original and 1080h variant without silently falling back when disabled', async () => {
+    const { toGalleryResponse } = await import('../../src/server/utils/response-transformers')
+    mockImagePreference.mockResolvedValue({ strategy: 's3', fallback: false })
+    mockImageMapFindMany.mockResolvedValue([
+      {
+        id: 'map-1',
+        localUrl: '/uploads/synced.jpg',
+        s3Url: 'https://cdn.example.com/synced.jpg',
+        externalUrl: null,
+        thumbnailUrl: '/uploads/variants/synced.webp',
+        thumbnailS3Url: 'https://cdn.example.com/synced.webp',
+        variantStatus: 'completed',
+      },
+      {
+        id: 'map-2',
+        localUrl: '/uploads/local.jpg',
+        s3Url: null,
+        externalUrl: null,
+        thumbnailUrl: '/uploads/variants/local.webp',
+        thumbnailS3Url: null,
+        variantStatus: 'completed',
+      },
+    ])
+    const result = await toGalleryResponse({
+      id: 'gallery-strict',
+      title: '测试图集',
+      description: '',
+      authorUid: 'user-1',
+      authorName: '作者',
+      tags: [],
+      location: '',
+      copyright: null,
+      status: 'published',
+      published: true,
+      publishedAt: null,
+      createdAt: new Date('2024-01-01'),
+      updatedAt: new Date('2024-01-02'),
+      images: [
+        { id: 'image-1', url: '/uploads/synced.jpg', name: 'synced.jpg', sortOrder: 0 },
+        { id: 'image-2', url: '/uploads/local.jpg', name: 'local.jpg', sortOrder: 1 },
+      ],
+    })
+    expect(result.images).toMatchObject([
+      {
+        originalUrl: 'https://cdn.example.com/synced.jpg',
+        url: 'https://cdn.example.com/synced.webp',
+        thumbnailUrl: 'https://cdn.example.com/synced.webp',
+      },
+      { originalUrl: '', url: '', thumbnailUrl: null },
+    ])
   })
 
   it('serializes eventDate as string when provided', async () => {

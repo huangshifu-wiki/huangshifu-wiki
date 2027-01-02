@@ -1,16 +1,18 @@
-import React, { useState, useEffect } from 'react'
-import { apiGet, apiPost } from '../../lib/apiClient'
+import { useState } from 'react'
+import { apiGet, apiPost, apiPut } from '../../lib/apiClient'
 import { getErrorMessage } from '../../lib/errorHandler'
 import { useDialog } from '../../components/Dialog'
 import { useToast } from '../../components/Toast'
-import { clsx } from 'clsx'
 import { Select, Input, Button, Checkbox } from '@/src/components/ui'
 import { SectionHeading } from '../../components/admin/AdminSection'
+import type { LinkMapping, ReplaceResult } from '../../lib/markdownLinkReplacer'
 
-interface LinkMapping {
-  oldUrl: string
-  newUrl: string
-  useRegex?: boolean
+type WikiStorage = 'local' | 's3' | 'external'
+
+interface LinkPreview {
+  slug: string
+  title: string
+  preview: ReplaceResult
 }
 
 interface ScanResult {
@@ -59,15 +61,19 @@ export default function AdminMarkdownLinks() {
   const [mappings, setMappings] = useState<LinkMapping[]>([
     { oldUrl: '', newUrl: '', useRegex: false },
   ])
-  const [previewResult, setPreviewResult] = useState<any[] | null>(null)
+  const [previewResult, setPreviewResult] = useState<LinkPreview[] | null>(null)
   const [previewing, setPreviewing] = useState(false)
 
-  const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null)
+  const [updateOutcome, setUpdateOutcome] = useState<{
+    result: UpdateResult
+    dryRun: boolean
+  } | null>(null)
+  const updateResult = updateOutcome?.result
   const [updating, setUpdating] = useState(false)
   const [dryRun, setDryRun] = useState(true)
 
-  const [fromStorage, setFromStorage] = useState<'local' | 's3' | 'external'>('local')
-  const [toStorage, setToStorage] = useState<'local' | 's3' | 'external'>('s3')
+  const [fromStorage, setFromStorage] = useState<WikiStorage>('local')
+  const [toStorage, setToStorage] = useState<WikiStorage>('s3')
   const [storageConfig, setStorageConfig] = useState({
     localBaseUrl: '/uploads/',
     s3BaseUrl: '',
@@ -95,7 +101,9 @@ export default function AdminMarkdownLinks() {
     }
     setPreviewing(true)
     try {
-      const result = await apiPost<any[]>('/api/admin/wiki-links/preview', { mappings: valid })
+      const result = await apiPut<LinkPreview[]>('/api/admin/wiki-links/preview', {
+        mappings: valid,
+      })
       setPreviewResult(result)
       show('预览完成', { variant: 'success' })
     } catch (error) {
@@ -126,7 +134,7 @@ export default function AdminMarkdownLinks() {
         mappings: valid,
         dryRun,
       })
-      setUpdateResult(result)
+      setUpdateOutcome({ result, dryRun })
       show(dryRun ? '预览更新完成' : '更新完成', { variant: 'success' })
     } catch (error) {
       show(getErrorMessage(error, '更新失败'), { variant: 'error' })
@@ -157,7 +165,7 @@ export default function AdminMarkdownLinks() {
         config: storageConfig,
         dryRun,
       })
-      setUpdateResult(result)
+      setUpdateOutcome({ result, dryRun })
       show(dryRun ? '预览切换完成' : '切换完成', { variant: 'success' })
     } catch (error) {
       show(getErrorMessage(error, '切换失败'), { variant: 'error' })
@@ -170,7 +178,7 @@ export default function AdminMarkdownLinks() {
     if (!dryRun) {
       const confirmed = await dialog.confirm({
         title: '同步 ImageMap',
-        message: '确定要同步 ImageMap 吗？此操作将修改 Wiki 页面内容。',
+        message: '确定要将已登记的链接更新到所选目标存储吗？此操作将修改 Wiki 页面内容。',
         confirmText: '同步',
         variant: 'warning',
       })
@@ -178,9 +186,12 @@ export default function AdminMarkdownLinks() {
     }
     setUpdating(true)
     try {
-      const result = await apiPost<any>('/api/admin/wiki-links/sync-with-imagemap', { dryRun })
-      if (result.result) setUpdateResult(result.result)
-      show(result.message || (dryRun ? '预览同步完成' : '同步完成'), { variant: 'success' })
+      const { message, result } = await apiPost<{ message: string; result: UpdateResult | null }>(
+        '/api/admin/wiki-links/sync-with-imagemap',
+        { targetStorage: toStorage, dryRun }
+      )
+      setUpdateOutcome(result ? { result, dryRun } : null)
+      show(message, { variant: 'success' })
     } catch (error) {
       show(getErrorMessage(error, '同步失败'), { variant: 'error' })
     } finally {
@@ -242,10 +253,16 @@ export default function AdminMarkdownLinks() {
         <SectionHeading title="存储策略切换" />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-sm font-medium text-text-secondary mb-1">源存储</label>
+            <label
+              className="block text-sm font-medium text-text-secondary mb-1"
+              htmlFor="wiki-link-source"
+            >
+              源存储
+            </label>
             <Select
+              id="wiki-link-source"
               value={fromStorage}
-              onChange={(e) => setFromStorage(e.target.value as any)}
+              onChange={(e) => setFromStorage(e.target.value as WikiStorage)}
               className="border-border"
             >
               <option value="local">本地存储</option>
@@ -254,10 +271,16 @@ export default function AdminMarkdownLinks() {
             </Select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-text-secondary mb-1">目标存储</label>
+            <label
+              className="block text-sm font-medium text-text-secondary mb-1"
+              htmlFor="wiki-link-target"
+            >
+              目标存储
+            </label>
             <Select
+              id="wiki-link-target"
               value={toStorage}
-              onChange={(e) => setToStorage(e.target.value as any)}
+              onChange={(e) => setToStorage(e.target.value as WikiStorage)}
               className="border-border"
             >
               <option value="local">本地存储</option>
@@ -295,7 +318,7 @@ export default function AdminMarkdownLinks() {
               value={storageConfig.s3BaseUrl}
               onChange={(e) => setStorageConfig({ ...storageConfig, s3BaseUrl: e.target.value })}
               className="border-border"
-              placeholder="https://s3.example.com/"
+              placeholder="留空时识别系统配置的 S3/CDN"
             />
           </div>
           <div>
@@ -328,9 +351,13 @@ export default function AdminMarkdownLinks() {
             onClick={handleSyncWithImageMap}
             disabled={updating}
           >
-            同步 ImageMap
+            {dryRun ? '预览 ImageMap 同步' : '同步 ImageMap'}
           </Button>
         </div>
+        <p className="text-sm text-text-muted">
+          切换仅更新所选源存储的链接。同步不限制来源，只更新目标存储中已有登记地址的资源。
+          这两项操作均不上传文件。
+        </p>
       </div>
 
       {/* 自定义链接映射 */}
@@ -396,7 +423,7 @@ export default function AdminMarkdownLinks() {
                       将替换 {item.preview.replaceCount} 处
                     </span>
                     <ul className="mt-1 space-y-1">
-                      {item.preview.replacements.map((r: any, i: number) => (
+                      {item.preview.replacements.map((r, i) => (
                         <li key={i} className="text-xs text-text-secondary">
                           {r.type}: {r.oldUrl} → {r.newUrl}
                         </li>
@@ -413,9 +440,9 @@ export default function AdminMarkdownLinks() {
       )}
 
       {/* 更新结果 */}
-      {updateResult && (
+      {updateResult && updateOutcome && (
         <div className="space-y-4">
-          <SectionHeading title={dryRun ? '预览更新结果' : '更新结果'} />
+          <SectionHeading title={updateOutcome.dryRun ? '预览更新结果' : '更新结果'} />
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
               <div className="text-2xl font-bold text-text-primary">{updateResult.totalPages}</div>
@@ -437,6 +464,22 @@ export default function AdminMarkdownLinks() {
             </div>
           </div>
           <div className="text-sm text-text-muted">执行时间: {updateResult.executionTime}ms</div>
+          {updateResult.results.map(({ slug, title, replaceResult }) =>
+            replaceResult?.replaced ? (
+              <details key={slug} className="text-sm text-text-secondary">
+                <summary className="cursor-pointer">
+                  {title}：{replaceResult.replaceCount} 处
+                </summary>
+                <ul className="mt-1 space-y-1 break-all">
+                  {replaceResult.replacements.map(({ oldUrl, newUrl }, index) => (
+                    <li key={index}>
+                      {oldUrl} → {newUrl}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null
+          )}
           {updateResult.results.some((r) => !r.success) && (
             <div>
               <h4 className="font-medium theme-text-error text-sm mb-2">失败详情</h4>

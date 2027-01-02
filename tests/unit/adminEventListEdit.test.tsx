@@ -91,6 +91,7 @@ it('点击活动行克隆以当前活动为模板打开新增活动弹窗，并�
       relatedLinks: [{ label: '歌单', url: 'https://example.com/setlist' }],
       coverAssetId: 'asset-cover-1',
       coverUrl: '/uploads/cover-1.jpg',
+      coverThumbnailUrl: 'https://cdn.example.com/cover-1.webp',
       coverName: 'cover-1.jpg',
       posters: [
         {
@@ -136,8 +137,11 @@ it('点击活动行克隆以当前活动为模板打开新增活动弹窗，并�
     expect(within(dialog).getByDisplayValue('VIP')).toBeVisible()
     expect(within(dialog).getByDisplayValue('680')).toBeVisible()
     expect(within(dialog).getByDisplayValue('黄诗扶')).toBeVisible()
-    expect(within(dialog).getByAltText('封面')).toBeVisible()
-    expect(within(dialog).getByAltText('poster-1.jpg')).toBeVisible()
+    expect(await within(dialog).findByAltText('封面')).toHaveAttribute(
+      'src',
+      sourceEvent.coverThumbnailUrl
+    )
+    expect(await within(dialog).findByAltText('poster-1.jpg')).toBeVisible()
 
     // 未做修改直接取消应直接关闭，不发起写请求
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))

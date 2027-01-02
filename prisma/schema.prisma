@@ -1080,6 +1080,8 @@ model SongCover {
   storageKey          String
   publicUrl           String
   thumbnailUrl        String?
+  thumbnailS3Url      String?
+  thumbnailS3Key      String?
   variantStatus       VariantStatus @default(pending)
   variantGeneratedAt  DateTime?
   lastError           String?
@@ -1102,6 +1104,8 @@ model AlbumCover {
   storageKey          String
   publicUrl           String
   thumbnailUrl        String?
+  thumbnailS3Url      String?
+  thumbnailS3Key      String?
   variantStatus       VariantStatus @default(pending)
   variantGeneratedAt  DateTime?
   lastError           String?
@@ -1174,6 +1178,8 @@ model ImageMap {
   blurhash        String?
   thumbhash       String?
   thumbnailUrl    String?
+  thumbnailS3Url  String?
+  thumbnailS3Key  String?
   variantStatus   VariantStatus   @default(pending)
   cloudSyncStatus CloudSyncStatus @default(pending)
   deletedAt       DateTime?
@@ -1184,6 +1190,20 @@ model ImageMap {
 
   @@index([deletedAt])
   @@index([retiredAt])
+}
+
+model MediaS3Cleanup {
+  id                 String    @id @default(cuid())
+  imageMapId         String?
+  storageScope       String
+  objectKey          String?
+  url                String?
+  createdAt          DateTime  @default(now())
+  lastAttemptAt      DateTime?
+  needsManualCleanup Boolean   @default(false)
+
+  @@index([imageMapId])
+  @@index([lastAttemptAt, createdAt])
 }
 
 model SiteConfig {

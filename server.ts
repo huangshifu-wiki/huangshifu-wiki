@@ -47,6 +47,7 @@ import { registerAnnouncementsRoutes } from './src/server/routes/announcements.r
 import { registerImageMapsRoutes } from './src/server/routes/image-maps.routes'
 import { registerConfigRoutes } from './src/server/routes/config.routes'
 import { registerS3Routes } from './src/server/routes/s3.routes'
+import { getS3BaseUrl } from './src/server/s3/s3Service'
 import { registerMusicSongRoutes } from './src/server/routes/music-song.routes'
 import { registerUploadRoutes } from './src/server/routes/uploads.routes'
 import { registerSetupRoutes } from './src/server/routes/setup.routes'
@@ -386,6 +387,7 @@ registerSearchRoutes(app)
 // 失败时回退默认值，不阻塞启动。search 路由在请求时惰性读取配置，不受此影响。
 await runtimeConfigService.init()
 await secretsConfigService.init()
+cloudSyncService.start()
 if (isSemanticSearchEnabled()) {
   const { registerEmbeddingsRoutes } = await import('./src/server/routes/embeddings.routes')
   registerEmbeddingsRoutes(app)
@@ -459,6 +461,8 @@ async function startServer() {
     const nonce = crypto.randomBytes(16).toString('base64')
     res.locals.nonce = nonce
 
+    const s3Base = getS3BaseUrl()
+    const s3ImageSource = s3Base ? ` ${new URL(s3Base).origin}` : ''
     const directives: string[] = [
       "default-src 'self'",
       isProduction
@@ -468,7 +472,7 @@ async function startServer() {
         ? `style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.tailwindcss.com`
         : `style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.tailwindcss.com`,
       "font-src 'self' data:",
-      "img-src 'self' data: blob: https://*.amap.com https://*.gaode.com http://*.music.126.net https://*.music.126.net http://music.163.com https://music.163.com http://*.music.163.com https://*.music.163.com https://picsum.photos https://*.picsum.photos https://fastly.picsum.photos https://*.googleusercontent.com",
+      `img-src 'self' data: blob: https://*.amap.com https://*.gaode.com http://*.music.126.net https://*.music.126.net http://music.163.com https://music.163.com http://*.music.163.com https://*.music.163.com https://picsum.photos https://*.picsum.photos https://fastly.picsum.photos https://*.googleusercontent.com${s3ImageSource}`,
       "connect-src 'self' https://*.amap.com http://music.163.com https://music.163.com http://*.music.163.com https://*.music.163.net http://*.music.126.net https://*.music.126.net https://analysis.chatglm.cn https://gator.volces.com https://picsum.photos https://*.picsum.photos https://fastly.picsum.photos https://*.googleusercontent.com https://challenges.cloudflare.com wss://localhost:* ws://localhost:*",
       "worker-src 'self' blob:",
       "media-src 'self' http://music.163.com https://music.163.com http://*.music.163.com https://*.music.163.com http://*.music.126.net https://*.music.126.net https://*.tc.qq.com https://*.stream.qqmusic.qq.com https://*.kugou.com https://*.kuwo.cn",

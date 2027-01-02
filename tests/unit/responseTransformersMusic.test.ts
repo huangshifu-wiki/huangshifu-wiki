@@ -125,44 +125,55 @@ describe('music response transformers', () => {
     expect(response.coverThumbnail).toBe('/uploads/cover-2-thumb.webp')
   })
 
-  it('resolves inherited album covers in compact music responses', async () => {
+  it('serves inherited album originals and 320px S3 thumbnails using the shared policy', async () => {
     const { toMusicResponse } = await import('../../src/server/utils/response-transformers')
 
-    const response = toMusicResponse({
-      docId: 'song-doc-1',
-      title: '测试歌曲',
-      artists: ['歌手'],
-      album: '专辑',
-      audioUrl: '',
-      releaseDate: null,
-      durationMs: null,
-      coverId: null,
-      coverAlbumDocId: 'album-doc-1',
-      covers: [],
-      albumRelations: [
-        {
-          album: {
-            docId: 'album-doc-1',
-            coverId: 'album-cover-1',
-            covers: [
-              {
-                id: 'album-cover-1',
-                publicUrl: '/uploads/album-cover-1.jpg',
-                thumbnailUrl: '/uploads/album-cover-1-thumb.webp',
-                isDefault: true,
-              },
-            ],
+    const response = toMusicResponse(
+      {
+        docId: 'song-doc-1',
+        title: '测试歌曲',
+        artists: ['歌手'],
+        album: '专辑',
+        audioUrl: '',
+        releaseDate: null,
+        durationMs: null,
+        coverId: null,
+        coverAlbumDocId: 'album-doc-1',
+        covers: [],
+        albumRelations: [
+          {
+            album: {
+              docId: 'album-doc-1',
+              coverId: 'album-cover-1',
+              covers: [
+                {
+                  id: 'album-cover-1',
+                  publicUrl: '/uploads/album-cover-1.jpg',
+                  thumbnailUrl: '/uploads/album-cover-1-thumb.webp',
+                  thumbnailS3Url: 'https://cdn.example.com/cover-320.webp',
+                  asset: {
+                    imageMap: {
+                      localUrl: '/uploads/album-cover-1.jpg',
+                      s3Url: 'https://cdn.example.com/cover-original.jpg',
+                      externalUrl: null,
+                    },
+                  },
+                  isDefault: true,
+                },
+              ],
+            },
           },
-        },
-      ],
-      externalSources: [],
-      displayAlbumMode: 'linked',
-      manualAlbumName: null,
-      createdAt: new Date('2024-01-01T00:00:00.000Z'),
-      updatedAt: new Date('2024-01-02T00:00:00.000Z'),
-    })
+        ],
+        externalSources: [],
+        displayAlbumMode: 'linked',
+        manualAlbumName: null,
+        createdAt: new Date('2024-01-01T00:00:00.000Z'),
+        updatedAt: new Date('2024-01-02T00:00:00.000Z'),
+      },
+      { imagePreference: { strategy: 's3', fallback: false } }
+    )
 
-    expect(response.cover).toBe('/uploads/album-cover-1.jpg')
-    expect(response.coverThumbnail).toBe('/uploads/album-cover-1-thumb.webp')
+    expect(response.cover).toBe('https://cdn.example.com/cover-original.jpg')
+    expect(response.coverThumbnail).toBe('https://cdn.example.com/cover-320.webp')
   })
 })

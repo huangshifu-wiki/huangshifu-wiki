@@ -1,30 +1,17 @@
-/**
- * 云端同步服务 - v2.1 增强版
- *
- * 功能：
- * 1. 异步上传图片到 S3 / Lsky Pro+
- * 2. Lsky Pro+ 配置验证与健康检查
- * 3. 自动降级机制（External → Local）
- * 4. 失败重试与状态跟踪
- */
-
 import { prisma } from '../prisma'
+import { isS3Configured } from '../s3/s3Service'
+import { logger } from '../utils/logger'
+import { getImagePreferenceCached } from './imagePreference.service'
 import { runtimeConfigService } from './runtimeConfig.service'
 import { secretsConfigService } from './secretsConfig.service'
-import { ensureImageMapStorage } from './mediaAssetService'
-import { logger } from '../utils/logger'
+import { syncCloudThumbnail } from './thumbnailCloudSync.service'
 
-export interface CloudSyncTask {
-  imageMapId: string
-  strategy: 'local' | 's3' | 'external'
-  filePath: string
-  fileName: string
-  mimeType: string
-  priority: 'high' | 'normal' | 'low'
-  retryCount: number
-  maxRetries: number
-  createdAt: Date
-}
+type CloudStrategy = 's3' | 'external'
+type ThumbnailTarget = Parameters<typeof syncCloudThumbnail>[0]
+type CloudSyncWork =
+  | { target: 'original'; id: string; strategy: CloudStrategy; run: () => Promise<void> }
+  | { target: ThumbnailTarget; id: string }
+type CloudSyncTask = CloudSyncWork & { retries: number; maxRetries: number; processingTime: number }
 
 export interface LskyProConfig {
   baseUrl: string
@@ -41,30 +28,21 @@ export interface CloudSyncStats {
   averageProcessingTime: number
 }
 
-interface CloudSyncServiceOptions {
-  autoStart?: boolean
-}
-
 export class CloudSyncService {
-  private getTaskKey(task: Pick<CloudSyncTask, 'imageMapId' | 'strategy'>) {
-    return `${task.imageMapId}:${task.strategy}`
-  }
   private queue: CloudSyncTask[] = []
   private processing = new Set<string>()
   private queued = new Set<string>()
-  private syncInterval: NodeJS.Timeout | null = null
-  private stopped = false
+  private refresh = new Set<string>()
+  private running = false
   private retryTimers = new Set<NodeJS.Timeout>()
   private lskyConfig: LskyProConfig | null = null
   private lskyValidationState: 'unknown' | 'valid' | 'invalid' = 'unknown'
+  private stats = { day: '', completed: 0, failed: 0, processingTime: 0 }
 
-  constructor(options: CloudSyncServiceOptions = {}) {
-    if (options.autoStart === false) {
-      return
-    }
-
-    this.startQueueProcessor()
-    logger.info('[CloudSync] Service initialized')
+  private getTaskKey(task: CloudSyncWork) {
+    return task.target === 'original'
+      ? `original:${task.id}:${task.strategy}`
+      : `${task.target}:${task.id}`
   }
 
   /**
@@ -133,189 +111,133 @@ export class CloudSyncService {
     return this.lskyConfig
   }
 
-  /**
-   * 入队同步任务
-   */
-  async enqueue(
-    task: Omit<CloudSyncTask, 'retryCount' | 'maxRetries' | 'createdAt'>
-  ): Promise<void> {
-    if (this.stopped) return
-    const taskKey = this.getTaskKey(task)
-    if (this.processing.has(taskKey) || this.queued.has(taskKey)) return
-    const fullTask: CloudSyncTask = {
-      ...task,
-      retryCount: 0,
+  enqueue(work: CloudSyncWork): void {
+    if (!this.running) return
+    const key = this.getTaskKey(work)
+    if (this.queued.has(key)) return
+    if (this.processing.has(key)) {
+      // A thumbnail rebuild can commit while its previous upload is in flight.
+      if (work.target !== 'original') this.refresh.add(key)
+      return
+    }
+    this.queued.add(key)
+    this.queue.push({
+      ...work,
+      retries: 0,
       maxRetries: runtimeConfigService.getConfig().cloudSyncMaxRetries,
-      createdAt: new Date(),
-    }
-    this.queued.add(taskKey)
-
-    if (task.priority === 'high') {
-      this.queue.unshift(fullTask)
-    } else {
-      this.queue.push(fullTask)
-    }
-
-    logger.info(
-      { imageMapId: task.imageMapId, strategy: fullTask.strategy },
-      '[CloudSync] Task enqueued'
-    )
+      processingTime: 0,
+    })
     this.processNext()
   }
 
-  /**
-   * 启动队列处理器
-   */
-  private startQueueProcessor(): void {
-    this.stopped = false
-    this.syncInterval = setInterval(() => this.processNext(), 1000)
+  start() {
+    this.running = true
+    this.processNext()
   }
 
   stop() {
-    this.stopped = true
-    if (this.syncInterval) {
-      clearInterval(this.syncInterval)
-      this.syncInterval = null
-    }
+    this.running = false
     for (const timer of this.retryTimers) clearTimeout(timer)
     this.retryTimers.clear()
     this.queue.length = 0
     this.queued.clear()
+    this.refresh.clear()
   }
 
-  /**
-   * 处理下一个任务
-   */
   private processNext(): void {
-    if (this.stopped) return
-
+    if (!this.running) return
     const maxConcurrent = runtimeConfigService.getConfig().cloudSyncMaxConcurrent
     while (this.processing.size < maxConcurrent && this.queue.length > 0) {
       const task = this.queue.shift()!
-      const taskKey = this.getTaskKey(task)
-      this.queued.delete(taskKey)
-      if (this.processing.has(taskKey)) continue
-
-      this.processing.add(taskKey)
-      void this.processTask(task)
-        .catch((error) => console.error(`[CloudSync] ❌ Task processing error:`, error))
+      const key = this.getTaskKey(task)
+      this.queued.delete(key)
+      this.processing.add(key)
+      void this.processTask(task, key)
+        .catch((err) =>
+          logger.error(
+            { err, target: task.target, id: task.id },
+            '[CloudSync] Failed to persist status'
+          )
+        )
         .finally(() => {
-          this.processing.delete(taskKey)
+          this.processing.delete(key)
+          if (this.refresh.delete(key) && !this.queued.has(key)) this.enqueue(task)
           this.processNext()
         })
     }
   }
 
-  /**
-   * 处理单个同步任务
-   */
-  private async processTask(task: CloudSyncTask): Promise<void> {
-    logger.debug(
-      {
-        imageMapId: task.imageMapId,
-        strategy: task.strategy,
-        retry: `${task.retryCount}/${task.maxRetries}`,
-      },
-      '[CloudSync] Processing'
-    )
+  private async processTask(task: CloudSyncTask, key: string) {
+    const started = performance.now()
     try {
-      if (task.strategy === 'local') {
-        await prisma.imageMap.updateMany({
-          where: { id: task.imageMapId },
-          data: { cloudSyncStatus: 'skipped' },
-        })
-        return
+      if (task.target === 'original') {
+        await task.run()
+      } else {
+        await syncCloudThumbnail(task.target, task.id)
       }
-
-      const result = await ensureImageMapStorage(task.imageMapId, task.strategy, {
-        sourceFilePath: task.filePath,
-        sourceFileName: task.fileName,
-        sourceMimeType: task.mimeType,
-      })
-      if (result.errors.length > 0) throw new Error(result.errors.join('; '))
-      logger.info({ imageMapId: task.imageMapId }, '[CloudSync] Completed')
-    } catch (error) {
-      logger.error({ err: error, imageMapId: task.imageMapId }, '[CloudSync] Failed')
-      if (this.stopped) return
-      if (task.retryCount < task.maxRetries) {
-        task.retryCount++
-        const delay = Math.pow(2, task.retryCount - 1) * 1000
-        const taskKey = this.getTaskKey(task)
-        this.queued.add(taskKey)
-        let retryTimer: NodeJS.Timeout
-        retryTimer = setTimeout(() => {
-          this.retryTimers.delete(retryTimer)
+      this.resetStatsForToday()
+      this.stats.completed++
+      this.stats.processingTime += task.processingTime + performance.now() - started
+    } catch (err) {
+      if (!this.running) return
+      task.processingTime += performance.now() - started
+      if (task.retries < task.maxRetries) {
+        const delay = 1000 * 2 ** task.retries
+        task.retries++
+        this.queued.add(key)
+        const timer = setTimeout(() => {
+          this.retryTimers.delete(timer)
           this.queue.unshift(task)
           this.processNext()
         }, delay)
-        this.retryTimers.add(retryTimer)
-      } else {
+        this.retryTimers.add(timer)
+        return
+      }
+      this.resetStatsForToday()
+      this.stats.failed++
+      this.stats.processingTime += task.processingTime
+      logger.error({ err, target: task.target, id: task.id }, '[CloudSync] Retries exhausted')
+      if (task.target === 'original') {
         await prisma.imageMap.updateMany({
-          where: { id: task.imageMapId, cloudSyncStatus: { not: 'failed' } },
+          where: {
+            id: task.id,
+            deletedAt: null,
+            retiredAt: null,
+            OR: [
+              ...(task.strategy === 's3' || isS3Configured() ? [{ s3Url: null }] : []),
+              ...(task.strategy === 'external' ? [{ externalUrl: null }] : []),
+            ],
+          },
           data: { cloudSyncStatus: 'failed' },
         })
       }
     }
   }
 
-  /**
-   * 触发同步（供上传流程调用）
-   */
-  async syncToCloud(
-    imageMapId: string,
-    strategy: string,
-    filePath: string,
-    fileName: string,
-    mimeType: string
-  ): Promise<void> {
-    if (strategy === 'local') {
-      await prisma.imageMap.update({
-        where: { id: imageMapId },
-        data: { cloudSyncStatus: 'skipped' },
-      })
-      return
-    }
-    if (strategy !== 's3' && strategy !== 'external') {
-      throw new Error(`Unsupported cloud storage strategy: ${strategy}`)
-    }
-    await this.enqueue({
-      imageMapId,
-      strategy,
-      filePath,
-      fileName,
-      mimeType,
-      priority: 'normal',
-    })
+  private resetStatsForToday() {
+    const day = new Date().toISOString().slice(0, 10)
+    if (day !== this.stats.day) this.stats = { day, completed: 0, failed: 0, processingTime: 0 }
   }
 
-  /**
-   * 获取队列统计信息
-   */
   getQueueStats(): CloudSyncStats {
+    this.resetStatsForToday()
+    const { completed, failed, processingTime } = this.stats
     return {
-      queueLength: this.queue.length,
+      queueLength: this.queued.size,
       processingCount: this.processing.size,
-      completedToday: 0,
-      failedToday: 0,
-      averageProcessingTime: 0,
+      completedToday: completed,
+      failedToday: failed,
+      averageProcessingTime:
+        completed + failed ? Math.round(processingTime / (completed + failed)) : 0,
     }
-  }
-
-  /**
-   * 获取当前处理中的任务数量
-   */
-  getProcessingCount(): number {
-    return this.processing.size
-  }
-
-  /**
-   * 获取当前队列长度
-   */
-  getQueueLength(): number {
-    return this.queue.length
   }
 }
 
-export const cloudSyncService = new CloudSyncService({
-  autoStart: process.env.NODE_ENV !== 'test',
-})
+export const cloudSyncService = new CloudSyncService()
+
+export async function scheduleCloudThumbnail(target: ThumbnailTarget, id: string) {
+  if (!isS3Configured()) return
+  if ((await getImagePreferenceCached()).strategy !== 'local') {
+    cloudSyncService.enqueue({ target, id })
+  }
+}

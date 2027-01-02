@@ -21,7 +21,8 @@ vi.mock('../../../src/server/services/galleryImageSyncService', () => ({
 
 vi.mock('../../../src/server/s3/s3Service', () => ({
   getPublicConfig: mockGetPublicConfig,
-  getPresignedDownloadUrl: vi.fn(),
+  downloadS3Object: vi.fn(),
+  resolveS3ObjectKey: vi.fn(),
 }))
 
 import {

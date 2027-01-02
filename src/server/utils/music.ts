@@ -1,5 +1,14 @@
 // 音乐平台解析、播放URL、导入、CRUD 全链路
 
+import type { ImagePreference } from '../services/imagePreference.service'
+import {
+  LOCAL_IMAGE_PREFERENCE,
+  musicCoverDeliverySelect,
+  selectMusicCoverUrl,
+  selectThumbnailImageUrl,
+  type MusicCoverDelivery,
+} from '../services/mediaDelivery.service'
+
 import { Prisma } from '@prisma/client'
 import type { MusicPlayableOverride } from '@prisma/client'
 import { prisma, DEFAULT_MUSIC_PLATFORMS, uploadsDir } from './config'
@@ -109,77 +118,60 @@ export function resolveSongDisplayAlbum(song: {
   }
 }
 
-export function resolveSongCoverUrl(song: {
+interface CoverSelection {
   coverId: string | null
+  covers: Array<MusicCoverDelivery & { id: string; isDefault?: boolean }>
+}
+
+interface SongCoverSelection extends CoverSelection {
   coverAlbumDocId: string | null
-  covers: Array<{
-    id: string
-    publicUrl: string
-    thumbnailUrl?: string | null
-    isDefault?: boolean
-  }>
-  albumRelations: Array<{
-    album: {
-      docId: string
-      coverId: string | null
-      covers: Array<{
-        id: string
-        publicUrl: string
-        thumbnailUrl?: string | null
-        isDefault?: boolean
-      }>
-    }
-  }>
-}) {
-  if (song.coverAlbumDocId) {
-    const relation = song.albumRelations.find((item) => item.album.docId === song.coverAlbumDocId)
-    if (!relation) return ''
-    return resolveAlbumCoverUrl(relation.album)
-  }
-
-  const selected = song.coverId ? song.covers.find((item) => item.id === song.coverId) : null
-  return selected?.publicUrl || song.covers.find((item) => item.isDefault)?.publicUrl || ''
+  albumRelations: Array<{ album: CoverSelection & { docId: string } }>
 }
 
-export function resolveAlbumCoverUrl(album: {
-  coverId: string | null
-  covers: Array<{
-    id: string
-    publicUrl: string
-    thumbnailUrl?: string | null
-    isDefault?: boolean
-  }>
-}) {
-  const selected = album.coverId ? album.covers.find((item) => item.id === album.coverId) : null
-  return selected?.publicUrl || album.covers.find((item) => item.isDefault)?.publicUrl || ''
+function resolveSongCoverSelection(song: SongCoverSelection) {
+  if (!song.coverAlbumDocId) return song
+  return song.albumRelations.find(({ album }) => album.docId === song.coverAlbumDocId)?.album
 }
 
-export function resolveSongCoverThumbnailUrl(song: Parameters<typeof resolveSongCoverUrl>[0]) {
-  if (song.coverAlbumDocId) {
-    const relation = song.albumRelations.find((item) => item.album.docId === song.coverAlbumDocId)
-    if (!relation) return ''
-    return resolveAlbumCoverThumbnailUrl(relation.album)
-  }
-
-  const selected = song.coverId ? song.covers.find((item) => item.id === song.coverId) : null
-  return (
-    selected?.thumbnailUrl ||
-    selected?.publicUrl ||
-    song.covers.find((item) => item.isDefault)?.thumbnailUrl ||
-    song.covers.find((item) => item.isDefault)?.publicUrl ||
-    ''
-  )
+function resolveCoverSelection(
+  selection: CoverSelection | undefined,
+  preference: ImagePreference,
+  thumbnail: boolean
+) {
+  if (!selection) return ''
+  const { coverId, covers } = selection
+  const selected = coverId ? covers.find(({ id }) => id === coverId) : undefined
+  const fallback = covers.find(({ isDefault }) => isDefault)
+  const resolve = (cover: MusicCoverDelivery) =>
+    thumbnail
+      ? selectThumbnailImageUrl(cover, preference) ||
+        (preference.fallback ? selectMusicCoverUrl(cover, preference) : null)
+      : selectMusicCoverUrl(cover, preference)
+  // The chosen cover must not change identity just because its current storage is unavailable.
+  const cover = selected ?? fallback
+  return (cover && resolve(cover)) || ''
 }
 
-export function resolveAlbumCoverThumbnailUrl(album: Parameters<typeof resolveAlbumCoverUrl>[0]) {
-  const selected = album.coverId ? album.covers.find((item) => item.id === album.coverId) : null
-  return (
-    selected?.thumbnailUrl ||
-    selected?.publicUrl ||
-    album.covers.find((item) => item.isDefault)?.thumbnailUrl ||
-    album.covers.find((item) => item.isDefault)?.publicUrl ||
-    ''
-  )
+export function resolveSongCoverUrl(song: SongCoverSelection, preference = LOCAL_IMAGE_PREFERENCE) {
+  return resolveCoverSelection(resolveSongCoverSelection(song), preference, false)
+}
+
+export function resolveAlbumCoverUrl(album: CoverSelection, preference = LOCAL_IMAGE_PREFERENCE) {
+  return resolveCoverSelection(album, preference, false)
+}
+
+export function resolveSongCoverThumbnailUrl(
+  song: SongCoverSelection,
+  preference = LOCAL_IMAGE_PREFERENCE
+) {
+  return resolveCoverSelection(resolveSongCoverSelection(song), preference, true)
+}
+
+export function resolveAlbumCoverThumbnailUrl(
+  album: CoverSelection,
+  preference = LOCAL_IMAGE_PREFERENCE
+) {
+  return resolveCoverSelection(album, preference, true)
 }
 
 export async function enqueueMusicCoverThumbnail(
@@ -1244,7 +1236,7 @@ export async function fetchSongsWithRelations(
         select: {
           id: true,
           publicUrl: true,
-          thumbnailUrl: true,
+          ...musicCoverDeliverySelect,
           isDefault: true,
           sortOrder: true,
         },
@@ -1264,7 +1256,7 @@ export async function fetchSongsWithRelations(
                 select: {
                   id: true,
                   publicUrl: true,
-                  thumbnailUrl: true,
+                  ...musicCoverDeliverySelect,
                   isDefault: true,
                 },
               },
@@ -1306,7 +1298,7 @@ export async function fetchSongWithRelationsByDocId(songDocId: string) {
         select: {
           id: true,
           publicUrl: true,
-          thumbnailUrl: true,
+          ...musicCoverDeliverySelect,
           isDefault: true,
           sortOrder: true,
         },
@@ -1326,7 +1318,7 @@ export async function fetchSongWithRelationsByDocId(songDocId: string) {
                 select: {
                   id: true,
                   publicUrl: true,
-                  thumbnailUrl: true,
+                  ...musicCoverDeliverySelect,
                   isDefault: true,
                 },
               },

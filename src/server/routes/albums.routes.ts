@@ -28,6 +28,10 @@ import {
   buildTagFilterWhere,
 } from '../utils'
 import { MediaAssetRequestError, releaseMediaAsset } from '../services/mediaAssetService'
+import { getImagePreferenceCached } from '../services/imagePreference.service'
+import { musicCoverDeliverySelect } from '../services/mediaDelivery.service'
+import { getMediaDeliveryCacheGeneration } from '../utils/cache'
+import { queueS3ThumbnailCleanup } from '../services/mediaLifecycle.persistence'
 import type { AuthenticatedRequest } from '../types'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { normalizeStringListInput } from '../../lib/musicCredits'
@@ -76,7 +80,10 @@ async function deleteAlbumCoverById(albumDocId: string, coverId: string) {
 
   if (!cover) return false
 
-  await prisma.albumCover.delete({ where: { id: cover.id } })
+  await prisma.$transaction(async (tx) => {
+    const deleted = await tx.albumCover.delete({ where: { id: cover.id } })
+    await queueS3ThumbnailCleanup(tx, deleted)
+  })
 
   if (cover.assetId) {
     await releaseMediaAsset(cover.assetId)
@@ -126,7 +133,7 @@ router.get('/', async (req: AuthenticatedRequest, res) => {
     const sortOrder = parseAlbumListSortOrder(req.query.sortOrder)
 
     const cacheKey = !req.authUser
-      ? `album_list:${platform || 'all'}:${sortOrder}:${page}:${limit}:${JSON.stringify([filter.tags, filter.mode])}`
+      ? `album_list:${getMediaDeliveryCacheGeneration()}:${platform || 'all'}:${sortOrder}:${page}:${limit}:${JSON.stringify([filter.tags, filter.mode])}`
       : null
     if (cacheKey) {
       const cached = enhancedCache.get(cacheKey)
@@ -161,7 +168,7 @@ router.get('/', async (req: AuthenticatedRequest, res) => {
             select: {
               id: true,
               publicUrl: true,
-              thumbnailUrl: true,
+              ...musicCoverDeliverySelect,
               isDefault: true,
               sortOrder: true,
             },
@@ -188,9 +195,10 @@ router.get('/', async (req: AuthenticatedRequest, res) => {
       prisma.album.count({ where }),
     ])
 
+    const imagePreference = await getImagePreferenceCached()
     const result = {
       albums: albums.map((album) => ({
-        ...toAlbumResponse(album),
+        ...toAlbumResponse(album, imagePreference),
         trackCount: album._count.songRelations,
       })),
       ...createPaginationMeta(total, page, limit, albums.length),
@@ -231,6 +239,7 @@ router.get('/:slug', async (req: AuthenticatedRequest, res) => {
       include: {
         covers: {
           orderBy: { sortOrder: 'asc' },
+          include: { asset: musicCoverDeliverySelect.asset },
         },
         externalSources: {
           orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -248,12 +257,20 @@ router.get('/:slug', async (req: AuthenticatedRequest, res) => {
       include: {
         song: {
           include: {
-            covers: { orderBy: { sortOrder: 'asc' } },
+            covers: {
+              orderBy: { sortOrder: 'asc' },
+              include: { asset: musicCoverDeliverySelect.asset },
+            },
             albumRelations: {
               where: { album: { deletedAt: null } },
               include: {
                 album: {
-                  include: { covers: { orderBy: { sortOrder: 'asc' } } },
+                  include: {
+                    covers: {
+                      orderBy: { sortOrder: 'asc' },
+                      include: { asset: musicCoverDeliverySelect.asset },
+                    },
+                  },
                 },
               },
               orderBy: [{ discNumber: 'asc' }, { trackOrder: 'asc' }],
@@ -280,8 +297,10 @@ router.get('/:slug', async (req: AuthenticatedRequest, res) => {
       favorites.forEach((item) => favoritedMusicSet.add(item.targetId))
     }
 
+    const imagePreference = await getImagePreferenceCached()
     const tracks = relations.map((relation) => ({
       ...toSongResponse(relation.song, {
+        imagePreference,
         favoritedByMe: favoritedMusicSet.has(relation.songDocId),
         excludeLyric: true,
         excludeDescription: true,
@@ -290,10 +309,13 @@ router.get('/:slug', async (req: AuthenticatedRequest, res) => {
       discNumber: relation.discNumber,
     }))
 
-    const albumResponse = toAlbumResponse({
-      ...album,
-      songRelations: relations,
-    })
+    const albumResponse = toAlbumResponse(
+      {
+        ...album,
+        songRelations: relations,
+      },
+      imagePreference
+    )
 
     res.json({
       album: {
@@ -438,6 +460,7 @@ router.post('/', requireAdmin, async (req, res) => {
         include: {
           covers: {
             orderBy: { sortOrder: 'asc' },
+            include: { asset: musicCoverDeliverySelect.asset },
           },
           externalSources: {
             orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -452,10 +475,20 @@ router.post('/', requireAdmin, async (req, res) => {
                   artists: true,
                   coverId: true,
                   coverAlbumDocId: true,
-                  covers: { orderBy: { sortOrder: 'asc' } },
+                  covers: {
+                    orderBy: { sortOrder: 'asc' },
+                    include: { asset: musicCoverDeliverySelect.asset },
+                  },
                   albumRelations: {
                     include: {
-                      album: { include: { covers: { orderBy: { sortOrder: 'asc' } } } },
+                      album: {
+                        include: {
+                          covers: {
+                            orderBy: { sortOrder: 'asc' },
+                            include: { asset: musicCoverDeliverySelect.asset },
+                          },
+                        },
+                      },
                     },
                   },
                 },
@@ -471,7 +504,7 @@ router.post('/', requireAdmin, async (req, res) => {
     }
 
     res.status(201).json({
-      album: toAlbumResponse(created),
+      album: toAlbumResponse(created, await getImagePreferenceCached()),
       duplicates: duplicateSources,
     })
     invalidateMusicContentCaches()
@@ -576,6 +609,7 @@ router.patch('/:docId', requireAdmin, async (req, res) => {
       include: {
         covers: {
           orderBy: { sortOrder: 'asc' },
+          include: { asset: musicCoverDeliverySelect.asset },
         },
         externalSources: {
           orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
@@ -590,10 +624,20 @@ router.patch('/:docId', requireAdmin, async (req, res) => {
                 artists: true,
                 coverId: true,
                 coverAlbumDocId: true,
-                covers: { orderBy: { sortOrder: 'asc' } },
+                covers: {
+                  orderBy: { sortOrder: 'asc' },
+                  include: { asset: musicCoverDeliverySelect.asset },
+                },
                 albumRelations: {
                   include: {
-                    album: { include: { covers: { orderBy: { sortOrder: 'asc' } } } },
+                    album: {
+                      include: {
+                        covers: {
+                          orderBy: { sortOrder: 'asc' },
+                          include: { asset: musicCoverDeliverySelect.asset },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -604,7 +648,10 @@ router.patch('/:docId', requireAdmin, async (req, res) => {
       },
     })
 
-    res.json({ album: toAlbumResponse(updated), duplicates: duplicateSources })
+    res.json({
+      album: toAlbumResponse(updated, await getImagePreferenceCached()),
+      duplicates: duplicateSources,
+    })
     invalidateMusicContentCaches()
   } catch (error) {
     console.error('Update album error:', error)

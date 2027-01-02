@@ -8,16 +8,22 @@
  * - 记录更新历史
  */
 
-import { Prisma } from '@prisma/client'
+import type { Prisma, StorageType } from '@prisma/client'
 import { prisma } from '../prisma'
 import {
   scanMarkdownLinks,
   replaceMarkdownLinks,
-  generateStorageSwitchMappings,
   analyzeLinkDistribution,
-  LinkMapping,
-  ReplaceResult,
+  type LinkDistribution,
+  type LinkMapping,
+  type LinkResolver,
+  type ReplaceResult,
 } from '../../lib/markdownLinkReplacer'
+import {
+  buildWikiStorageReplacements,
+  wikiStorageUrls,
+  type WikiStorageConfig,
+} from './wikiStorageUrls'
 
 export interface UpdateWikiLinksOptions {
   /** 预览模式（不实际修改） */
@@ -28,10 +34,8 @@ export interface UpdateWikiLinksOptions {
   filterUrl?: string
   /** 指定页面 slug 列表 */
   specificSlugs?: string[]
-  /** 编辑器 UID（用于创建修订记录） */
-  editorUid?: string
-  /** 编辑器名称（用于创建修订记录） */
-  editorName?: string
+  /** 当前管理员（用于创建修订记录） */
+  editor: { uid: string; displayName: string }
 }
 
 export interface WikiLinkUpdateResult {
@@ -66,10 +70,10 @@ export interface BatchUpdateResult {
  * 批量更新 Wiki 页面的资源链接
  */
 export async function batchUpdateWikiLinks(
-  mappings: LinkMapping[],
-  options: UpdateWikiLinksOptions = {}
+  mappings: LinkMapping[] | LinkResolver,
+  options: UpdateWikiLinksOptions
 ): Promise<BatchUpdateResult> {
-  const { dryRun = false, limit, filterUrl, specificSlugs, editorUid, editorName } = options
+  const { dryRun = false, limit, filterUrl, specificSlugs, editor } = options
   const startTime = Date.now()
 
   // 构建查询条件
@@ -134,8 +138,8 @@ export async function batchUpdateWikiLinks(
               tags: page.tags as any,
               relations: page.relations as any,
               eventDate: page.eventDate,
-              editorUid: editorUid || 'system',
-              editorName: editorName || `链接更新服务 (自动更新${replaceResult.replaceCount}处)`,
+              editorUid: editor.uid,
+              editorName: editor.displayName,
             },
           })
         })
@@ -173,19 +177,14 @@ export async function batchUpdateWikiLinks(
  * 根据存储策略切换更新 Wiki 链接
  */
 export async function switchWikiStorage(
-  fromStorage: 'local' | 's3' | 'external',
-  toStorage: 'local' | 's3' | 'external',
-  config: {
-    localBaseUrl?: string
-    s3BaseUrl?: string
-    externalBaseUrl?: string
-  },
-  options: UpdateWikiLinksOptions = {}
+  fromStorage: StorageType,
+  toStorage: StorageType,
+  config: WikiStorageConfig | undefined,
+  siteUrl: string,
+  options: UpdateWikiLinksOptions
 ): Promise<BatchUpdateResult> {
-  const mappings = generateStorageSwitchMappings(fromStorage, toStorage, config)
-
-  if (mappings.length === 0) {
-    return {
+  return (
+    (await updateWikiStorage(toStorage, siteUrl, options, fromStorage, config)) ?? {
       totalPages: 0,
       successCount: 0,
       failCount: 0,
@@ -193,16 +192,34 @@ export async function switchWikiStorage(
       results: [],
       executionTime: 0,
     }
-  }
+  )
+}
 
-  return batchUpdateWikiLinks(mappings, options)
+export async function updateWikiStorage(
+  targetStorage: StorageType,
+  siteUrl: string,
+  options: UpdateWikiLinksOptions,
+  fromStorage?: StorageType,
+  config?: WikiStorageConfig
+): Promise<BatchUpdateResult | null> {
+  const urls = wikiStorageUrls(siteUrl, config)
+  const replacements = await buildWikiStorageReplacements(urls, targetStorage, fromStorage)
+  for (const destination of replacements.values()) {
+    if (destination) {
+      return batchUpdateWikiLinks(
+        (url) => replacements.get(urls.localPath(url) ?? url) ?? undefined,
+        options
+      )
+    }
+  }
+  return null
 }
 
 /**
  * 扫描所有 Wiki 页面的资源链接分布
  */
 export async function scanAllWikiLinks(
-  options: { limit?: number; specificSlugs?: string[] } = {}
+  options: { limit?: number; specificSlugs?: string[]; siteUrl?: string } = {}
 ): Promise<{
   totalPages: number
   localLinkCount: number
@@ -212,7 +229,7 @@ export async function scanAllWikiLinks(
   details: Array<{
     slug: string
     title: string
-    distribution: ReturnType<typeof analyzeLinkDistribution>
+    distribution: LinkDistribution
   }>
 }> {
   const { limit, specificSlugs } = options
@@ -233,8 +250,9 @@ export async function scanAllWikiLinks(
   let s3LinkCount = 0
   let unknownLinkCount = 0
 
+  const { classify } = wikiStorageUrls(options.siteUrl)
   const details = pages.map((page) => {
-    const distribution = analyzeLinkDistribution(page.content)
+    const distribution = analyzeLinkDistribution(page.content, classify)
 
     localLinkCount += distribution.localLinks.length
     externalLinkCount += distribution.externalLinks.length

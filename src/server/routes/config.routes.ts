@@ -1,9 +1,12 @@
 import type { Router } from 'express'
 import { createRouter } from '../utils/typed-router'
-import { requireAuth, requireAdmin, requireActiveUser, requireSuperAdmin } from '../middleware/auth'
-import type { AuthenticatedRequest } from '../types'
+import { requireAuth, requireAdmin, requireSuperAdmin } from '../middleware/auth'
 import {
-  prisma,
+  imagePreferencePatchSchema,
+  type ImagePreferencePatch,
+} from '../schemas/image-preference.schema'
+import { validateBody } from '../schemas'
+import {
   getEmailVerificationConfig,
   setEmailVerificationConfig,
   toEmailVerificationPublicConfig,
@@ -16,17 +19,12 @@ import {
   setSearchHotKeywordsConfig,
   isSearchHotKeywordsEnabled,
   getTurnstilePublicConfig,
-  parseQueryString,
-  parseRouteParam,
 } from '../utils'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
-import { enhancedCache, CACHE_KEYS } from '../utils/cache'
 import {
-  getUserPresignedUploadUrl,
-  getPresignedDownloadUrl,
-  getPresignedDeleteUrl,
-  getPublicConfig,
-} from '../s3/s3Service'
+  getImagePreferenceCached,
+  updateImagePreference,
+} from '../services/imagePreference.service'
 import {
   startSyncTask,
   getLatestSyncTask,
@@ -264,24 +262,8 @@ router.patch('/email-verification', requireAuth, requireSuperAdmin, async (req, 
 // GET /api/config/image-preference - Get image preference
 router.get('/image-preference', async (_req, res) => {
   try {
-    const cacheKey = `${CACHE_KEYS.SITE_CONFIG}:image_preference`
-    const cached = enhancedCache.get<{ strategy: string; fallback: boolean }>(cacheKey)
-    if (cached) {
-      res.json(cached)
-      return
-    }
-
-    const config = await prisma.siteConfig.findUnique({
-      where: { key: 'image_preference' },
-    })
-
-    const preference = (config?.value as {
-      strategy?: 'local' | 's3' | 'external'
-      fallback?: boolean
-    }) || { strategy: 'local', fallback: true }
-
-    enhancedCache.set(cacheKey, preference, 300)
-    res.json(preference)
+    const preference = await getImagePreferenceCached()
+    res.set('Cache-Control', 'no-store').json(preference)
   } catch (error) {
     console.error('Get image preference error:', error)
     res.status(500).json({ error: '获取图片偏好设置失败' })
@@ -289,99 +271,66 @@ router.get('/image-preference', async (_req, res) => {
 })
 
 // PATCH /api/config/image-preference - Update image preference
-router.patch('/image-preference', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const {
-      strategy,
-      fallback,
-      autoSync = true,
-    } = req.body as {
-      strategy?: 'local' | 's3' | 'external'
-      fallback?: boolean
-      autoSync?: boolean
-    }
+router.patch(
+  '/image-preference',
+  requireAuth,
+  requireAdmin,
+  validateBody(imagePreferencePatchSchema),
+  async (req, res) => {
+    try {
+      const patch = req.body as ImagePreferencePatch
+      const result = await updateImagePreference(patch)
+      if (!result) {
+        res.status(400).json({ error: '请先配置并启用 S3 对象存储' })
+        return
+      }
 
-    // 获取当前配置
-    const currentConfig = await prisma.siteConfig.findUnique({
-      where: { key: 'image_preference' },
-    })
-    const currentPreference = (currentConfig?.value as {
-      strategy?: 'local' | 's3' | 'external'
-      fallback?: boolean
-    }) || { strategy: 'local', fallback: true }
-
-    const value = {
-      ...(strategy && { strategy }),
-      ...(fallback !== undefined && { fallback }),
-    }
-
-    await prisma.siteConfig.upsert({
-      where: { key: 'image_preference' },
-      update: { value },
-      create: { key: 'image_preference', value },
-    })
-
-    // 清除缓存
-    enhancedCache.delete(`${CACHE_KEYS.SITE_CONFIG}:image_preference`)
-
-    // 如果切换到 S3 或 external 策略，自动启动同步任务
-    let syncTask = null
-    if (autoSync && strategy && strategy !== 'local' && strategy !== currentPreference.strategy) {
-      // 检查 S3 是否启用
-      if (strategy === 's3') {
-        const s3Config = getPublicConfig()
-        if (!s3Config.enabled) {
-          console.log('[Config] S3 未启用，跳过自动同步任务')
-        } else {
-          try {
-            syncTask = startSyncTask(strategy)
-            console.log(`[Config] 存储策略切换到 ${strategy}，自动启动图片同步任务: ${syncTask.id}`)
-          } catch (syncError) {
-            console.error('[Config] 自动启动同步任务失败:', syncError)
-            // 同步任务启动失败不影响配置更新
-          }
-        }
-      } else {
-        // external 策略直接启动
+      const { preference, strategyChanged } = result
+      let syncTask = null
+      if (patch.autoSync && strategyChanged && preference.strategy !== 'local') {
         try {
-          syncTask = startSyncTask(strategy)
-          console.log(`[Config] 存储策略切换到 ${strategy}，自动启动图片同步任务: ${syncTask.id}`)
-        } catch (syncError) {
-          console.error('[Config] 自动启动同步任务失败:', syncError)
-          // 同步任务启动失败不影响配置更新
+          syncTask = startSyncTask(preference.strategy)
+        } catch (error) {
+          console.error('[Config] 自动启动同步任务失败:', error)
         }
       }
-    }
 
-    res.json({
-      success: true,
-      preference: value,
-      syncTask: syncTask
-        ? {
-            id: syncTask.id,
-            status: syncTask.status,
-            strategy: syncTask.strategy,
-            total: syncTask.total,
-          }
-        : null,
-    })
-  } catch (error) {
-    console.error('Update image preference error:', error)
-    res.status(500).json({ error: '更新图片偏好设置失败' })
+      res.json({
+        success: true,
+        preference,
+        syncTask: syncTask
+          ? {
+              id: syncTask.id,
+              status: syncTask.status,
+              strategy: syncTask.strategy,
+              total: syncTask.total,
+            }
+          : null,
+      })
+    } catch (error) {
+      console.error('Update image preference error:', error)
+      res.status(500).json({ error: '更新图片偏好设置失败' })
+    }
   }
-})
+)
 
 // GET /api/config/image-sync - Get image sync task status
 router.get('/image-sync', requireAuth, requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store')
   try {
-    const { taskId } = req.query as { taskId?: string }
-
-    let task
-    if (taskId) {
-      task = getSyncTask(taskId)
-    } else {
-      task = getLatestSyncTask()
+    const { taskId, strategy } = req.query
+    if (taskId !== undefined && typeof taskId !== 'string') {
+      res.status(400).json({ error: '同步任务 ID 不正确' })
+      return
     }
+    if (!taskId && strategy !== undefined && strategy !== 's3' && strategy !== 'external') {
+      res.status(400).json({ error: '请指定有效的同步策略: s3 或 external' })
+      return
+    }
+
+    const task = taskId
+      ? getSyncTask(taskId)
+      : getLatestSyncTask(strategy === 's3' || strategy === 'external' ? strategy : undefined)
 
     if (!task) {
       res.json({ task: null })
@@ -400,7 +349,12 @@ router.get('/image-sync', requireAuth, requireAdmin, async (req, res) => {
         errors: task.errors.slice(0, 20), // 只返回前20个错误
         startedAt: task.startedAt.toISOString(),
         completedAt: task.completedAt?.toISOString(),
-        progress: task.total > 0 ? Math.round((task.processed / task.total) * 100) : 0,
+        progress:
+          task.status === 'completed'
+            ? 100
+            : task.total > 0
+              ? Math.round((task.processed / task.total) * 100)
+              : 0,
       },
     })
   } catch (error) {
@@ -453,90 +407,6 @@ router.delete('/image-sync/:taskId', requireAuth, requireAdmin, async (req, res)
   } catch (error) {
     console.error('Cancel image sync error:', error)
     res.status(500).json({ error: '取消同步任务失败' })
-  }
-})
-
-// GET /api/s3/config - Get S3 public config
-router.get('/s3/config', requireAuth, requireAdmin, async (_req, res) => {
-  try {
-    const config = getPublicConfig()
-    res.json(config)
-  } catch (error) {
-    console.error('[S3] 获取配置失败:', error)
-    res.status(500).json({ error: '获取 S3 配置失败' })
-  }
-})
-
-// GET /api/s3/presign-upload - Get S3 presigned upload URL
-router.get(
-  '/s3/presign-upload',
-  requireAuth,
-  requireActiveUser,
-  async (req: AuthenticatedRequest, res) => {
-    try {
-      const filename = parseQueryString(req.query.filename)
-      const contentType = parseQueryString(req.query.contentType) || undefined
-      const contentMd5 = parseQueryString(req.query.contentMd5) || undefined
-      const fileSize = parseQueryString(req.query.fileSize) || undefined
-
-      if (!filename) {
-        res.status(400).json({ error: '缺少 filename 参数' })
-        return
-      }
-
-      const result = await getUserPresignedUploadUrl({
-        userUid: req.authUser!.uid,
-        filename,
-        contentType,
-        contentMd5,
-        fileSize,
-      })
-
-      res.json(result)
-    } catch (error) {
-      console.error('[S3] 生成上传签名失败:', error)
-      const message = error instanceof Error ? error.message : '生成上传签名失败'
-      const status = message.includes('验证失败') || message.includes('必须') ? 400 : 500
-      res.status(status).json({ error: message })
-    }
-  }
-)
-
-// GET /api/s3/presign-download/*key - Get S3 presigned download URL
-router.get('/s3/presign-download/*key', requireAuth, async (req, res) => {
-  try {
-    const key = parseRouteParam(req.params.key)
-
-    if (!key) {
-      res.status(400).json({ error: '缺少 key 参数' })
-      return
-    }
-
-    const url = await getPresignedDownloadUrl(key)
-    res.json({ downloadUrl: url })
-  } catch (error) {
-    console.error('[S3] 生成下载签名失败:', error)
-    const message = error instanceof Error ? error.message : '生成下载签名失败'
-    res.status(500).json({ error: message })
-  }
-})
-
-// GET /api/s3/presign-delete/*key - Get S3 presigned delete URL
-router.get('/s3/presign-delete/*key', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const key = parseRouteParam(req.params.key)
-
-    if (!key) {
-      res.status(400).json({ error: '缺少 key 参数' })
-      return
-    }
-
-    const url = await getPresignedDeleteUrl(key)
-    res.json({ deleteUrl: url })
-  } catch (error) {
-    console.error('[S3] 生成删除签名失败:', error)
-    const message = error instanceof Error ? error.message : '生成删除签名失败'
-    res.status(500).json({ error: message })
   }
 })
 

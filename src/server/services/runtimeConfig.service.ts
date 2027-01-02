@@ -11,7 +11,7 @@
 
 import { prisma } from '../prisma'
 import { logger, setLogLevel } from '../utils/logger'
-import { ALLOWED_IMAGE_MIME_TYPES, UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { secretsConfigService } from './secretsConfig.service'
 
 export interface RuntimeConfig {
   // 功能开关
@@ -50,17 +50,10 @@ export interface RuntimeConfig {
   s3PublicBucketName: string
   s3PublicBucketRegion: string
   s3PublicBucketPrefix: string
-  s3PrivateBucketName: string
-  s3PrivateBucketRegion: string
   s3EndpointUrl: string
   s3ForcePathStyle: boolean
-  s3SslEnabled: boolean
-  s3SignatureVersion: string
   s3PublicDomain: string
   s3DefaultAcl: string
-  s3ExpiresIn: number
-  s3MaxFileSize: number
-  s3AllowedContentTypes: string
   s3EnableMd5Verification: boolean
   // 向量检索
   qdrantUrl: string
@@ -101,17 +94,10 @@ export const DEFAULT_RUNTIME_CONFIG: RuntimeConfig = {
   s3PublicBucketName: '',
   s3PublicBucketRegion: 'auto',
   s3PublicBucketPrefix: '',
-  s3PrivateBucketName: '',
-  s3PrivateBucketRegion: 'auto',
   s3EndpointUrl: 'https://s3.bitiful.net',
   s3ForcePathStyle: true,
-  s3SslEnabled: true,
-  s3SignatureVersion: 'v4',
   s3PublicDomain: '',
   s3DefaultAcl: 'public-read',
-  s3ExpiresIn: 3600,
-  s3MaxFileSize: UPLOAD_MAX_FILE_SIZE_BYTES,
-  s3AllowedContentTypes: ALLOWED_IMAGE_MIME_TYPES.join(','),
   s3EnableMd5Verification: false,
   qdrantUrl: 'http://127.0.0.1:6333',
   qdrantCollection: 'hsf_image_embeddings',
@@ -142,8 +128,6 @@ const NUMBER_LIMITS: Record<string, [number, number]> = {
   variantMaxRetries: [0, 20],
   cloudSyncMaxConcurrent: [1, 16],
   cloudSyncMaxRetries: [0, 20],
-  s3ExpiresIn: [60, 86400],
-  s3MaxFileSize: [1, 1_073_741_824],
   lskyTimeout: [1000, 300_000],
 }
 
@@ -156,7 +140,6 @@ const BOOLEAN_KEYS = new Set([
   'blurhashAutoGenerate',
   's3Enabled',
   's3ForcePathStyle',
-  's3SslEnabled',
   's3EnableMd5Verification',
 ])
 
@@ -166,13 +149,9 @@ const STRING_KEYS = new Set([
   's3PublicBucketName',
   's3PublicBucketRegion',
   's3PublicBucketPrefix',
-  's3PrivateBucketName',
-  's3PrivateBucketRegion',
   's3EndpointUrl',
-  's3SignatureVersion',
   's3PublicDomain',
   's3DefaultAcl',
-  's3AllowedContentTypes',
   'qdrantUrl',
   'qdrantCollection',
   'qdrantTextCollection',
@@ -180,10 +159,9 @@ const STRING_KEYS = new Set([
   'lskyStrategyId',
 ])
 
-// 枚举字段的合法值（AWS SDK v3 仅支持 SigV4 签名，v2 已移除）
+// 枚举字段的合法值
 const ENUM_KEYS: Record<string, readonly string[]> = {
   logLevel: ['debug', 'info', 'warn', 'error'],
-  s3SignatureVersion: ['v4'],
 }
 
 export class RuntimeConfigValidationError extends Error {
@@ -193,8 +171,16 @@ export class RuntimeConfigValidationError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+function validateS3Url(value: string, label: string): void {
+  if (
+    !/^https?:\/\/[^/@]+(?=\/|$)/i.test(value) ||
+    /[?#\\\s]/u.test(value) ||
+    !URL.canParse(value)
+  ) {
+    throw new RuntimeConfigValidationError(
+      `${label}必须为不含用户信息、查询参数或片段的 HTTP(S) URL`
+    )
+  }
 }
 
 /**
@@ -204,7 +190,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * - 数字字段必须为有限数，越界时 clamp 到约束范围，类型非法抛 RuntimeConfigValidationError
  */
 function normalizeUpdate(update: unknown): Partial<RuntimeConfig> {
-  if (!isRecord(update)) {
+  if (typeof update !== 'object' || update === null || Array.isArray(update)) {
     throw new RuntimeConfigValidationError('配置更新必须是对象')
   }
 
@@ -219,7 +205,7 @@ function normalizeUpdate(update: unknown): Partial<RuntimeConfig> {
       continue
     }
 
-    if (key in NUMBER_LIMITS) {
+    if (Object.hasOwn(NUMBER_LIMITS, key)) {
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw new RuntimeConfigValidationError(`${key} 必须是数字`)
       }
@@ -321,14 +307,30 @@ export class RuntimeConfigService {
     return cloneConfig(this.currentConfig)
   }
 
+  /** 校验连接所需参数；允许在启用前测试，不修改凭证或已保存配置。 */
+  validateS3Config(config: RuntimeConfig): void {
+    if (!config.s3EndpointUrl.trim()) {
+      throw new RuntimeConfigValidationError('请填写 S3 端点 URL')
+    }
+    validateS3Url(config.s3EndpointUrl, 'S3 端点 URL')
+    if (!config.s3PublicBucketName.trim()) {
+      throw new RuntimeConfigValidationError('请填写 S3 公有桶名称')
+    }
+    if (config.s3PublicDomain) validateS3Url(config.s3PublicDomain, 'S3 公网访问 URL')
+
+    const { s3WriteAccessKeyId, s3WriteSecretAccessKey } = secretsConfigService.getSecrets()
+    if (!s3WriteAccessKeyId.trim() || !s3WriteSecretAccessKey.trim()) {
+      throw new RuntimeConfigValidationError('请在「服务凭证」中填写并保存完整的 S3 写入凭证')
+    }
+  }
+
   /**
    * 更新配置（管理 API 调用）
    */
   async updateConfig(partial: Partial<RuntimeConfig>): Promise<RuntimeConfig> {
-    this.currentConfig = {
-      ...this.currentConfig,
-      ...partial,
-    }
+    const next = { ...this.currentConfig, ...partial }
+    if (next.s3Enabled) this.validateS3Config(next)
+    this.currentConfig = next
     if (typeof partial.logLevel === 'string') {
       setLogLevel(partial.logLevel as 'debug' | 'info' | 'warn' | 'error')
     }

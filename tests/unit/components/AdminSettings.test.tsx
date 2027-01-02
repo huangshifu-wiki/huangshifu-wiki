@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react'
+import { EventEmitter, once } from 'node:events'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ToastProvider } from '../../../src/components/Toast'
 import { DialogProvider } from '../../../src/components/Dialog'
 import AdminSettings from '../../../src/pages/Admin/AdminSettings'
-import { apiGet, apiPatch, apiRequest } from '../../../src/lib/apiClient'
+import { apiGet, apiPatch, apiPost, apiRequest } from '../../../src/lib/apiClient'
 import { DEFAULT_RATE_LIMIT_CONFIG } from '../../../src/lib/rateLimitConfig'
 import type {
   EmailVerificationAdminConfig,
@@ -73,17 +74,10 @@ const runtimeConfig: RuntimeAdminConfig = {
   s3PublicBucketName: '',
   s3PublicBucketRegion: 'auto',
   s3PublicBucketPrefix: '',
-  s3PrivateBucketName: '',
-  s3PrivateBucketRegion: 'auto',
   s3EndpointUrl: 'https://s3.example.com',
   s3ForcePathStyle: true,
-  s3SslEnabled: true,
-  s3SignatureVersion: 'v4',
   s3PublicDomain: '',
   s3DefaultAcl: 'public-read',
-  s3ExpiresIn: 3600,
-  s3MaxFileSize: 20 * 1024 * 1024,
-  s3AllowedContentTypes: 'image/jpeg,image/png',
   s3EnableMd5Verification: false,
   qdrantUrl: 'http://127.0.0.1:6333',
   qdrantCollection: 'images',
@@ -94,7 +88,7 @@ const runtimeConfig: RuntimeAdminConfig = {
 }
 
 const secretsConfig: SecretsAdminConfig = {
-  disabled: true,
+  disabled: false,
   secrets: {},
 }
 
@@ -166,5 +160,75 @@ describe('AdminSettings 保存反馈', () => {
 
     expect(await screen.findByText('站点设置已保存')).toBeInTheDocument()
     expect(screen.queryByText('请求限流配置已保存')).not.toBeInTheDocument()
+  })
+
+  it('测试未保存的 S3 设置，分步显示失败和清理结果', async () => {
+    const apiPostMock = vi.mocked(apiPost)
+    apiPostMock.mockResolvedValueOnce({
+      success: true,
+      data: {
+        success: false,
+        steps: {
+          headBucket: { status: 'passed' },
+          putObject: { status: 'passed' },
+          headObject: { status: 'failed', statusCode: 403, message: '无法读取测试对象的元信息' },
+          publicRead: { status: 'skipped' },
+          deleteObject: { status: 'passed' },
+        },
+      },
+    })
+    renderPage()
+
+    const bucketInput = await screen.findByRole('textbox', { name: '公有桶名称' })
+    fireEvent.change(bucketInput, { target: { value: 'draft-bucket' } })
+    fireEvent.click(screen.getByRole('button', { name: '测试 S3 连接' }))
+
+    expect(await screen.findByText('S3 连接测试未通过')).toBeInTheDocument()
+    const steps = within(screen.getByRole('list', { name: 'S3 诊断步骤' }))
+    expect(steps.getByText(/读取对象元数据/)).toHaveTextContent(
+      '失败 · HTTP 403 · 无法读取测试对象的元信息'
+    )
+    expect(steps.getByText(/删除测试对象/)).toHaveTextContent('通过')
+    expect(apiPostMock).toHaveBeenCalledWith(
+      '/api/admin/s3/test',
+      expect.objectContaining({ s3Enabled: false, s3PublicBucketName: 'draft-bucket' })
+    )
+    expect(mockedApiPatch).not.toHaveBeenCalled()
+
+    fireEvent.change(bucketInput, { target: { value: 'different-bucket' } })
+    expect(screen.queryByText('S3 连接测试未通过')).not.toBeInTheDocument()
+  })
+
+  it('同时修改写入凭证和启用开关时，先保存凭证再提交启用', async () => {
+    const credentialsSaved = new EventEmitter()
+    const fallbackPatch = mockedApiPatch.getMockImplementation()!
+    mockedApiPatch.mockImplementation(async (path, ...args) => {
+      if (path !== '/api/admin/secrets-config') return fallbackPatch(path, ...args)
+      await once(credentialsSaved, 'saved')
+      return { success: true, data: secretsConfig }
+    })
+    renderPage()
+
+    fireEvent.change(await screen.findByLabelText('S3 写入 AccessKeyId'), {
+      target: { value: 'test-write-access' },
+    })
+    fireEvent.change(screen.getByLabelText('S3 写入 SecretAccessKey'), {
+      target: { value: 'test-write-secret' },
+    })
+    fireEvent.click(await screen.findByRole('switch', { name: '启用 S3 存储' }))
+    expect(screen.getByRole('button', { name: '测试 S3 连接' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(mockedApiPatch).toHaveBeenCalledWith('/api/admin/secrets-config', {
+      s3WriteAccessKeyId: 'test-write-access',
+      s3WriteSecretAccessKey: 'test-write-secret',
+    })
+    expect(mockedApiPatch).not.toHaveBeenCalledWith('/api/admin/runtime-config', expect.anything())
+    credentialsSaved.emit('saved')
+    expect(await screen.findByText('站点设置已保存')).toBeInTheDocument()
+    expect(mockedApiPatch).toHaveBeenCalledWith(
+      '/api/admin/runtime-config',
+      expect.objectContaining({ s3Enabled: true })
+    )
   })
 })

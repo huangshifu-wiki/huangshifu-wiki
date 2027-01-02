@@ -28,6 +28,37 @@ export const backupCreateSchema = z.preprocess(
   backupNoteSchema.partial().strip()
 )
 
+const wikiStorageType = z.enum(['local', 's3', 'external'])
+
+export const wikiStorageSwitchSchema = z
+  .object({
+    fromStorage: wikiStorageType,
+    toStorage: wikiStorageType,
+    config: z
+      .object({
+        localBaseUrl: z.string().trim().optional(),
+        s3BaseUrl: z.string().trim().optional(),
+        externalBaseUrl: z.string().trim().optional(),
+      })
+      .optional(),
+    dryRun: z.boolean().optional(),
+  })
+  .refine(({ fromStorage, toStorage }) => fromStorage !== toStorage, {
+    path: ['toStorage'],
+    message: '源存储和目标存储不能相同',
+  })
+
+export const wikiStorageSyncSchema = z.preprocess(
+  (value) => value ?? {},
+  z.object({
+    targetStorage: wikiStorageType.default('external'),
+    dryRun: z.boolean().optional(),
+  })
+)
+
+export type WikiStorageSwitchInput = z.infer<typeof wikiStorageSwitchSchema>
+export type WikiStorageSyncInput = z.infer<typeof wikiStorageSyncSchema>
+
 export const adminResetUserPasswordSchema = z.object({
   newPassword: passwordSchema,
 })

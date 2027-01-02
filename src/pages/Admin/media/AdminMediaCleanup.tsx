@@ -475,12 +475,28 @@ export const AdminMediaCleanup: React.FC = () => {
       )
       if (!res.success) throw new Error('执行回收失败')
       setLifecycleRunResult(res.data)
-      show('生命周期回收已执行完成', { variant: 'success' })
+      const pendingS3 = res.data.retiredMedia?.s3ObjectsPendingManualCleanup.length ?? 0
+      show(
+        pendingS3 > 0
+          ? `本地回收已结束，${pendingS3} 个 S3 对象待人工处理`
+          : '生命周期回收已执行完成',
+        { variant: pendingS3 > 0 ? 'warning' : 'success' }
+      )
       await fetchLifecycle()
     } catch (error) {
       show(getErrorMessage(error, '生命周期回收失败'), { variant: 'error' })
     } finally {
       setLifecycleRunning(false)
+    }
+  }
+
+  const handleCopyS3Objects = async () => {
+    if (!lifecycle || lifecycle.s3ObjectsPendingManualCleanup.length === 0) return
+    const text = lifecycle.s3ObjectsPendingManualCleanup.map((item) => item.object).join('\n')
+    if (await copyToClipboard(text)) {
+      show('已复制当前清单中的 S3 对象', { variant: 'success' })
+    } else {
+      show('复制失败，请手动选中复制', { variant: 'error' })
     }
   }
 
@@ -509,7 +525,7 @@ export const AdminMediaCleanup: React.FC = () => {
         <TabsList>
           <TabsTrigger value="records">1. 无用数据库记录（软清理）</TabsTrigger>
           <TabsTrigger value="orphans">2. 磁盘孤儿文件（原图 + 变体）</TabsTrigger>
-          <TabsTrigger value="lifecycle">3. 生命周期回收与外链清单</TabsTrigger>
+          <TabsTrigger value="lifecycle">3. 生命周期回收与远端清理</TabsTrigger>
         </TabsList>
 
         {/* Tab 1：无用数据库记录软清理 */}
@@ -1003,7 +1019,7 @@ export const AdminMediaCleanup: React.FC = () => {
               <Skeleton className="h-32 w-full" />
             ) : lifecycle ? (
               <div className="space-y-5">
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                   <ReceiptMetric
                     label="过期上传会话"
                     value={lifecycle.summary.expiredUploadSessions}
@@ -1023,6 +1039,13 @@ export const AdminMediaCleanup: React.FC = () => {
                       lifecycle.summary.externalObjectsPendingManualCleanup > 0
                         ? 'primary'
                         : 'neutral'
+                    }
+                  />
+                  <ReceiptMetric
+                    label="S3 待人工处理"
+                    value={lifecycle.summary.s3ObjectsPendingManualCleanup}
+                    variant={
+                      lifecycle.summary.s3ObjectsPendingManualCleanup > 0 ? 'warning' : 'neutral'
                     }
                   />
                 </div>
@@ -1062,14 +1085,20 @@ export const AdminMediaCleanup: React.FC = () => {
                       disabled={
                         !isSuperAdmin ||
                         lifecycleRunning ||
-                        (includeGracePeriod
-                          ? lifecycle.summary.retiredMediaTotal === 0
-                          : lifecycle.summary.retiredMediaReady === 0)
+                        (lifecycle.summary.s3ObjectsPendingManualCleanup === 0 &&
+                          (includeGracePeriod
+                            ? lifecycle.summary.retiredMediaTotal === 0
+                            : lifecycle.summary.retiredMediaReady === 0))
                       }
                       loading={lifecycleRunning}
                       onClick={() => void handleRunLifecycle('retired-media')}
                     >
-                      {includeGracePeriod ? '立即回收全部退役媒体' : '回收已到期退役媒体'}
+                      {lifecycle.summary.s3ObjectsPendingManualCleanup > 0 &&
+                      lifecycle.summary.retiredMediaTotal === 0
+                        ? '重试 S3 回收'
+                        : includeGracePeriod
+                          ? '立即回收全部退役媒体'
+                          : '回收已到期退役媒体'}
                     </Button>
                   </div>
                 </div>
@@ -1097,7 +1126,8 @@ export const AdminMediaCleanup: React.FC = () => {
                         <span>
                           退役媒体：成功 {lifecycleRunResult.retiredMedia.succeeded} / 跳过{' '}
                           {lifecycleRunResult.retiredMedia.skipped} / 失败{' '}
-                          {lifecycleRunResult.retiredMedia.failed}
+                          {lifecycleRunResult.retiredMedia.failed} / S3 待人工处理{' '}
+                          {lifecycleRunResult.retiredMedia.s3ObjectsPendingManualCleanup.length}
                         </span>
                       )}
                     </div>
@@ -1181,6 +1211,38 @@ export const AdminMediaCleanup: React.FC = () => {
                     )}
                   </div>
                 </div>
+
+                {lifecycle.s3ObjectsPendingManualCleanup.length > 0 && (
+                  <div className="rounded border border-border p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-text-primary">
+                        待人工处理的 S3 对象（{lifecycle.summary.s3ObjectsPendingManualCleanup}）
+                      </h3>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        leftIcon={<Copy size={13} />}
+                        onClick={() => void handleCopyS3Objects()}
+                      >
+                        复制清单
+                      </Button>
+                    </div>
+                    <p className="text-xs text-text-muted">
+                      本地文件已回收。请检查 S3 配置后重试，或前往对应存储桶人工清理。
+                    </p>
+                    <ul className="max-h-60 space-y-2 overflow-y-auto text-xs">
+                      {lifecycle.s3ObjectsPendingManualCleanup.map(({ id, object }) => (
+                        <li
+                          key={id}
+                          className="break-all rounded border border-border bg-surface-alt p-2.5"
+                        >
+                          <code>{object}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {lifecycle.expiredUploadSessions.length > 0 && (
                   <div className="rounded border border-border p-4 space-y-2">

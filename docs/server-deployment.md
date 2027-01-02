@@ -995,23 +995,25 @@ npm run download:sensitive-words
 
 ### API 端点
 
-| 方法   | 路径                                   | 说明              |
-| ------ | -------------------------------------- | ----------------- |
-| GET    | `/api/image-maps`                      | 获取图片列表      |
-| GET    | `/api/image-maps/:id`                  | 获取单张图片      |
-| POST   | `/api/image-maps`                      | 创建图片记录      |
-| PATCH  | `/api/image-maps/:id`                  | 更新图片          |
-| DELETE | `/api/image-maps/:id`                  | 删除图片          |
-| GET    | `/api/image-maps/export`               | 导出 CSV          |
-| POST   | `/api/image-maps/import`               | 批量导入          |
-| POST   | `/api/image-maps/:id/refresh-blurhash` | 刷新 blurhash     |
-| POST   | `/api/image-maps/refresh-all-blurhash` | 批量生成 blurhash |
-| GET    | `/api/image-maps/stats`                | 获取统计          |
-| GET    | `/api/config/image-preference`         | 获取存储策略      |
-| PATCH  | `/api/config/image-preference`         | 设置存储策略      |
-| GET    | `/api/s3/config`                       | 获取 S3 配置      |
-| GET    | `/api/s3/presign-upload`               | 生成上传签名      |
-| GET    | `/api/s3/presign-download/:key`        | 生成下载签名      |
+| 方法   | 路径                                   | 说明                 |
+| ------ | -------------------------------------- | -------------------- |
+| GET    | `/api/image-maps`                      | 获取图片列表         |
+| GET    | `/api/image-maps/:id`                  | 获取单张图片         |
+| POST   | `/api/image-maps`                      | 创建图片记录         |
+| PATCH  | `/api/image-maps/:id`                  | 更新图片             |
+| DELETE | `/api/image-maps/:id`                  | 删除图片             |
+| GET    | `/api/image-maps/export`               | 导出 CSV             |
+| POST   | `/api/image-maps/import`               | 批量导入             |
+| POST   | `/api/image-maps/:id/refresh-blurhash` | 刷新 blurhash        |
+| POST   | `/api/image-maps/refresh-all-blurhash` | 批量生成 blurhash    |
+| GET    | `/api/image-maps/stats`                | 获取统计             |
+| GET    | `/api/config/image-preference`         | 获取存储策略         |
+| PATCH  | `/api/config/image-preference`         | 设置存储策略         |
+| GET    | `/api/s3/config`                       | 管理员读取 S3 配置   |
+| POST   | `/api/admin/s3/test`                   | 超管测试 S3 连接     |
+| POST   | `/api/config/image-sync`               | 后台迁移原图与缩略图 |
+| GET    | `/api/config/image-sync`               | 获取迁移进度         |
+| DELETE | `/api/config/image-sync/:taskId`       | 取消迁移             |
 
 ### 前端组件
 

@@ -6,6 +6,7 @@ import { Prisma, UserRole as PrismaUserRole } from '@prisma/client'
 import type { MusicPlayableOverride } from '@prisma/client'
 import type { WikiRelationType } from '../../lib/relationConstants'
 import type { LyricType } from '../../lib/lrcParser'
+import type { MusicCoverDelivery } from '../services/mediaDelivery.service'
 import {
   ALLOWED_IMAGE_EXTENSIONS as SHARED_ALLOWED_IMAGE_EXTENSIONS,
   ALLOWED_IMAGE_MIME_TYPES as SHARED_ALLOWED_IMAGE_MIME_TYPES,
@@ -113,13 +114,7 @@ type MusicTrackWithRelations = {
   manualAlbumName: string | null
   createdAt: Date
   updatedAt: Date
-  covers: Array<{
-    id: string
-    publicUrl: string
-    thumbnailUrl: string | null
-    isDefault: boolean
-    sortOrder: number
-  }>
+  covers: Array<MusicCoverDelivery & { id: string; isDefault: boolean; sortOrder: number }>
   albumRelations: Array<{
     albumDocId: string
     discNumber: number
@@ -132,12 +127,7 @@ type MusicTrackWithRelations = {
       artist: string
       releaseDate: Date | null
       coverId: string | null
-      covers: Array<{
-        id: string
-        publicUrl: string
-        thumbnailUrl: string | null
-        isDefault: boolean
-      }>
+      covers: Array<MusicCoverDelivery & { id: string; isDefault: boolean }>
     }
   }>
   instrumentalLinks?: Array<{

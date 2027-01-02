@@ -40,6 +40,9 @@ import {
 } from '../utils'
 import { prisma } from '../prisma'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
+import { getImagePreferenceCached, type ImagePreference } from '../services/imagePreference.service'
+import { musicCoverDeliverySelect } from '../services/mediaDelivery.service'
+import { getMediaDeliveryCacheGeneration } from '../utils/cache'
 import { SEARCH_IMAGE_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
 import { formatMusicCredits } from '../../lib/musicCredits'
 import { parseLyrics } from '../../lib/lrcParser'
@@ -173,7 +176,7 @@ const MUSIC_SEARCH_SELECT = {
     select: {
       id: true,
       publicUrl: true,
-      thumbnailUrl: true,
+      ...musicCoverDeliverySelect,
       isDefault: true,
       sortOrder: true,
     },
@@ -193,7 +196,7 @@ const MUSIC_SEARCH_SELECT = {
             select: {
               id: true,
               publicUrl: true,
-              thumbnailUrl: true,
+              ...musicCoverDeliverySelect,
               isDefault: true,
             },
           },
@@ -423,7 +426,11 @@ type LyricSearchTrack = Parameters<typeof toMusicResponse>[0] & {
 /**
  * 从命中歌词的歌曲中提取匹配行，按歌曲分组返回
  */
-function buildLyricSearchItems(tracks: LyricSearchTrack[], q: string): LyricSearchItem[] {
+function buildLyricSearchItems(
+  tracks: LyricSearchTrack[],
+  q: string,
+  imagePreference: ImagePreference
+): LyricSearchItem[] {
   const items: LyricSearchItem[] = []
 
   for (const track of tracks) {
@@ -445,7 +452,7 @@ function buildLyricSearchItems(tracks: LyricSearchTrack[], q: string): LyricSear
     }
     if (matchedLines.length === 0) continue
 
-    const song = toMusicResponse(track)
+    const song = toMusicResponse(track, { imagePreference })
     items.push({
       docId: song.docId,
       slug: song.slug,
@@ -750,7 +757,8 @@ export function buildHybridResponse(
   degradationReason?: string,
   textResults?: TextSearchResult[],
   favoritedMusicIds?: Set<string>,
-  sourceType?: string
+  sourceType?: string,
+  imagePreference?: ImagePreference
 ): HybridSearchResponse {
   const keywordFlat: HybridSearchItem[] = [
     ...keywordResults.wiki.map((d, i) => ({
@@ -901,13 +909,18 @@ export function buildHybridResponse(
       )
       .map((v) => {
         const track = v.data as Parameters<typeof toMusicResponse>[0]
-        return toMusicResponse(track, { favoritedByMe: favoritedMusicIds?.has(track.docId) })
+        return toMusicResponse(track, {
+          favoritedByMe: favoritedMusicIds?.has(track.docId),
+          imagePreference,
+        })
       }),
     albums: keywordFlat
       .filter(
         (v) => v.type === 'album' && v.data && typeof v.data === 'object' && 'createdAt' in v.data
       )
-      .map((v) => toAlbumResponse(v.data as Parameters<typeof toAlbumResponse>[0])),
+      .map((v) =>
+        toAlbumResponse(v.data as Parameters<typeof toAlbumResponse>[0], imagePreference)
+      ),
     searchMeta: {
       mode: degraded ? 'keyword (degraded)' : mode,
       query,
@@ -971,10 +984,11 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
     const wikiVisibilityWhere = buildWikiVisibilityWhere(req.authUser)
     const postVisibilityWhere = buildPostVisibilityWhere(req.authUser)
     const galleryVisibilityWhere = buildGalleryVisibilityWhere(req.authUser)
-    const cacheKey = `search:${q}:${category || 'all'}:${type}:${mode}:${req.authUser?.uid || 'anonymous'}:${includeDetail ? 'detail' : 'title'}:${JSON.stringify({ tags: [...tags].sort(), startDate, endDate, pages: { wiki: wikiPage.page, posts: postsPage.page, galleries: galleriesPage.page, music: musicPage.page, albums: albumsPage.page, lyrics: lyricsPage.page, videos: videosPage.page } })}`
+    const cacheKey = `search:${getMediaDeliveryCacheGeneration()}:${q}:${category || 'all'}:${type}:${mode}:${req.authUser?.uid || 'anonymous'}:${includeDetail ? 'detail' : 'title'}:${JSON.stringify({ tags: [...tags].sort(), startDate, endDate, pages: { wiki: wikiPage.page, posts: postsPage.page, galleries: galleriesPage.page, music: musicPage.page, albums: albumsPage.page, lyrics: lyricsPage.page, videos: videosPage.page } })}`
     const cached = enhancedCache.get(cacheKey)
     if (cached) return res.json(cached)
     const videoCacheGeneration = getVideoCacheGeneration()
+    const imagePreference = await getImagePreferenceCached()
 
     const musicArtistMatchDocIds = wantsMusic && q ? await findMusicDocIdsByArtistPartial(q) : []
     const wikiPromise = wantsWiki
@@ -1182,7 +1196,7 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
               select: {
                 id: true,
                 publicUrl: true,
-                thumbnailUrl: true,
+                ...musicCoverDeliverySelect,
                 isDefault: true,
                 sortOrder: true,
               },
@@ -1202,7 +1216,7 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
                       select: {
                         id: true,
                         publicUrl: true,
-                        thumbnailUrl: true,
+                        ...musicCoverDeliverySelect,
                         isDefault: true,
                       },
                     },
@@ -1212,6 +1226,7 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
                           include: {
                             covers: {
                               orderBy: { sortOrder: 'asc' },
+                              include: { asset: musicCoverDeliverySelect.asset },
                             },
                           },
                         },
@@ -1476,7 +1491,9 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
           true,
           SEMANTIC_SEARCH_DISABLED_MESSAGE,
           [],
-          favoritedMusicSet
+          favoritedMusicSet,
+          undefined,
+          imagePreference
         )
       } else {
         let degraded = false
@@ -1534,7 +1551,8 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
           degradationReason,
           textResponse.results,
           favoritedMusicSet,
-          type === 'all' ? undefined : source
+          type === 'all' ? undefined : source,
+          imagePreference
         )
       }
       res.json({
@@ -1554,7 +1572,7 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
       })
       return
     }
-    const builtLyrics = buildLyricSearchItems(lyrics, q)
+    const builtLyrics = buildLyricSearchItems(lyrics, q, imagePreference)
     const keywordResult = {
       wiki: makeSearchPage(wiki.map(toWikiResponse), wikiTotal, wikiPage),
       posts: makeSearchPage(posts.map(toPostResponse), postsTotal, postsPage),
@@ -1565,12 +1583,19 @@ router.get('/', searchLimiter, async (req: AuthenticatedRequest, res) => {
       ),
       music: makeSearchPage(
         music.map((track) =>
-          toMusicResponse(track, { favoritedByMe: favoritedMusicSet.has(track.docId) })
+          toMusicResponse(track, {
+            favoritedByMe: favoritedMusicSet.has(track.docId),
+            imagePreference,
+          })
         ),
         musicTotal,
         musicPage
       ),
-      albums: makeSearchPage(albums.map(toAlbumResponse), albumsTotal, albumsPage),
+      albums: makeSearchPage(
+        albums.map((album) => toAlbumResponse(album, imagePreference)),
+        albumsTotal,
+        albumsPage
+      ),
       lyrics: makeSearchPage(builtLyrics, lyricsTotal, lyricsPage),
       videos: videoResults,
       searchMeta: {

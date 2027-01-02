@@ -52,6 +52,10 @@ import type { SongDuplicateStrategy } from '../utils'
 import { parseMusicUrl } from '../music/musicUrlParser'
 import { getMusicResourcePreview, searchMusicResources } from '../music/metingService'
 import { MediaAssetRequestError, releaseMediaAsset } from '../services/mediaAssetService'
+import { getImagePreferenceCached } from '../services/imagePreference.service'
+import { musicCoverDeliverySelect } from '../services/mediaDelivery.service'
+import { getMediaDeliveryCacheGeneration } from '../utils/cache'
+import { queueS3ThumbnailCleanup } from '../services/mediaLifecycle.persistence'
 import { enqueueMusicTextEmbeddingsDeferred } from '../vector/textEmbeddingSync'
 import type { AuthenticatedRequest, ContentStatus } from '../types'
 import { Prisma } from '@prisma/client'
@@ -175,7 +179,10 @@ async function deleteSongCoverById(docId: string, coverId: string) {
 
   if (!cover) return false
 
-  await prisma.songCover.delete({ where: { id: cover.id } })
+  await prisma.$transaction(async (tx) => {
+    const deleted = await tx.songCover.delete({ where: { id: cover.id } })
+    await queueS3ThumbnailCleanup(tx, deleted)
+  })
 
   if (cover.assetId) {
     await releaseMediaAsset(cover.assetId)
@@ -231,7 +238,7 @@ router.get(
 
       const cacheKey =
         !req.authUser && !albumDocId
-          ? `music_list:${includeInstrumentals}:${page}:${limit}:${sortOrder}:${JSON.stringify([filter.tags, filter.mode])}`
+          ? `music_list:${getMediaDeliveryCacheGeneration()}:${includeInstrumentals}:${page}:${limit}:${sortOrder}:${JSON.stringify([filter.tags, filter.mode])}`
           : null
       if (cacheKey) {
         const cached = enhancedCache.get(cacheKey)
@@ -280,9 +287,11 @@ router.get(
         favorites.forEach((item) => favoritedMusicSet.add(item.targetId))
       }
 
+      const imagePreference = await getImagePreferenceCached()
       const result = {
         songs: songs.map((song) =>
           toSongResponse(song, {
+            imagePreference,
             favoritedByMe: favoritedMusicSet.has(song.docId),
             excludeLyric: true,
             excludeDescription: true,
@@ -419,7 +428,9 @@ router.post(
 
       const hydrated = await fetchSongWithRelationsByDocId(song.docId)
       res.status(201).json({
-        song: hydrated ? toSongResponse(hydrated) : song,
+        song: hydrated
+          ? toSongResponse(hydrated, { imagePreference: await getImagePreferenceCached() })
+          : song,
         duplicates: duplicateSources,
       })
       enhancedCache.invalidateByPrefix('music_list:')
@@ -987,7 +998,10 @@ router.get(
           )
         : false
 
-      const responseSong = toSongResponse(song, { favoritedByMe })
+      const responseSong = toSongResponse(song, {
+        favoritedByMe,
+        imagePreference: await getImagePreferenceCached(),
+      })
       res.json({ song: responseSong })
     } catch (error) {
       console.error('Fetch song detail error:', error)
@@ -1192,7 +1206,10 @@ router.patch(
         return
       }
 
-      res.json({ song: toSongResponse(song), duplicates: duplicateSources })
+      res.json({
+        song: toSongResponse(song, { imagePreference: await getImagePreferenceCached() }),
+        duplicates: duplicateSources,
+      })
       enhancedCache.invalidateByPrefix('music_list:')
       enqueueMusicTextEmbeddingsDeferred(prisma, [docId])
     } catch (error) {
@@ -1426,7 +1443,12 @@ router.get(
               coverId: true,
               covers: {
                 orderBy: { sortOrder: 'asc' },
-                select: { id: true, publicUrl: true, isDefault: true },
+                select: {
+                  id: true,
+                  publicUrl: true,
+                  asset: musicCoverDeliverySelect.asset,
+                  isDefault: true,
+                },
               },
             },
           },
@@ -1443,6 +1465,7 @@ router.get(
         })
       }
 
+      const imagePreference = await getImagePreferenceCached()
       res.json({
         relations: relations.map((relation) => ({
           id: relation.id,
@@ -1455,7 +1478,7 @@ router.get(
             docId: relation.album.docId,
             title: relation.album.title,
             artist: relation.album.artist,
-            cover: resolveAlbumCoverUrl(relation.album),
+            cover: resolveAlbumCoverUrl(relation.album, imagePreference),
           },
         })),
       })
@@ -1551,7 +1574,9 @@ router.post(
       const updatedSong = await fetchSongWithRelationsByDocId(songDocId)
       invalidateMusicContentCaches()
       res.status(201).json({
-        song: updatedSong ? toSongResponse(updatedSong) : null,
+        song: updatedSong
+          ? toSongResponse(updatedSong, { imagePreference: await getImagePreferenceCached() })
+          : null,
       })
     } catch (error) {
       console.error('Create song album relation error:', error)
@@ -1652,7 +1677,11 @@ router.patch(
 
       const song = await fetchSongWithRelationsByDocId(songDocId)
       if (hasUpdates) invalidateMusicContentCaches()
-      res.json({ song: song ? toSongResponse(song) : null })
+      res.json({
+        song: song
+          ? toSongResponse(song, { imagePreference: await getImagePreferenceCached() })
+          : null,
+      })
     } catch (error) {
       console.error('Update song album relation error:', error)
       res.status(500).json({ error: '更新歌曲专辑关联失败' })
@@ -1725,7 +1754,11 @@ router.delete(
 
       const song = await fetchSongWithRelationsByDocId(songDocId)
       invalidateMusicContentCaches()
-      res.json({ song: song ? toSongResponse(song) : null })
+      res.json({
+        song: song
+          ? toSongResponse(song, { imagePreference: await getImagePreferenceCached() })
+          : null,
+      })
     } catch (error) {
       console.error('Delete song album relation error:', error)
       res.status(500).json({ error: '删除歌曲专辑关联失败' })
@@ -1754,7 +1787,7 @@ router.get(
                 select: {
                   id: true,
                   publicUrl: true,
-                  thumbnailUrl: true,
+                  ...musicCoverDeliverySelect,
                   isDefault: true,
                 },
               },
@@ -1769,7 +1802,7 @@ router.get(
                         select: {
                           id: true,
                           publicUrl: true,
-                          thumbnailUrl: true,
+                          ...musicCoverDeliverySelect,
                           isDefault: true,
                         },
                       },
@@ -1785,6 +1818,7 @@ router.get(
         orderBy: { createdAt: 'desc' },
       })
 
+      const imagePreference = await getImagePreferenceCached()
       res.json({
         instrumentals: relations.map((relation) => ({
           id: relation.id,
@@ -1794,7 +1828,7 @@ router.get(
             docId: relation.targetSong.docId,
             title: relation.targetSong.title,
             artists: relation.targetSong.artists,
-            cover: resolveSongCoverUrl(relation.targetSong),
+            cover: resolveSongCoverUrl(relation.targetSong, imagePreference),
             isInstrumental: (relation.targetSong.instrumentalForLinks?.length || 0) > 0,
           },
         })),
@@ -1827,7 +1861,7 @@ router.get(
                 select: {
                   id: true,
                   publicUrl: true,
-                  thumbnailUrl: true,
+                  ...musicCoverDeliverySelect,
                   isDefault: true,
                 },
               },
@@ -1842,7 +1876,7 @@ router.get(
                         select: {
                           id: true,
                           publicUrl: true,
-                          thumbnailUrl: true,
+                          ...musicCoverDeliverySelect,
                           isDefault: true,
                         },
                       },
@@ -1857,6 +1891,7 @@ router.get(
         orderBy: { createdAt: 'desc' },
       })
 
+      const imagePreference = await getImagePreferenceCached()
       res.json({
         originals: relations.map((relation) => ({
           id: relation.id,
@@ -1866,7 +1901,7 @@ router.get(
             docId: relation.song.docId,
             title: relation.song.title,
             artists: relation.song.artists,
-            cover: resolveSongCoverUrl(relation.song),
+            cover: resolveSongCoverUrl(relation.song, imagePreference),
           },
         })),
       })
@@ -1994,7 +2029,11 @@ router.patch(
       })
 
       const updated = await fetchSongWithRelationsByDocId(docId)
-      res.json({ song: updated ? toSongResponse(updated) : null })
+      res.json({
+        song: updated
+          ? toSongResponse(updated, { imagePreference: await getImagePreferenceCached() })
+          : null,
+      })
     } catch (error) {
       console.error('Update custom platforms error:', error)
       res.status(500).json({ error: '更新自定义平台失败' })

@@ -47,6 +47,7 @@ import { validateMaxLength, validateUrl } from '../../lib/clientValidation'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { Button, Checkbox, Field, Input, Select, Switch, Textarea } from '@/src/components/ui'
 import { AdminSection, SectionStatus } from '../../components/admin/AdminSection'
+import { S3ConnectionTest } from './S3ConnectionTest'
 
 const RUNTIME_CONFIG_PATH = '/api/admin/runtime-config'
 const SECRETS_CONFIG_PATH = '/api/admin/secrets-config'
@@ -54,8 +55,8 @@ const NO_CACHE_OPTIONS = { staleTime: 0, swr: false }
 
 // 服务凭证字段清单（面板展示顺序），值与 secrets_config 键一一对应
 const SECRET_FIELD_LABELS: Array<{ key: string; label: string }> = [
-  { key: 's3ReadAccessKeyId', label: 'S3 读取 AccessKeyId' },
-  { key: 's3ReadSecretAccessKey', label: 'S3 读取 SecretAccessKey' },
+  { key: 's3ReadAccessKeyId', label: 'S3 读取 AccessKeyId（可选）' },
+  { key: 's3ReadSecretAccessKey', label: 'S3 读取 SecretAccessKey（可选）' },
   { key: 's3WriteAccessKeyId', label: 'S3 写入 AccessKeyId' },
   { key: 's3WriteSecretAccessKey', label: 'S3 写入 SecretAccessKey' },
   { key: 'qdrantApiKey', label: 'Qdrant API Key' },
@@ -318,13 +319,13 @@ const CONFIG_GROUPS: ConfigGroup[] = [
       {
         key: 's3Enabled',
         label: '启用 S3 存储',
-        description: '开启后上传走 S3 兼容对象存储，需先配置下方凭证',
+        description: '开启前需配置端点、公有桶与写入凭证。读取凭证留空时使用写入凭证。',
         type: 'boolean',
       },
       {
         key: 's3EndpointUrl',
         label: '端点 URL',
-        description: 'S3 兼容服务端点',
+        description: 'S3 兼容服务的完整 URL，连接方式由 https:// 或 http:// 决定',
         type: 'string',
       },
       {
@@ -344,32 +345,15 @@ const CONFIG_GROUPS: ConfigGroup[] = [
         type: 'string',
       },
       {
-        key: 's3PrivateBucketName',
-        label: '私有桶名称',
-        description: '预留，当前服务端未直接使用',
-        type: 'string',
-      },
-      {
-        key: 's3PrivateBucketRegion',
-        label: '私有桶 Region',
-        type: 'string',
-      },
-      {
-        key: 's3SignatureVersion',
-        label: '签名版本',
-        description: 'AWS SDK v3 仅支持 SigV4',
-        type: 'select',
-        options: ['v4'],
-      },
-      {
         key: 's3PublicDomain',
-        label: '公网访问域名',
-        description: '自定义 CDN/域名，留空自动由端点与桶拼接',
+        label: '公网访问 URL',
+        description: '自定义 CDN 的 HTTP(S) URL，留空则由端点与桶推导',
         type: 'string',
       },
       {
         key: 's3DefaultAcl',
         label: '默认 ACL',
+        description: '服务商不支持对象 ACL 时请留空',
         type: 'string',
       },
       {
@@ -379,33 +363,10 @@ const CONFIG_GROUPS: ConfigGroup[] = [
         type: 'boolean',
       },
       {
-        key: 's3SslEnabled',
-        label: '启用 TLS',
-        type: 'boolean',
-      },
-      {
         key: 's3EnableMd5Verification',
         label: 'MD5 校验',
         description: '上传时校验 Content-MD5',
         type: 'boolean',
-      },
-      {
-        key: 's3ExpiresIn',
-        label: '预签名 URL 过期时间（秒）',
-        description: '取值范围 60–86400',
-        type: 'number',
-      },
-      {
-        key: 's3MaxFileSize',
-        label: '上传单文件上限（字节）',
-        description: '取值范围 1–1073741824',
-        type: 'number',
-      },
-      {
-        key: 's3AllowedContentTypes',
-        label: '允许的内容类型',
-        description: '逗号分隔的 MIME 列表',
-        type: 'string',
       },
     ],
   },
@@ -639,6 +600,23 @@ const AdminSettings = () => {
   const [secretsLoadError, setSecretsLoadError] = useState<unknown | null>(null)
   const [secretsDirty, setSecretsDirty] = useState(false)
   const [secretsForm, setSecretsForm] = useState<Record<string, string | null>>({})
+  const s3WriteCredentialsDirty =
+    's3WriteAccessKeyId' in secretsForm || 's3WriteSecretAccessKey' in secretsForm
+  const s3CredentialsDirty =
+    s3WriteCredentialsDirty ||
+    's3ReadAccessKeyId' in secretsForm ||
+    's3ReadSecretAccessKey' in secretsForm
+  const s3TestConfig = runtimeForm && {
+    s3Enabled: runtimeForm.s3Enabled,
+    s3EndpointUrl: runtimeForm.s3EndpointUrl,
+    s3PublicBucketName: runtimeForm.s3PublicBucketName,
+    s3PublicBucketRegion: runtimeForm.s3PublicBucketRegion,
+    s3PublicBucketPrefix: runtimeForm.s3PublicBucketPrefix,
+    s3PublicDomain: runtimeForm.s3PublicDomain,
+    s3ForcePathStyle: runtimeForm.s3ForcePathStyle,
+    s3DefaultAcl: runtimeForm.s3DefaultAcl,
+    s3EnableMd5Verification: runtimeForm.s3EnableMd5Verification,
+  }
 
   const [runtimeBaseline, setRuntimeBaseline] = useState<RuntimeAdminConfig | null>(null)
   const isDirty =
@@ -1021,11 +999,6 @@ const AdminSettings = () => {
     setSecretsDirty(true)
   }
 
-  const clearSecretsField = (key: string) => {
-    setSecretsForm((prev) => ({ ...prev, [key]: null }))
-    setSecretsDirty(true)
-  }
-
   const saveSecretsConfig = async (): Promise<boolean> => {
     if (!secretsConfig) return false
     if (!secretsDirty) return true
@@ -1060,13 +1033,16 @@ const AdminSettings = () => {
   const handleSaveAll = async () => {
     setSavingAll(true)
     try {
+      const savedSecrets = saveSecretsConfig()
       const results = await Promise.all([
         saveConfig(),
         saveRegistrationConfig(),
         saveSearchHotKeywordsConfig(),
         saveRateLimitConfig(),
-        saveRuntimeConfig(),
-        saveSecretsConfig(),
+        runtimeForm?.s3Enabled && s3WriteCredentialsDirty
+          ? savedSecrets.then((saved) => saved && saveRuntimeConfig())
+          : saveRuntimeConfig(),
+        savedSecrets,
       ])
       if (results.every(Boolean)) show('站点设置已保存')
     } finally {
@@ -1589,6 +1565,14 @@ const AdminSettings = () => {
                           </Field>
                         ))}
                       </div>
+                    )}
+                    {group.id === 's3' && s3TestConfig && (
+                      <S3ConnectionTest
+                        key={JSON.stringify([s3TestConfig, s3CredentialsDirty])}
+                        config={s3TestConfig}
+                        credentialsDirty={s3CredentialsDirty}
+                        disabled={savingAll}
+                      />
                     )}
                   </div>
                 </AdminSection>

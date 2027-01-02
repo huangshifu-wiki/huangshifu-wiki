@@ -357,10 +357,7 @@ parseInteger 仅在对应路由显式调用时生效；数值输入会被转整�
 
 | 接口                                                                                       | 用途                                             | 权限/条件      |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------------- |
-| [GET /api/s3/config](#api-get-api-s3-config)                                               | 读取 s3 / config                                 | 公开/可选身份  |
-| [GET /api/s3/presign-upload](#api-get-api-s3-presign-upload)                               | 读取 s3 / presign upload                         | 已认证且未封禁 |
-| [GET /api/s3/presign-download/\*key](#api-get-api-s3-presign-download-wildcard-key)        | 读取 s3 / presign download                       | 已认证         |
-| [GET /api/s3/presign-delete/\*key](#api-get-api-s3-presign-delete-wildcard-key)            | 读取 s3 / presign delete                         | 管理员         |
+| [GET /api/s3/config](#api-get-api-s3-config)                                               | 读取 s3 / config                                 | 管理员         |
 | [GET /api/search](#api-get-api-search)                                                     | 读取 search                                      | 公开/可选身份  |
 | [GET /api/search/text-semantic](#api-get-api-search-text-semantic)                         | 读取 search / text semantic                      | 公开/可选身份  |
 | [GET /api/search/hot-keywords](#api-get-api-search-hot-keywords)                           | 读取 search / hot keywords                       | 公开/可选身份  |
@@ -378,7 +375,6 @@ parseInteger 仅在对应路由显式调用时生效；数值输入会被转整�
 | [PATCH /api/image-maps/:id](#api-patch-api-image-maps-id)                                  | 部分更新 image maps                              | 管理员         |
 | [DELETE /api/image-maps/:id](#api-delete-api-image-maps-id)                                | 删除/移除 image maps                             | 管理员         |
 | [POST /api/image-maps/:id/refresh-blurhash](#api-post-api-image-maps-id-refresh-blurhash)  | 创建/提交/触发 image maps / refresh blurhash     | 管理员         |
-| [POST /api/image-maps/migrate-to-s3](#api-post-api-image-maps-migrate-to-s3)               | 创建/提交/触发 image maps / migrate to s3        | 管理员         |
 | [GET /api/regions](#api-get-api-regions)                                                   | 读取 regions                                     | 公开/可选身份  |
 | [GET /api/regions/search](#api-get-api-regions-search)                                     | 读取 regions / search                            | 公开/可选身份  |
 | [GET /api/regions/suggest](#api-get-api-regions-suggest)                                   | 读取 regions / suggest                           | 公开/可选身份  |
@@ -449,6 +445,7 @@ parseInteger 仅在对应路由显式调用时生效；数值输入会被转整�
 | [GET /api/admin/rate-limits/config](#api-get-api-admin-rate-limits-config)                                          | 读取 admin / rate limits / config                            | 超级管理员     |
 | [PATCH /api/admin/rate-limits/config](#api-patch-api-admin-rate-limits-config)                                      | 部分更新 admin / rate limits / config                        | 超级管理员     |
 | [POST /api/admin/rate-limits/config/reset](#api-post-api-admin-rate-limits-config-reset)                            | 创建/提交/触发 admin / rate limits / config                  | 超级管理员     |
+| [POST /api/admin/s3/test](#api-post-api-admin-s3-test)                                                              | 测试 S3 连接                                                 | 超级管理员     |
 | [GET /api/admin/runtime-config](#api-get-api-admin-runtime-config)                                                  | 读取 admin / runtime config                                  | 超级管理员     |
 | [PATCH /api/admin/runtime-config](#api-patch-api-admin-runtime-config)                                              | 部分更新 admin / runtime config                              | 超级管理员     |
 | [POST /api/admin/runtime-config/reset](#api-post-api-admin-runtime-config-reset)                                    | 创建/提交/触发 admin / runtime config / reset                | 超级管理员     |
@@ -482,10 +479,6 @@ parseInteger 仅在对应路由显式调用时生效；数值输入会被转整�
 | [GET /api/config/image-sync](#api-get-api-config-image-sync)                                                        | 读取 config / image sync                                     | 管理员         |
 | [POST /api/config/image-sync](#api-post-api-config-image-sync)                                                      | 创建/提交/触发 config / image sync                           | 管理员         |
 | [DELETE /api/config/image-sync/:taskId](#api-delete-api-config-image-sync-taskid)                                   | 删除/移除 config / image sync                                | 管理员         |
-| [GET /api/config/s3/config](#api-get-api-config-s3-config)                                                          | 读取 config / s3 / config                                    | 管理员         |
-| [GET /api/config/s3/presign-upload](#api-get-api-config-s3-presign-upload)                                          | 读取 config / s3 / presign upload                            | 已认证且未封禁 |
-| [GET /api/config/s3/presign-download/\*key](#api-get-api-config-s3-presign-download-wildcard-key)                   | 读取 config / s3 / presign download                          | 已认证         |
-| [GET /api/config/s3/presign-delete/\*key](#api-get-api-config-s3-presign-delete-wildcard-key)                       | 读取 config / s3 / presign delete                            | 管理员         |
 
 #### 15. 语义检索与运维任务
 
@@ -3615,10 +3608,9 @@ POST /api/search/by-image 使用 multipart image 或 imageBase64；须启用语�
 - GET /api/image-maps、GET /:id：公开读取映射；列表可按 md5、page、limit 筛选；导出/统计/导入/修改/删除及批量刷新仅管理员。
 - POST /import：管理员 body items 非空数组、mode=create|update|upsert；逐项校验 32 位 md5、localUrl、存储类型/URL 一致性；返回 success/failed/errors，属于部分成功接口。
 - POST /api/image-maps：管理员创建映射；PATCH /:id 仅更新字段，切换物理存储地址前必须没有引用、active media claim 或变体任务，否则 409；DELETE 是软删除，仍有引用同样 409。
-- GET /export?format=json|csv；csv 是 text/csv 附件。POST /refresh-all-blurhash 与 POST /:id/refresh-blurhash 可触发后台图片处理；POST /migrate-to-s3 是批量迁移，需 S3 开启，检查 processed/failed/errors。
-- GET /api/s3/config 与 GET /api/config/s3/config 返回公开 S3 配置(enabled/endpoint/bucket/prefix/publicDomain/maxFileSize/allowedContentTypes/md5Required/s3BaseUrl)，不返回密钥。
-- GET /api/s3/presign-upload 与 GET /api/config/s3/presign-upload：需认证未封禁，query filename 必填，contentType/contentMd5/fileSize 可选；输出 uploadUrl/url/key/expiresIn/md5Required。实际上传必须对返回的预签名 URL 发 PUT，并按签名要求提供 Content-Type/MD5。
-- GET /api/s3/presign-download/*key：认证，可访问需授权对象并得到 downloadUrl。GET /api/s3/presign-delete/*key：管理员，得到 deleteUrl；拿到签名并未自动删除，危险操作由调用方执行。
+- GET /export?format=json|csv 支持导出完整 S3 对象键；POST /import 与 PATCH /:id 可提交该键。
+- GET /api/s3/config 仅管理员可读，不返回密钥。POST /api/admin/s3/test 仅超级管理员可调用。
+- POST /api/config/image-sync 启动后台迁移原图及缩略图，GET 查询进度，DELETE 取消。
 
 ### 逐接口契约（35 项）
 
@@ -3627,55 +3619,13 @@ POST /api/search/by-image 使用 multipart image 或 imageBase64；须启用语�
 ### GET /api/s3/config
 
 - 用途：读取 s3 / config；目标资源与完整业务约束见第 13 章「搜索、地区与 EXIF」。
-- 权限：公开/可选身份。
-- 参数契约：path 无；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_s3_config`。
-- 成功响应：HTTP 200：application/json <code>enabled</code>、<code>endpoint</code>、<code>bucket</code>、<code>prefix</code>、<code>publicDomain</code>、<code>maxFileSize</code>、<code>allowedContentTypes</code>、<code>md5Required</code>、<code>s3BaseUrl</code>。
-- HTTP 状态/失败：200, 401, 429, 500。HTTP 500: 获取 S3 配置失败。
-
-```bash
-curl --fail-with-body "$BASE_URL/api/s3/config"
-```
-
-<a id="api-get-api-s3-presign-upload"></a>
-
-### GET /api/s3/presign-upload
-
-- 用途：读取 s3 / presign upload；目标资源与完整业务约束见第 13 章「搜索、地区与 EXIF」。
-- 权限：已认证且未封禁。
-- 参数契约：path 无；query filename 可选 string；contentType 可选 string；contentMd5 可选 string；fileSize 可选 string；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_s3_presign_upload`。
-- 成功响应：HTTP 200：application/json <code>uploadUrl</code>、<code>url</code>、<code>key</code>、<code>expiresIn</code>、<code>md5Required</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429, default。HTTP 400: 缺少 filename 参数。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/s3/presign-upload?filename=test.png&contentType=image%2Fpng&fileSize=1024"
-```
-
-<a id="api-get-api-s3-presign-download-wildcard-key"></a>
-
-### GET /api/s3/presign-download/\*key
-
-- 用途：读取 s3 / presign download；目标资源与完整业务约束见第 13 章「搜索、地区与 EXIF」。
-- 权限：已认证。
-- 参数契约：path key 必填 string；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_s3_presign_download_key`。
-- 成功响应：HTTP 200：application/json <code>downloadUrl</code>。
-- HTTP 状态/失败：200, 400, 401, 429, 500。HTTP 400: 缺少 key 参数。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/s3/presign-download/example/key"
-```
-
-<a id="api-get-api-s3-presign-delete-wildcard-key"></a>
-
-### GET /api/s3/presign-delete/\*key
-
-- 用途：读取 s3 / presign delete；目标资源与完整业务约束见第 13 章「搜索、地区与 EXIF」。
 - 权限：管理员。
-- 参数契约：path key 必填 string；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_s3_presign_delete_key`。
-- 成功响应：HTTP 200：application/json <code>deleteUrl</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429, 500。HTTP 400: 缺少 key 参数。
+- 参数契约：path 无；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_s3_config`。
+- 成功响应：HTTP 200：application/json <code>enabled</code>、<code>endpoint</code>、<code>bucket</code>、<code>prefix</code>、<code>publicDomain</code>、<code>md5Required</code>、<code>s3BaseUrl</code>。
+- HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: 获取 S3 配置失败。
 
 ```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/s3/presign-delete/example/key"
+curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/s3/config"
 ```
 
 <a id="api-get-api-search"></a>
@@ -3923,8 +3873,6 @@ curl --fail-with-body -X DELETE -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/REPL
 curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/REPLACE_ID/refresh-blurhash"
 ```
 
-<a id="api-post-api-image-maps-migrate-to-s3"></a>
-
 <a id="api-get-api-image-maps-id-references"></a>
 
 ### GET /api/image-maps/:id/references
@@ -3937,19 +3885,6 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/REPLAC
 
 ```bash
 curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/REPLACE_ID/references"
-```
-
-### POST /api/image-maps/migrate-to-s3
-
-- 用途：创建/提交/触发 image maps / migrate to s3；目标资源与完整业务约束见第 13 章「搜索、地区与 EXIF」。
-- 权限：管理员。
-- 参数契约：path 无；query limit 可选 string；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_image_maps_migrate_to_s3`。
-- 成功响应：HTTP 200：application/json <code>success</code>、<code>message</code>、<code>total</code>、<code>processed</code>、<code>failed</code>、<code>errors</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429, 500。HTTP 400: S3 存储未启用，请先配置 S3；HTTP 500: 迁移到 S3 失败。
-
-```bash
-# Resource-intensive or external side effect; use only in an isolated service environment.
-curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/image-maps/migrate-to-s3"
 ```
 
 <a id="api-get-api-regions"></a>
@@ -4215,7 +4150,7 @@ DELETE /api/admin/:tab/:id/permanent 是不可逆硬删除，仅管理员；包�
 - /api/config/s3/config：管理员；返回公开 S3 配置(enabled/endpoint/bucket/prefix/publicDomain/maxFileSize/allowedContentTypes/md5Required/s3BaseUrl)，不含访问密钥。
 - /api/config/s3/presign-upload|presign-download/*key|presign-delete/*key 与 /api/s3 同业务实现，详见对应逐接口条目。
 
-### 逐接口契约（89 项）
+### 逐接口契约（72 项）
 
 <a id="api-get-api-admin-review-queue-count"></a>
 
@@ -4545,7 +4480,7 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/js
 
 - 用途：创建/提交/触发 admin / wiki links / sync with imagemap；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
 - 权限：管理员。
-- 参数契约：path 无；query 无；application/json：dryRun 必填 boolean。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_wiki_links_sync_with_imagemap`。
+- 参数契约：path 无；query 无；application/json：dryRun 可选 boolean；targetStorage 可选 local、s3 或 external（默认 external）。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `post_api_admin_wiki_links_sync_with_imagemap`。
 - 成功响应：HTTP 200：application/json <code>message</code>、<code>result</code>。
 - HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: 同步 ImageMap 失败。
 
@@ -4820,6 +4755,15 @@ curl --fail-with-body -X PATCH -H "$AUTH_HEADER" -H 'Content-Type: application/j
 curl --fail-with-body -X POST -H "$AUTH_HEADER" "$BASE_URL/api/admin/rate-limits/config/reset"
 ```
 
+<a id="api-post-api-admin-s3-test"></a>
+
+### POST /api/admin/s3/test
+
+- 权限：超级管理员。
+- 请求体：可选 S3 连接参数，覆盖本次诊断使用的设置，不保存。凭证使用后台已保存的值。
+- 成功响应：HTTP 200，返回 `data.success` 和 `data.steps`；远端步骤失败也通过步骤状态报告。步骤包括桶访问、写入、读取元数据、可选公网读取及删除。
+- HTTP 状态：请求参数错误 400，缺少身份 401，权限不足 403。
+
 <a id="api-get-api-admin-runtime-config"></a>
 
 ### GET /api/admin/runtime-config
@@ -4840,7 +4784,7 @@ curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/admin/runtime-config"
 
 - 用途：部分更新 admin / runtime config；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
 - 权限：超级管理员。
-- 参数契约：path 无；query 无；application/json：semanticSearchEnabled 可选 boolean；galleryAdminOnly 可选 boolean；allowSuperAdminManageSuperAdmins 可选 boolean；turnstileEnabled 可选 boolean；blurhashEnabled 可选 boolean；blurhashAutoGenerate 可选 boolean；blurhashComponentsX 可选 number；blurhashComponentsY 可选 number；uploadSessionTtlMinutes 可选 number；backupRetainCount 可选 number；playUrlCacheTtlSeconds 可选 number；cacheMaxKeys 可选 number；qdrantTimeoutMs 可选 number；imageEmbeddingBatchSize 可选 number；editLockCleanupIntervalMs 可选 number；mediaCleanupIntervalMs 可选 number；variantMaxConcurrent 可选 number；variantTaskTimeoutMs 可选 number；variantQueueMaxWaitMs 可选 number；variantSharpMemoryLimitMb 可选 number；variantMaxRetries 可选 number；cloudSyncMaxConcurrent 可选 number；cloudSyncMaxRetries 可选 number；logLevel 可选 debug|info|warn|error；s3Enabled 可选 boolean；s3PublicBucketName 可选 string；s3PublicBucketRegion 可选 string；s3PublicBucketPrefix 可选 string；s3PrivateBucketName 可选 string；s3PrivateBucketRegion 可选 string；s3EndpointUrl 可选 string；s3ForcePathStyle 可选 boolean；s3SslEnabled 可选 boolean；s3SignatureVersion 可选 "v4"；s3PublicDomain 可选 string；s3DefaultAcl 可选 string；s3ExpiresIn 可选 number；s3MaxFileSize 可选 number；s3AllowedContentTypes 可选 string；s3EnableMd5Verification 可选 boolean；qdrantUrl 可选 string；qdrantCollection 可选 string；qdrantTextCollection 可选 string；lskyBaseUrl 可选 string；lskyStrategyId 可选 string；lskyTimeout 可选 number。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `patch_api_admin_runtime_config`。
+- 参数契约：path 无；query 无；application/json：semanticSearchEnabled 可选 boolean；galleryAdminOnly 可选 boolean；allowSuperAdminManageSuperAdmins 可选 boolean；turnstileEnabled 可选 boolean；blurhashEnabled 可选 boolean；blurhashAutoGenerate 可选 boolean；blurhashComponentsX 可选 number；blurhashComponentsY 可选 number；uploadSessionTtlMinutes 可选 number；backupRetainCount 可选 number；playUrlCacheTtlSeconds 可选 number；cacheMaxKeys 可选 number；qdrantTimeoutMs 可选 number；imageEmbeddingBatchSize 可选 number；editLockCleanupIntervalMs 可选 number；mediaCleanupIntervalMs 可选 number；variantMaxConcurrent 可选 number；variantTaskTimeoutMs 可选 number；variantQueueMaxWaitMs 可选 number；variantSharpMemoryLimitMb 可选 number；variantMaxRetries 可选 number；cloudSyncMaxConcurrent 可选 number；cloudSyncMaxRetries 可选 number；logLevel 可选 debug|info|warn|error；s3Enabled 可选 boolean；s3PublicBucketName 可选 string；s3PublicBucketRegion 可选 string；s3PublicBucketPrefix 可选 string；s3EndpointUrl 可选 string；s3ForcePathStyle 可选 boolean；s3PublicDomain 可选 string；s3DefaultAcl 可选 string；s3EnableMd5Verification 可选 boolean；qdrantUrl 可选 string；qdrantCollection 可选 string；qdrantTextCollection 可选 string；lskyBaseUrl 可选 string；lskyStrategyId 可选 string；lskyTimeout 可选 number。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `patch_api_admin_runtime_config`。
 - 成功响应：HTTP 200：application/json <code>success</code>、<code>data</code>、<code>timestamp</code>。
 - HTTP 状态/失败：200, 400, 401, 403, 429, 500。HTTP 500: 更新运行时配置失败。
 
@@ -5176,7 +5120,7 @@ curl --fail-with-body -X PATCH -H "$AUTH_HEADER" -H 'Content-Type: application/j
 
 - 用途：读取 config / image sync；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
 - 权限：管理员。
-- 参数契约：path 无；query taskId 可选 string；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_config_image_sync`。
+- 参数契约：path 无；query taskId 可选 string；未指定 taskId 时可按 strategy=s3|external 查找最新任务；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_config_image_sync`。
 - 成功响应：HTTP 200：application/json <code>task</code>。
 - HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: 获取同步状态失败。
 
@@ -5210,62 +5154,6 @@ curl --fail-with-body -X POST -H "$AUTH_HEADER" -H 'Content-Type: application/js
 
 ```bash
 curl --fail-with-body -X DELETE -H "$AUTH_HEADER" "$BASE_URL/api/config/image-sync/REPLACE_TASKID"
-```
-
-<a id="api-get-api-config-s3-config"></a>
-
-### GET /api/config/s3/config
-
-- 用途：读取 config / s3 / config；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path 无；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_config_s3_config`。
-- 成功响应：HTTP 200：application/json <code>enabled</code>、<code>endpoint</code>、<code>bucket</code>、<code>prefix</code>、<code>publicDomain</code>、<code>maxFileSize</code>、<code>allowedContentTypes</code>、<code>md5Required</code>、<code>s3BaseUrl</code>。
-- HTTP 状态/失败：200, 401, 403, 429, 500。HTTP 500: 获取 S3 配置失败。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/config/s3/config"
-```
-
-<a id="api-get-api-config-s3-presign-upload"></a>
-
-### GET /api/config/s3/presign-upload
-
-- 用途：读取 config / s3 / presign upload；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：已认证且未封禁。
-- 参数契约：path 无；query filename 可选 string；contentType 可选 string；contentMd5 可选 string；fileSize 可选 string；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_config_s3_presign_upload`。
-- 成功响应：HTTP 200：application/json <code>uploadUrl</code>、<code>url</code>、<code>key</code>、<code>expiresIn</code>、<code>md5Required</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429, default。HTTP 400: 缺少 filename 参数。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/config/s3/presign-upload?filename=test.png&contentType=image%2Fpng&fileSize=1"
-```
-
-<a id="api-get-api-config-s3-presign-download-wildcard-key"></a>
-
-### GET /api/config/s3/presign-download/\*key
-
-- 用途：读取 config / s3 / presign download；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：已认证。
-- 参数契约：path key 必填 string；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_config_s3_presign_download_key`。
-- 成功响应：HTTP 200：application/json <code>downloadUrl</code>。
-- HTTP 状态/失败：200, 400, 401, 429, 500。HTTP 400: 缺少 key 参数。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/config/s3/presign-download/example/key"
-```
-
-<a id="api-get-api-config-s3-presign-delete-wildcard-key"></a>
-
-### GET /api/config/s3/presign-delete/\*key
-
-- 用途：读取 config / s3 / presign delete；目标资源与完整业务约束见第 14 章「管理后台与系统配置」。
-- 权限：管理员。
-- 参数契约：path key 必填 string；query 无；无请求体。嵌套字段、标准化规则和媒体类型分支见 [OpenAPI 规范](/openapi.json) 的 `get_api_config_s3_presign_delete_key`。
-- 成功响应：HTTP 200：application/json <code>deleteUrl</code>。
-- HTTP 状态/失败：200, 400, 401, 403, 429, 500。HTTP 400: 缺少 key 参数。
-
-```bash
-curl --fail-with-body -H "$AUTH_HEADER" "$BASE_URL/api/config/s3/presign-delete/example/key"
 ```
 
 ## 15. 语义检索与运维任务

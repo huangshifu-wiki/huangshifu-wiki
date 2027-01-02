@@ -5,7 +5,8 @@ import path from 'node:path'
 import { Prisma, type PrismaClient } from '@prisma/client'
 
 import { prisma as defaultPrisma } from '../prisma'
-import { getPresignedDownloadUrl, getPublicConfig } from '../s3/s3Service'
+import { UPLOAD_MAX_FILE_SIZE_BYTES } from '../../lib/uploadLimits'
+import { downloadS3Object, getPublicConfig, resolveS3ObjectKey } from '../s3/s3Service'
 import { ALLOWED_IMAGE_EXTENSIONS } from '../types'
 import {
   assertSafeRemoteRestoreUrl,
@@ -798,21 +799,20 @@ async function applyRemoteRestore(
     }
   }
 
-  let downloadUrl = fallback.url
-  let isTrustedPresignedS3 = false
-  if (fallback.source === 's3' && record.s3Key && getPublicConfig().enabled) {
-    downloadUrl = await getPresignedDownloadUrl(record.s3Key, 300)
-    isTrustedPresignedS3 = true
-  }
-
+  const objectKey =
+    fallback.source === 's3' && getPublicConfig().enabled
+      ? resolveS3ObjectKey(record.s3Key, fallback.url)
+      : null
   const buffer = customDownload
-    ? await customDownload(downloadUrl)
-    : (
-        await downloadRemoteImageBuffer(downloadUrl, {
-          enforceSsrfCheck: !isTrustedPresignedS3,
-          redirect: 'error',
-        })
-      ).buffer
+    ? await customDownload(fallback.url)
+    : objectKey
+      ? await downloadS3Object(objectKey, UPLOAD_MAX_FILE_SIZE_BYTES)
+      : (
+          await downloadRemoteImageBuffer(fallback.url, {
+            enforceSsrfCheck: true,
+            redirect: 'error',
+          })
+        ).buffer
 
   const actualMd5 = crypto.createHash('md5').update(buffer).digest('hex').toLowerCase()
   if (actualMd5 !== record.md5.toLowerCase()) {

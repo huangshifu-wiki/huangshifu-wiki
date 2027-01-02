@@ -52,6 +52,7 @@ import {
   releaseMediaAsset,
 } from '../services/mediaAssetService'
 import { runtimeConfigService } from '../services/runtimeConfig.service'
+import { resolveAvatarUrls, toUserListResponse } from '../utils/response-transformers'
 import type { AuthenticatedRequest, UserStatus } from '../types'
 
 const router = createRouter()
@@ -439,7 +440,7 @@ router.get(
         return
       }
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Fetch current user status error:', error)
       res.status(500).json({ error: '获取用户状态失败' })
@@ -515,7 +516,7 @@ router.put(
         },
       })
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Update user status error:', error)
       res.status(500).json({ error: '更新用户状态失败' })
@@ -563,7 +564,7 @@ router.put(
       })
       clearUserCache(req.authUser!.uid)
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Update user name error:', error)
       res.status(500).json({ error: '更新昵称失败' })
@@ -803,7 +804,7 @@ router.get(
         return
       }
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Get current user error:', error)
       res.status(500).json({ error: '获取用户信息失败' })
@@ -947,7 +948,8 @@ router.patch(
         )
       }
 
-      res.json({ user: userToApiUser(user) })
+      const [resolvedPhotoURL] = await resolveAvatarUrls([user])
+      res.json({ user: userToApiUser({ ...user, photoURL: resolvedPhotoURL }) })
     } catch (error) {
       if (error instanceof MediaAssetRequestError) {
         res.status(error.statusCode).json({ error: error.message })
@@ -1033,7 +1035,7 @@ router.get(
           updatedAt: true,
         },
       })
-      res.json({ users: users.map(toUserResponse) })
+      res.json({ users: await toUserListResponse(users) })
     } catch (error) {
       console.error('Fetch users error:', error)
       res.status(500).json({ error: '获取用户列表失败' })
@@ -1077,7 +1079,7 @@ const updateUserRoleHandler = asyncHandler(async (req: AuthenticatedRequest, res
         res.status(404).json({ error: '用户不存在' })
         return
       }
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
       return
     }
 
@@ -1149,7 +1151,7 @@ const updateUserRoleHandler = asyncHandler(async (req: AuthenticatedRequest, res
     })
     clearUserCache(targetUid)
 
-    res.json({ user: toUserResponse(user) })
+    res.json({ user: await toUserResponse(user) })
   } catch (error) {
     console.error('Update user role error:', error)
     res.status(500).json({ error: '更新角色失败' })
@@ -1282,7 +1284,7 @@ router.patch(
 
       clearUserCache(targetUid)
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Admin update user error:', error)
       res.status(500).json({ error: '更新用户资料失败' })
@@ -1417,7 +1419,7 @@ router.put(
         },
       })
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Ban user error:', error)
       res.status(500).json({ error: '封禁用户失败' })
@@ -1476,7 +1478,7 @@ router.put(
         },
       })
 
-      res.json({ user: toUserResponse(user) })
+      res.json({ user: await toUserResponse(user) })
     } catch (error) {
       console.error('Unban user error:', error)
       res.status(500).json({ error: '解封用户失败' })
@@ -1562,12 +1564,21 @@ router.get(
           publicId: true,
           displayName: true,
           photoURL: true,
+          photoAssetId: true,
         },
         orderBy: [{ displayName: 'asc' }, { createdAt: 'asc' }],
         take: limit,
       })
 
-      res.json({ users })
+      const avatars = await resolveAvatarUrls(users)
+      res.json({
+        users: users.map(({ uid, publicId, displayName }, index) => ({
+          uid,
+          publicId,
+          displayName,
+          photoURL: avatars[index],
+        })),
+      })
     } catch (error) {
       console.error('Search mention users error:', error)
       res.status(500).json({ error: '搜索用户失败' })
@@ -1587,6 +1598,7 @@ router.get(
           publicId: true,
           displayName: true,
           photoURL: true,
+          photoAssetId: true,
           signature: true,
           bio: true,
           preferences: true,
@@ -1601,7 +1613,8 @@ router.get(
         return
       }
 
-      res.json({ user: toPublicUserProfile(user, req.authUser) })
+      const [photoURL] = await resolveAvatarUrls([user])
+      res.json({ user: toPublicUserProfile({ ...user, photoURL }, req.authUser) })
     } catch (error) {
       console.error('Fetch public user profile error:', error)
       res.status(500).json({ error: '获取用户资料失败' })

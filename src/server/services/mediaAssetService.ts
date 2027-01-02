@@ -4,6 +4,12 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { prisma } from '../prisma'
+import { getImageMimeTypeByExtension } from '../../lib/uploadLimits'
+import { isS3Configured, resolveS3ObjectKey } from '../s3/s3Service'
+import { invalidateMediaDeliveryCaches } from '../utils/cache'
+import { cloudSyncService } from './cloudSyncService'
+import { getImagePreferenceCached } from './imagePreference.service'
+import { queueS3CleanupObjects } from './mediaLifecycle.persistence'
 import {
   buildUploadPublicUrl,
   extractStorageKeyFromUploadUrl,
@@ -36,6 +42,8 @@ type ImageMapStorageSnapshot = {
   s3Key: string | null
   storageType: MediaStorageStrategy
   thumbnailUrl: string | null
+  thumbnailS3Url: string | null
+  thumbnailS3Key: string | null
   blurhash: string | null
   thumbhash: string | null
   variantStatus: string
@@ -131,6 +139,8 @@ const IMAGE_MAP_SELECT = {
   s3Key: true,
   storageType: true,
   thumbnailUrl: true,
+  thumbnailS3Url: true,
+  thumbnailS3Key: true,
   blurhash: true,
   thumbhash: true,
   variantStatus: true,
@@ -191,19 +201,6 @@ export function getMediaStorageSnapshot(asset: ReadyMediaAsset) {
   return { publicUrl, storageKey: storageKey || null }
 }
 
-function isStorageStrategy(value: unknown): value is MediaStorageStrategy {
-  return value === 'local' || value === 's3' || value === 'external'
-}
-
-async function getConfiguredStorageStrategy(client: PrismaClient = prisma) {
-  const config = await client.siteConfig.findUnique({
-    where: { key: 'image_preference' },
-    select: { value: true },
-  })
-  const strategy = (config?.value as { strategy?: unknown } | null)?.strategy
-  return isStorageStrategy(strategy) ? strategy : 'local'
-}
-
 export async function lockImageContent(tx: TransactionClient, md5: string) {
   await tx.$executeRaw(Prisma.sql`
     SELECT pg_advisory_xact_lock(hashtextextended(${md5}, 0))
@@ -256,12 +253,12 @@ function getSnapshotStorageKey(localUrl: string | null | undefined) {
   return localUrl ? extractStorageKeyFromUploadUrl(localUrl) : null
 }
 
-function makeS3ObjectKey(md5: string, originalFileName: string) {
+function makeS3ObjectKey(imageMapId: string, originalFileName: string) {
   const ext = path
     .extname(originalFileName)
     .toLowerCase()
     .replace(/[^a-z0-9.]/g, '')
-  return `image-maps/${md5}${ext || '.bin'}`
+  return `image-maps/${imageMapId}${ext || '.bin'}`
 }
 
 function buildMediaAssetResult(
@@ -377,10 +374,38 @@ export class MediaAssetRequestError extends Error {
   }
 }
 
+function scheduleImageMapStorage(
+  imageMap: ImageMapStorageSnapshot,
+  strategy: MediaStorageStrategy,
+  mimeType: string
+) {
+  if (strategy === 'local') return
+  const s3Configured = isS3Configured()
+  const needsS3Original = (strategy === 's3' || s3Configured) && !imageMap.s3Url
+  const id = imageMap.id
+  if (needsS3Original || (strategy === 'external' && !imageMap.externalUrl)) {
+    cloudSyncService.enqueue({
+      target: 'original',
+      id,
+      strategy,
+      run: async () => {
+        const { errors } = await ensureImageMapStorage(id, strategy, {
+          sourceMimeType: mimeType,
+          deferFailure: true,
+        })
+        if (errors.length > 0) throw new Error(errors.join('; '))
+      },
+    })
+  }
+  if (s3Configured && imageMap.thumbnailUrl && !imageMap.thumbnailS3Url) {
+    cloudSyncService.enqueue({ target: 'imageMap', id })
+  }
+}
+
 export async function createOrReuseUploadedAsset(
   input: CreateOrReuseUploadedAssetInput
 ): Promise<MediaAssetResult> {
-  const strategy = input.storageStrategy || (await getConfiguredStorageStrategy())
+  const strategy = input.storageStrategy || (await getImagePreferenceCached()).strategy
   const md5 = await calculateFileMD5(input.tempFilePath)
   const temporaryStorageKey = getStorageKeyFromFilePath(input.tempFilePath, uploadsDir)
   if (!temporaryStorageKey) {
@@ -388,7 +413,7 @@ export async function createOrReuseUploadedAsset(
   }
   const temporaryUrl = buildUploadPublicUrl(temporaryStorageKey)
   let imageMapWasReused = false
-  let result: MediaAssetResult
+  let discardTemporaryFile = false
   let createdAssetId: string | null = null
 
   try {
@@ -406,15 +431,20 @@ export async function createOrReuseUploadedAsset(
       const imageMap = await tx.imageMap.upsert({
         where: { md5 },
         update: {
+          ...(existing && !existing.localUrl ? { localUrl: temporaryUrl } : {}),
           deletedAt: null,
           deletedBy: null,
           retiredAt: null,
+          ...(strategy === 'local' && !existing?.s3Url && !existing?.externalUrl
+            ? { cloudSyncStatus: 'skipped' as const }
+            : {}),
         },
         create: {
           id: crypto.randomUUID(),
           md5,
           localUrl: temporaryUrl,
           storageType: 'local',
+          cloudSyncStatus: strategy === 'local' ? 'skipped' : 'pending',
         },
         select: IMAGE_MAP_SELECT,
       })
@@ -437,21 +467,13 @@ export async function createOrReuseUploadedAsset(
     })
     createdAssetId = created.asset.id
 
-    const storage = await ensureImageMapStorage(created.imageMap.id, strategy, {
-      sourceFilePath: input.tempFilePath,
-      sourceFileName: input.originalFileName,
-      sourceMimeType: input.mimeType,
-    })
+    const { imageMap, asset } = created
+    discardTemporaryFile = imageMap.localUrl !== temporaryUrl
+    const localPath = getLocalFilePath(imageMap.localUrl, asset.storageKey)
+    if (discardTemporaryFile && localPath) await ensureLocalSource(localPath, input.tempFilePath)
 
-    result = buildMediaAssetResult(
-      created.asset,
-      storage.imageMap,
-      md5,
-      imageMapWasReused,
-      storage.errors,
-      getLocalFilePath(storage.imageMap.localUrl, created.asset.storageKey)
-    )
-    return result
+    scheduleImageMapStorage(imageMap, strategy, asset.mimeType)
+    return buildMediaAssetResult(asset, imageMap, md5, imageMapWasReused, [], localPath)
   } catch (error) {
     if (createdAssetId) {
       await releaseMediaAsset(createdAssetId).catch((cleanupError) =>
@@ -469,9 +491,7 @@ export async function createOrReuseUploadedAsset(
     if (!imageMapWasReused) await fs.unlink(input.tempFilePath).catch(() => undefined)
     throw error
   } finally {
-    if (imageMapWasReused) {
-      await fs.unlink(input.tempFilePath).catch(() => undefined)
-    }
+    if (discardTemporaryFile) await fs.unlink(input.tempFilePath).catch(() => undefined)
   }
 }
 
@@ -479,6 +499,7 @@ export async function ensureMediaAssetForImageMap(
   input: EnsureMediaAssetForImageMapInput,
   client: PrismaClient = prisma
 ): Promise<MediaAssetResult> {
+  const { strategy } = await getImagePreferenceCached()
   const result = await client.$transaction(async (tx) => {
     const initial = await tx.imageMap.findUnique({
       where: { id: input.imageMapId },
@@ -527,6 +548,7 @@ export async function ensureMediaAssetForImageMap(
     return { asset, imageMap, reused: false }
   })
 
+  scheduleImageMapStorage(result.imageMap, strategy, result.asset.mimeType)
   return buildMediaAssetResult(
     result.asset,
     result.imageMap,
@@ -735,19 +757,30 @@ type EnsureImageMapStorageResult = {
 
 const storageEnsureFlights = new Map<string, Promise<EnsureImageMapStorageResult>>()
 
+type StorageSource = {
+  sourceFilePath?: string
+  sourceFileName?: string
+  sourceMimeType?: string
+  deferFailure?: boolean
+}
+
+async function ensureLocalSource(canonicalPath: string, sourceFilePath: string) {
+  if (path.resolve(sourceFilePath) === path.resolve(canonicalPath)) return
+  if (await fileExists(canonicalPath)) return
+  await fs.mkdir(path.dirname(canonicalPath), { recursive: true })
+  try {
+    await fs.copyFile(sourceFilePath, canonicalPath, fs.constants.COPYFILE_EXCL)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+}
+
 export function ensureImageMapStorage(
   imageMapId: string,
   strategy: MediaStorageStrategy,
-  options: {
-    sourceFilePath?: string
-    sourceFileName?: string
-    sourceMimeType?: string
-  } = {}
+  options: StorageSource = {}
 ): Promise<EnsureImageMapStorageResult> {
-  const flightKey =
-    strategy === 'local'
-      ? `${imageMapId}:${strategy}:${options.sourceFilePath || ''}`
-      : `${imageMapId}:${strategy}`
+  const flightKey = `${imageMapId}:${strategy}`
   const pending = storageEnsureFlights.get(flightKey)
   if (pending) return pending
 
@@ -764,11 +797,7 @@ export function ensureImageMapStorage(
 async function ensureImageMapStorageInternal(
   imageMapId: string,
   strategy: MediaStorageStrategy,
-  options: {
-    sourceFilePath?: string
-    sourceFileName?: string
-    sourceMimeType?: string
-  }
+  options: StorageSource
 ): Promise<EnsureImageMapStorageResult> {
   const errors: string[] = []
   const initial = await prisma.imageMap.findUnique({
@@ -776,60 +805,41 @@ async function ensureImageMapStorageInternal(
     select: IMAGE_MAP_SELECT,
   })
   if (!initial) throw new MediaAssetRequestError(404, '图片映射不存在')
+  if (initial.deletedAt || initial.retiredAt) return { imageMap: initial, errors }
 
+  const needsS3 =
+    (strategy === 's3' || (strategy === 'external' && isS3Configured())) && !initial.s3Url
+  const needsExternal = strategy === 'external' && !initial.externalUrl
   const canonicalPath = getLocalFilePath(initial.localUrl, getSnapshotStorageKey(initial.localUrl))
-  let sourcePath = canonicalPath
-  const sourceFilePath = options.sourceFilePath
-  const fileExistsCache = new Map<string, boolean>()
-  const checkFileExists = async (filePath: string | null) => {
-    if (!filePath) return false
-    const cached = fileExistsCache.get(filePath)
-    if (cached !== undefined) return cached
-    const exists = await fileExists(filePath)
-    fileExistsCache.set(filePath, exists)
-    return exists
-  }
-  const sourceAvailable = await checkFileExists(sourceFilePath || null)
-  const canonicalAvailable = await checkFileExists(canonicalPath)
-  if (
-    canonicalPath &&
-    sourceFilePath &&
-    path.resolve(sourceFilePath) !== path.resolve(canonicalPath) &&
-    !canonicalAvailable &&
-    sourceAvailable
-  ) {
-    await fs.mkdir(path.dirname(canonicalPath), { recursive: true })
-    try {
-      await fs.copyFile(sourceFilePath, canonicalPath, fs.constants.COPYFILE_EXCL)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    }
-  }
-  if (!sourcePath && sourceAvailable) sourcePath = sourceFilePath
-  const sourceFileName =
-    options.sourceFileName || path.basename(getSnapshotStorageKey(initial.localUrl) || initial.md5)
-  const sourceMimeType = options.sourceMimeType || 'application/octet-stream'
-  const canUpload = Boolean(sourcePath && (canonicalAvailable || sourceAvailable))
-  const s3ObjectKey = initial.s3Key || makeS3ObjectKey(initial.md5, sourceFileName)
-  let s3Url: string | null = initial.s3Url
-  let externalUrl: string | null = initial.externalUrl
-  let s3Key: string | null = initial.s3Key
+  const providedPath = options.sourceFilePath
+  if (canonicalPath && providedPath) await ensureLocalSource(canonicalPath, providedPath)
+  const sourcePath = canonicalPath || providedPath
+  const canUpload = (needsS3 || needsExternal) && sourcePath && (await fileExists(sourcePath))
+  const sourceFileName = options.sourceFileName || path.basename(sourcePath || initial.md5)
+  const sourceMimeType =
+    options.sourceMimeType ||
+    getImageMimeTypeByExtension(sourceFileName) ||
+    'application/octet-stream'
+  let externalUrl = initial.externalUrl
+  let uploaded: { key: string; url: string } | undefined
 
-  if ((strategy === 's3' || strategy === 'external') && !s3Url) {
+  if (needsS3) {
     if (!canUpload || !sourcePath) {
       errors.push('S3 上传失败：没有可用本地源文件')
     } else {
-      const result = await uploadFileToS3(sourcePath, s3ObjectKey, sourceMimeType)
-      if (result.success && result.url) {
-        s3Url = result.url
-        s3Key = s3ObjectKey
-      } else {
-        errors.push(`S3 上传失败：${result.error || '未知错误'}`)
-      }
+      const storedKey = resolveS3ObjectKey(initial.s3Key, initial.s3Url)
+      const result = await uploadFileToS3(
+        sourcePath,
+        storedKey || makeS3ObjectKey(initial.id, path.basename(sourcePath)),
+        sourceMimeType,
+        storedKey ? { fullKey: true } : undefined
+      )
+      if (result.success === true) uploaded = result
+      else errors.push(`S3 上传失败：${result.error}`)
     }
   }
 
-  if (strategy === 'external' && !externalUrl) {
+  if (needsExternal) {
     const token = secretsConfigService.getSecrets().superbedApiToken
     if (!token) {
       errors.push('外部图床上传失败：未配置凭证')
@@ -842,52 +852,70 @@ async function ensureImageMapStorageInternal(
     }
   }
 
-  return prisma
-    .$transaction(async (tx) => {
-      await lockImageContent(tx, initial.md5)
-      const current = await tx.imageMap.findUnique({
-        where: { id: imageMapId },
-        select: IMAGE_MAP_SELECT,
-      })
-      if (!current) throw new MediaAssetRequestError(404, '图片映射不存在')
-
-      const mergedS3Url = current.s3Url || s3Url
-      const mergedExternalUrl = current.externalUrl || externalUrl
-      const mergedS3Key = current.s3Key || s3Key
-      const nextStorageType = inferStorageType(
-        { localUrl: current.localUrl, s3Url: mergedS3Url, externalUrl: mergedExternalUrl },
-        strategy
-      )
-      const nextCloudSyncStatus =
-        strategy === 'local' ? 'skipped' : errors.length > 0 ? 'failed' : 'completed'
-      if (
-        mergedS3Url === current.s3Url &&
-        mergedExternalUrl === current.externalUrl &&
-        mergedS3Key === current.s3Key &&
-        nextStorageType === current.storageType &&
-        nextCloudSyncStatus === current.cloudSyncStatus &&
-        current.deletedAt === null &&
-        current.deletedBy === null &&
-        current.retiredAt === null
-      ) {
-        return current
-      }
-      return tx.imageMap.update({
-        where: { id: imageMapId },
-        data: {
-          ...(mergedS3Url !== current.s3Url ? { s3Url: mergedS3Url } : {}),
-          ...(mergedExternalUrl !== current.externalUrl ? { externalUrl: mergedExternalUrl } : {}),
-          ...(mergedS3Key !== current.s3Key ? { s3Key: mergedS3Key } : {}),
-          storageType: nextStorageType,
-          cloudSyncStatus: nextCloudSyncStatus,
-          deletedAt: null,
-          deletedBy: null,
-          retiredAt: null,
-        },
-        select: IMAGE_MAP_SELECT,
-      })
+  const imageMap = await prisma.$transaction(async (tx) => {
+    await lockImageContent(tx, initial.md5)
+    await lockImageMap(tx, imageMapId)
+    const current = await tx.imageMap.findUnique({
+      where: { id: imageMapId },
+      select: IMAGE_MAP_SELECT,
     })
-    .then((imageMap) => ({ imageMap, errors }))
+    if (!current) {
+      if (uploaded)
+        await queueS3CleanupObjects(
+          tx,
+          [{ objectKey: uploaded.key, url: uploaded.url }],
+          imageMapId
+        )
+      return initial
+    }
+
+    if (
+      uploaded &&
+      current.s3Url &&
+      resolveS3ObjectKey(current.s3Key, current.s3Url) !== uploaded.key
+    ) {
+      await queueS3CleanupObjects(tx, [{ objectKey: uploaded.key, url: uploaded.url }], imageMapId)
+    }
+    const mergedS3Url = current.s3Url || uploaded?.url || null
+    const mergedExternalUrl = current.externalUrl || externalUrl
+    const mergedS3Key = current.s3Url ? current.s3Key : uploaded?.key || current.s3Key
+    const nextStorageType = inferStorageType(
+      { localUrl: current.localUrl, s3Url: mergedS3Url, externalUrl: mergedExternalUrl },
+      strategy
+    )
+    const nextCloudSyncStatus =
+      strategy === 'local'
+        ? 'skipped'
+        : errors.length === 0
+          ? 'completed'
+          : options.deferFailure
+            ? 'syncing'
+            : 'failed'
+    if (
+      mergedS3Url === current.s3Url &&
+      mergedExternalUrl === current.externalUrl &&
+      mergedS3Key === current.s3Key &&
+      nextStorageType === current.storageType &&
+      nextCloudSyncStatus === current.cloudSyncStatus
+    ) {
+      return current
+    }
+    return tx.imageMap.update({
+      where: { id: imageMapId },
+      data: {
+        s3Url: mergedS3Url,
+        externalUrl: mergedExternalUrl,
+        s3Key: mergedS3Key,
+        storageType: nextStorageType,
+        cloudSyncStatus: nextCloudSyncStatus,
+      },
+      select: IMAGE_MAP_SELECT,
+    })
+  })
+  if (imageMap.s3Url !== initial.s3Url || imageMap.externalUrl !== initial.externalUrl) {
+    invalidateMediaDeliveryCaches()
+  }
+  return { imageMap, errors }
 }
 async function hasDirectMediaAssetReference(tx: TransactionClient, assetId: string) {
   const [row] = await tx.$queryRaw<Array<{ referenced: boolean }>>(Prisma.sql`

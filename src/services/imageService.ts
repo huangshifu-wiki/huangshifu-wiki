@@ -1,4 +1,11 @@
-import { apiDelete, apiGet, apiPost, apiUpload } from '../lib/apiClient'
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiUpload,
+  invalidateApiCacheByPrefix,
+} from '../lib/apiClient'
 import { getImageExtensionByMimeType, resolveImageMimeType } from '../lib/uploadLimits'
 import { calculateFileMd5Hex } from '../utils/fileMd5'
 import type { UploadFileResponse } from '../types/api'
@@ -22,41 +29,6 @@ export interface ImageMap {
 export interface ImagePreference {
   strategy: 'local' | 's3' | 'external'
   fallback: boolean
-  s3BaseUrl?: string
-}
-
-let cachedS3BaseUrl: string | null = null
-
-export const getS3BaseUrl = async (): Promise<string> => {
-  if (cachedS3BaseUrl) {
-    return cachedS3BaseUrl
-  }
-
-  try {
-    const response = await apiGet<{ s3BaseUrl?: string }>('/api/s3/config')
-    cachedS3BaseUrl = response.s3BaseUrl || ''
-    return cachedS3BaseUrl
-  } catch (error) {
-    console.error('Failed to fetch S3 base URL:', error)
-    return ''
-  }
-}
-
-export const clearS3BaseUrlCache = () => {
-  cachedS3BaseUrl = null
-}
-
-export const buildS3Url = (s3Url: string, s3BaseUrl: string): string => {
-  if (!s3Url) return ''
-  if (s3Url.startsWith('http://') || s3Url.startsWith('https://')) {
-    return s3Url
-  }
-  if (!s3BaseUrl) {
-    return s3Url
-  }
-  const trimmedBase = s3BaseUrl.replace(/\/+$/, '')
-  const trimmedUrl = s3Url.replace(/^\/+/, '')
-  return `${trimmedBase}/${trimmedUrl}`
 }
 
 export interface ImageUrlResult {
@@ -101,25 +73,15 @@ export const findExistingImageMapForFile = async (file: File): Promise<ImageMap 
   return findExistingImageMapByMd5(md5)
 }
 
-let cachedPreference: ImagePreference | null = null
+const IMAGE_PREFERENCE_PATH = '/api/config/image-preference'
 
 export const getImagePreference = async (): Promise<ImagePreference> => {
-  if (cachedPreference) {
-    return cachedPreference
-  }
-
   try {
-    const response = await apiGet<ImagePreference>('/api/config/image-preference')
-    cachedPreference = response
-    return response
+    return await apiGet<ImagePreference>(IMAGE_PREFERENCE_PATH)
   } catch (error) {
     console.error('Failed to fetch image preference:', error)
     return { strategy: 'local', fallback: true }
   }
-}
-
-export const clearImagePreferenceCache = () => {
-  cachedPreference = null
 }
 
 export interface UpdateImagePreferenceOptions {
@@ -146,13 +108,8 @@ export interface UpdateImagePreferenceResult {
 export const updateImagePreference = async (
   options: UpdateImagePreferenceOptions
 ): Promise<UpdateImagePreferenceResult> => {
-  const response = await apiPost<UpdateImagePreferenceResult>(
-    '/api/config/image-preference',
-    options
-  )
-
-  // 清除缓存，下次获取时会重新加载
-  clearImagePreferenceCache()
+  const response = await apiPatch<UpdateImagePreferenceResult>(IMAGE_PREFERENCE_PATH, options)
+  invalidateApiCacheByPrefix(IMAGE_PREFERENCE_PATH)
 
   return response
 }
@@ -217,13 +174,8 @@ export const resolveImageUrl = async (
 
   const primary = getPrimaryUrl()
   if (primary.url) {
-    let resolvedUrl = primary.url
-    if (primary.type === 's3') {
-      const s3BaseUrl = preference.s3BaseUrl || (await getS3BaseUrl())
-      resolvedUrl = buildS3Url(primary.url, s3BaseUrl)
-    }
     return {
-      url: resolvedUrl,
+      url: primary.url,
       storageType: primary.type,
       blurhash: map.blurhash,
       md5: map.md5,
@@ -247,13 +199,8 @@ export const resolveImageUrl = async (
 
   if (fallbackUrls.length > 0) {
     const first = fallbackUrls[0]
-    let resolvedUrl = first.url
-    if (first.type === 's3') {
-      const s3BaseUrl = preference.s3BaseUrl || (await getS3BaseUrl())
-      resolvedUrl = buildS3Url(first.url, s3BaseUrl)
-    }
     return {
-      url: resolvedUrl,
+      url: first.url,
       storageType: first.type,
       blurhash: map.blurhash,
       md5: map.md5,

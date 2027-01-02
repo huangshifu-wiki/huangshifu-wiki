@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   scanMarkdownLinks,
   replaceMarkdownLinks,
-  generateStorageMappings,
-  generateStorageSwitchMappings,
   analyzeLinkDistribution,
 } from '../../src/lib/markdownLinkReplacer'
 
@@ -310,106 +308,21 @@ describe('replaceMarkdownLinks', () => {
       expect(result.content).toBe('![img](https://new.com/path?query=value&other=123)')
     })
 
+    it('replaces only the destination when the same URL is in the label and title', () => {
+      const oldUrl = '/uploads/a.webp'
+      const newUrl = 'https://cdn.example.test/a.webp'
+      const content = `![${oldUrl}](<${oldUrl}> '${oldUrl}')`
+      const result = replaceMarkdownLinks(content, [{ oldUrl, newUrl }])
+      expect(result.content).toBe(`![${oldUrl}](<${newUrl}> '${oldUrl}')`)
+      expect(result.replaceCount).toBe(1)
+    })
+
     it('replaces links with title attribute', () => {
       const content = '![img](https://old.com/img.png "Image Title")'
       const mappings = [{ oldUrl: 'https://old.com/img.png', newUrl: 'https://new.com/img.png' }]
       const result = replaceMarkdownLinks(content, mappings)
       expect(result.content).toBe('![img](https://new.com/img.png "Image Title")')
     })
-  })
-})
-
-describe('generateStorageMappings', () => {
-  it('generates simple mapping without regex', () => {
-    const result = generateStorageMappings('https://old.com/', 'https://new.com/')
-    expect(result).toEqual({
-      oldUrl: 'https://old.com/',
-      newUrl: 'https://new.com/',
-      useRegex: false,
-    })
-  })
-
-  it('generates regex mapping with pathPattern', () => {
-    const result = generateStorageMappings('https://s3.old.com/', 'https://s3.new.com/', {
-      useRegex: true,
-      pathPattern: '(.*)',
-    })
-    expect(result).toEqual({
-      oldUrl: 'https://s3\\.old\\.com/(.*)',
-      newUrl: 'https://s3.new.com/$1',
-      useRegex: true,
-    })
-  })
-
-  it('escapes special regex characters in oldBaseUrl', () => {
-    const result = generateStorageMappings(
-      'https://s3.us-east-1.amazonaws.com/',
-      'https://new.com/',
-      { useRegex: true, pathPattern: '(.*)' }
-    )
-    expect(result.oldUrl).toBe('https://s3\\.us-east-1\\.amazonaws\\.com/(.*)')
-  })
-
-  it('uses defaults when options not provided', () => {
-    const result = generateStorageMappings('/uploads/', 'https://cdn.com/')
-    expect(result.useRegex).toBe(false)
-    expect(result.oldUrl).toBe('/uploads/')
-    expect(result.newUrl).toBe('https://cdn.com/')
-  })
-
-  it('ignores pathPattern when useRegex is false', () => {
-    const result = generateStorageMappings('https://old.com/', 'https://new.com/', {
-      useRegex: false,
-      pathPattern: '(.*)',
-    })
-    expect(result.useRegex).toBe(false)
-    expect(result.oldUrl).toBe('https://old.com/')
-  })
-})
-
-describe('generateStorageSwitchMappings', () => {
-  const config = {
-    localBaseUrl: '/uploads/',
-    s3BaseUrl: 'https://s3.example.com/wiki/',
-    externalBaseUrl: 'https://cdn.example.com/',
-  }
-
-  it('returns empty array when switching to same storage', () => {
-    const result = generateStorageSwitchMappings('local', 'local', config)
-    expect(result).toEqual([])
-  })
-
-  it('returns mapping when switching from local to s3', () => {
-    const result = generateStorageSwitchMappings('local', 's3', config)
-    expect(result).toHaveLength(1)
-    expect(result[0]).toEqual({
-      oldUrl: '/uploads/',
-      newUrl: 'https://s3.example.com/wiki/',
-      useRegex: false,
-    })
-  })
-
-  it('returns mapping when switching from s3 to external', () => {
-    const result = generateStorageSwitchMappings('s3', 'external', config)
-    expect(result[0].oldUrl).toBe('https://s3.example.com/wiki/')
-    expect(result[0].newUrl).toBe('https://cdn.example.com/')
-  })
-
-  it('returns empty array when fromUrl is missing', () => {
-    const result = generateStorageSwitchMappings('s3', 'external', { localBaseUrl: '/uploads/' })
-    expect(result).toEqual([])
-  })
-
-  it('returns empty array when toUrl is missing', () => {
-    const result = generateStorageSwitchMappings('local', 's3', { localBaseUrl: '/uploads/' })
-    expect(result).toEqual([])
-  })
-
-  it('handles switch from external to local', () => {
-    const result = generateStorageSwitchMappings('external', 'local', config)
-    expect(result).toHaveLength(1)
-    expect(result[0].oldUrl).toBe('https://cdn.example.com/')
-    expect(result[0].newUrl).toBe('/uploads/')
   })
 })
 

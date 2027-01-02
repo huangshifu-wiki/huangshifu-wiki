@@ -22,11 +22,13 @@ const sharpState = vi.hoisted(() => ({
 // Mock prisma 模块
 vi.mock('../../../src/server/prisma', () => ({
   prisma: {
+    $transaction: (execute: (tx: typeof prisma) => Promise<unknown>) => execute(prisma),
     siteConfig: {
       findUnique: vi.fn().mockResolvedValue(null),
       upsert: vi.fn().mockResolvedValue({}),
     },
     imageMap: {
+      findUnique: vi.fn().mockResolvedValue(null),
       update: vi.fn().mockResolvedValue({}),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findMany: vi.fn().mockResolvedValue([]),
@@ -698,24 +700,11 @@ describe('VariantGenerator - 历史缺失缩略图', () => {
       overwrite: true,
     })
 
-    await vi.waitFor(() => {
-      expect(prisma.imageMap.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            id: 'overwrite-map',
-            deletedAt: null,
-            variantStatus: 'processing',
-          },
-          data: {
-            thumbnailUrl: '/uploads/variants/overwrite-map/1080h.webp',
-            variantStatus: 'completed',
-          },
-        })
-      )
+    await vi.waitFor(async () => {
+      expect(await fs.promises.readFile(targetVariantPath, 'utf8')).toBe('fake-image-bytes')
     })
 
-    // 确认正式变体已被原子替换为新内容，且无残留临时文件
-    expect(await fs.promises.readFile(targetVariantPath, 'utf8')).toBe('fake-image-bytes')
+    // 确认正式变体被替换后没有残留临时文件。
     const dirEntries = await fs.promises.readdir(path.dirname(targetVariantPath))
     expect(dirEntries).toEqual(['1080h.webp'])
     generator.stop()

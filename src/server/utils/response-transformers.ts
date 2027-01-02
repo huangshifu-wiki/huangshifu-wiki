@@ -51,6 +51,16 @@ import type {
 } from '../types'
 
 import { prisma } from './config'
+import { getImagePreferenceCached, type ImagePreference } from '../services/imagePreference.service'
+import {
+  LOCAL_IMAGE_PREFERENCE,
+  originalImageSourcesSelect,
+  selectMusicCoverUrl,
+  selectOriginalImageUrl,
+  selectThumbnailImageUrl,
+  type MusicCoverDelivery,
+  type OriginalImageSources,
+} from '../services/mediaDelivery.service'
 
 // ---------------------------------------------------------------------------
 // 内部辅助：serializeRelations 及其依赖链（原 index.ts 局部函数）
@@ -563,12 +573,11 @@ type GalleryInput = {
   images: MediaImageInput[]
 }
 
-type GalleryImageMapEntry = {
+type GalleryImageMapEntry = OriginalImageSources & {
   id?: string
-  localUrl: string
-  externalUrl: string | null
-  s3Url: string | null
   thumbnailUrl: string | null
+  thumbnailS3Url?: string | null
+  thumbnailS3Key?: string | null
   variantStatus: VariantStatus | null
 }
 
@@ -595,89 +604,80 @@ type ImageMapLookupInput = Pick<MediaImageInput, 'url' | 'asset'>
 
 type GalleryImageMapLookup = {
   byId: Map<string, GalleryImageMapEntry>
-  byLocalUrl: Map<string, GalleryImageMapEntry>
+  byUrl: Map<string, GalleryImageMapEntry>
+  preference: ImagePreference
 }
 
-function getAttachedImageMap(image: ImageMapLookupInput, lookup: GalleryImageMapLookup) {
+function getImageMap(image: ImageMapLookupInput, lookup: GalleryImageMapLookup) {
   return (
     image.asset?.imageMap ||
-    (image.asset?.imageMapId ? lookup.byId.get(image.asset.imageMapId) : null)
+    (image.asset?.imageMapId ? lookup.byId.get(image.asset.imageMapId) : null) ||
+    lookup.byUrl.get(image.asset?.storageKey ? `/uploads/${image.asset.storageKey}` : image.url)
   )
 }
 
-function resolveGalleryImageLocalUrl(image: ImageMapLookupInput, lookup: GalleryImageMapLookup) {
-  const imageMap = getAttachedImageMap(image, lookup)
-  if (imageMap?.localUrl) return imageMap.localUrl
-  if (image.asset?.storageKey) return `/uploads/${image.asset.storageKey}`
-  if (image.url.startsWith('/uploads/')) return image.url
-  return null
-}
-
 function resolveImageUrl(image: ImageMapLookupInput, lookup: GalleryImageMapLookup) {
-  const attachedMap = getAttachedImageMap(image, lookup)
-  if (attachedMap?.localUrl) return attachedMap.localUrl
-  let url = image.asset?.publicUrl || image.url
-  const localUrl = resolveGalleryImageLocalUrl(image, lookup)
-  if (localUrl) url = lookup.byLocalUrl.get(localUrl)?.localUrl || url
-  return url
+  const imageMap = getImageMap(image, lookup)
+  return imageMap
+    ? selectOriginalImageUrl(imageMap, lookup.preference) || ''
+    : image.asset?.publicUrl || image.url
 }
 
-function resolveThumbnailUrl(
-  image: ImageMapLookupInput,
-  lookup: GalleryImageMapLookup
-): string | null {
-  const attachedMap = getAttachedImageMap(image, lookup)
-  if (attachedMap?.thumbnailUrl) return attachedMap.thumbnailUrl
-  const localUrl = resolveGalleryImageLocalUrl(image, lookup)
-  return localUrl ? lookup.byLocalUrl.get(localUrl)?.thumbnailUrl || null : null
+function resolveThumbnailUrl(image: ImageMapLookupInput, lookup: GalleryImageMapLookup) {
+  const imageMap = getImageMap(image, lookup)
+  return imageMap ? selectThumbnailImageUrl(imageMap, lookup.preference) : null
 }
 
-function resolveThumbnailStatus(
-  image: ImageMapLookupInput,
-  lookup: GalleryImageMapLookup
-): VariantStatus | null {
-  const attachedMap = getAttachedImageMap(image, lookup)
-  if (attachedMap?.variantStatus) return attachedMap.variantStatus
-  const localUrl = resolveGalleryImageLocalUrl(image, lookup)
-  return localUrl ? (lookup.byLocalUrl.get(localUrl)?.variantStatus ?? null) : null
+function resolveThumbnailStatus(image: ImageMapLookupInput, lookup: GalleryImageMapLookup) {
+  return getImageMap(image, lookup)?.variantStatus ?? null
 }
 
 async function loadImageMaps(
   images: readonly (ImageMapLookupInput | null)[]
 ): Promise<GalleryImageMapLookup> {
   const ids = new Set<string>()
-  const urls = new Set<string>()
+  const localUrls = new Set<string>()
+  const remoteUrls = new Set<string>()
   for (const image of images) {
     if (!image || image.asset?.imageMap) continue
     if (image.asset?.imageMapId) ids.add(image.asset.imageMapId)
     const url = image.asset?.storageKey ? `/uploads/${image.asset.storageKey}` : image.url
-    if (url.startsWith('/uploads/')) urls.add(url)
+    if (url.startsWith('/uploads/')) localUrls.add(url)
+    else if (/^https?:\/\//i.test(url)) remoteUrls.add(url)
   }
-  const imageMapIds = [...ids]
-  const localUrls = [...urls]
-  const where =
-    imageMapIds.length && localUrls.length
-      ? { deletedAt: null, OR: [{ id: { in: imageMapIds } }, { localUrl: { in: localUrls } }] }
-      : imageMapIds.length
-        ? { deletedAt: null, id: { in: imageMapIds } }
-        : { deletedAt: null, localUrl: { in: localUrls } }
-  const imageMaps =
-    imageMapIds.length || localUrls.length
-      ? await prisma.imageMap.findMany({
-          where,
+  const conditions: Prisma.ImageMapWhereInput[] = []
+  if (ids.size) conditions.push({ id: { in: [...ids] } })
+  if (localUrls.size) conditions.push({ localUrl: { in: [...localUrls] } })
+  if (remoteUrls.size) {
+    const urls = [...remoteUrls]
+    conditions.push({ s3Url: { in: urls } }, { externalUrl: { in: urls } })
+  }
+  const [preference, imageMaps] = await Promise.all([
+    images.some(Boolean) ? getImagePreferenceCached() : LOCAL_IMAGE_PREFERENCE,
+    conditions.length
+      ? prisma.imageMap.findMany({
+          where: { deletedAt: null, retiredAt: null, OR: conditions },
           select: {
             id: true,
-            localUrl: true,
-            externalUrl: true,
-            s3Url: true,
+            ...originalImageSourcesSelect,
             thumbnailUrl: true,
+            thumbnailS3Url: true,
+            thumbnailS3Key: true,
             variantStatus: true,
           },
         })
-      : []
+      : [],
+  ])
+  const byUrl = new Map<string, GalleryImageMapEntry>()
+  for (const imageMap of imageMaps) {
+    if (imageMap.localUrl) byUrl.set(imageMap.localUrl, imageMap)
+    if (imageMap.s3Url) byUrl.set(imageMap.s3Url, imageMap)
+    if (imageMap.externalUrl) byUrl.set(imageMap.externalUrl, imageMap)
+  }
   return {
-    byId: new Map(imageMaps.map((imageMap) => [imageMap.id, imageMap])),
-    byLocalUrl: new Map(imageMaps.map((imageMap) => [imageMap.localUrl, imageMap])),
+    preference,
+    byId: new Map(imageMaps.map((imageMap) => [imageMap.id, imageMap] as const)),
+    byUrl,
   }
 }
 
@@ -842,7 +842,7 @@ function toEventResponseWithImageMaps(event: EventInput, imageMapLookup: Gallery
     sortStart: event.sortStart || null,
     sortEnd: event.sortEnd || null,
     coverAssetId: event.coverAssetId || null,
-    coverUrl: coverResponse?.originalUrl || event.coverUrl || null,
+    coverUrl: coverResponse ? coverResponse.originalUrl || null : event.coverUrl || null,
     coverName: event.coverName || event.coverAsset?.fileName || null,
     coverThumbnailUrl: coverResponse?.thumbnailUrl || null,
     coverThumbnailStatus: coverResponse?.thumbnailStatus || null,
@@ -912,7 +912,7 @@ function toVideoResponseWithImageMaps(
     note: video.note,
     tags: serializeTags(video.tags),
     coverAssetId: video.coverAssetId || null,
-    coverUrl: originalUrl || video.coverUrl || null,
+    coverUrl: cover ? originalUrl || null : video.coverUrl || null,
     coverName: video.coverName || video.coverAsset?.fileName || null,
     coverThumbnailUrl: thumbnailUrl,
     coverThumbnailStatus: thumbnailStatus,
@@ -964,22 +964,12 @@ export function toMusicResponse(
     durationMs?: number | null
     coverId?: string | null
     coverAlbumDocId?: string | null
-    covers?: Array<{
-      id: string
-      publicUrl: string
-      thumbnailUrl?: string | null
-      isDefault?: boolean
-    }>
+    covers?: Array<MusicCoverDelivery & { id: string; isDefault?: boolean }>
     albumRelations?: Array<{
       album: {
         docId: string
         coverId: string | null
-        covers: Array<{
-          id: string
-          publicUrl: string
-          thumbnailUrl?: string | null
-          isDefault?: boolean
-        }>
+        covers: Array<MusicCoverDelivery & { id: string; isDefault?: boolean }>
       }
     }>
     externalSources?: MusicExternalSourceRecord[]
@@ -990,20 +980,16 @@ export function toMusicResponse(
     createdAt: Date
     updatedAt: Date
   },
-  options?: { favoritedByMe?: boolean }
+  options?: { favoritedByMe?: boolean; imagePreference?: ImagePreference }
 ) {
-  const cover = resolveSongCoverUrl({
+  const selection = {
     coverId: track.coverId ?? null,
     coverAlbumDocId: track.coverAlbumDocId ?? null,
     covers: track.covers || [],
     albumRelations: track.albumRelations || [],
-  })
-  const coverThumbnail = resolveSongCoverThumbnailUrl({
-    coverId: track.coverId ?? null,
-    coverAlbumDocId: track.coverAlbumDocId ?? null,
-    covers: track.covers || [],
-    albumRelations: track.albumRelations || [],
-  })
+  }
+  const cover = resolveSongCoverUrl(selection, options?.imagePreference)
+  const coverThumbnail = resolveSongCoverThumbnailUrl(selection, options?.imagePreference)
 
   return {
     docId: track.docId,
@@ -1056,7 +1042,7 @@ export function toEditLockResponse(lock: {
   }
 }
 
-export function toUserResponse(user: {
+type UserResponseInput = {
   uid: string
   publicId: string
   email: string
@@ -1075,9 +1061,53 @@ export function toUserResponse(user: {
   deletedBy?: string | null
   createdAt: Date
   updatedAt: Date
-}) {
+}
+
+export async function resolveAvatarUrls(
+  users: readonly { photoURL: string | null; photoAssetId?: string | null }[]
+) {
+  const assetIds = new Set<string>()
+  const legacyUrls = new Set<string>()
+  for (const user of users) {
+    if (user.photoAssetId) assetIds.add(user.photoAssetId)
+    else if (user.photoURL?.startsWith('/uploads/')) legacyUrls.add(user.photoURL)
+  }
+  if (!assetIds.size && !legacyUrls.size) return users.map(({ photoURL }) => photoURL)
+  const [preference, assets, legacyMaps] = await Promise.all([
+    getImagePreferenceCached(),
+    assetIds.size
+      ? prisma.mediaAsset.findMany({
+          where: {
+            id: { in: [...assetIds] },
+            status: 'ready',
+            imageMap: { deletedAt: null, retiredAt: null },
+          },
+          select: { id: true, imageMap: { select: originalImageSourcesSelect } },
+        })
+      : [],
+    legacyUrls.size
+      ? prisma.imageMap.findMany({
+          where: { localUrl: { in: [...legacyUrls] }, deletedAt: null, retiredAt: null },
+          select: originalImageSourcesSelect,
+        })
+      : [],
+  ])
+  const byAsset = new Map<string, OriginalImageSources | null>(
+    assets.map(({ id, imageMap }) => [id, imageMap] as const)
+  )
+  const byUrl = new Map<string, OriginalImageSources>(
+    legacyMaps.map((imageMap) => [imageMap.localUrl, imageMap] as const)
+  )
+  return users.map(({ photoURL, photoAssetId }) => {
+    const imageMap = photoAssetId ? byAsset.get(photoAssetId) : photoURL && byUrl.get(photoURL)
+    return imageMap ? selectOriginalImageUrl(imageMap, preference) : photoURL
+  })
+}
+
+function serializeUserResponse(user: UserResponseInput, photoURL: string | null) {
   return {
     ...user,
+    photoURL,
     photoAssetId: user.photoAssetId ?? null,
     emailVerified: Boolean(user.emailVerifiedAt),
     emailVerifiedAt: user.emailVerifiedAt ? user.emailVerifiedAt.toISOString() : null,
@@ -1088,6 +1118,16 @@ export function toUserResponse(user: {
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   }
+}
+
+export async function toUserResponse(user: UserResponseInput) {
+  const [photoURL] = await resolveAvatarUrls([user])
+  return serializeUserResponse(user, photoURL)
+}
+
+export async function toUserListResponse(users: UserResponseInput[]) {
+  const urls = await resolveAvatarUrls(users)
+  return users.map((user, index) => serializeUserResponse(user, urls[index]))
 }
 
 export function toUploadSessionResponse(session: {
@@ -1114,11 +1154,17 @@ export function toUploadSessionResponse(session: {
 
 export function toSongResponse(
   song: MusicTrackWithRelations,
-  options?: { favoritedByMe?: boolean; excludeLyric?: boolean; excludeDescription?: boolean }
+  options?: {
+    favoritedByMe?: boolean
+    excludeLyric?: boolean
+    excludeDescription?: boolean
+    imagePreference?: ImagePreference
+  }
 ) {
+  const preference = options?.imagePreference ?? LOCAL_IMAGE_PREFERENCE
   const displayAlbum = resolveSongDisplayAlbum(song)
-  const coverUrl = resolveSongCoverUrl(song)
-  const coverThumbnail = resolveSongCoverThumbnailUrl(song)
+  const coverUrl = resolveSongCoverUrl(song, preference)
+  const coverThumbnail = resolveSongCoverThumbnailUrl(song, preference)
   const customPlatformLinks = normalizeSongCustomPlatformLinks(song.customPlatformLinks)
 
   const base = {
@@ -1148,8 +1194,8 @@ export function toSongResponse(
     coverAlbumDocId: song.coverAlbumDocId,
     covers: song.covers.map((cover) => ({
       id: cover.id,
-      url: cover.publicUrl,
-      thumbnailUrl: cover.thumbnailUrl,
+      url: selectMusicCoverUrl(cover, preference) || '',
+      thumbnailUrl: selectThumbnailImageUrl(cover, preference),
       isDefault: cover.isDefault,
       sortOrder: cover.sortOrder,
     })),
@@ -1185,58 +1231,45 @@ export function toSongResponse(
   return withOptionalFields
 }
 
-export function toAlbumResponse(album: {
-  docId: string
-  slug?: string
-  title: string
-  artist: string
-  description: string | null
-  tags?: Prisma.JsonValue
-  tracks?: Prisma.JsonValue
-  releaseDate?: Date | null
-  coverId: string | null
-  deletedAt?: Date | null
-  deletedBy?: string | null
-  createdAt: Date
-  updatedAt: Date
-  covers?: Array<{
-    id: string
-    publicUrl: string
-    thumbnailUrl?: string | null
-    isDefault: boolean
-    sortOrder: number
-  }>
-  externalSources?: MusicExternalSourceRecord[]
-  songRelations?: Array<{
-    songDocId: string
-    discNumber: number
-    trackOrder: number
-    isDisplay: boolean
-    song?: {
-      docId: string
-      slug?: string
-      title: string
-      artists: string[]
-      coverId: string | null
-      coverAlbumDocId: string | null
-      covers: Array<{
-        id: string
-        publicUrl: string
-        thumbnailUrl?: string | null
-        isDefault: boolean
-      }>
-      albumRelations: MusicTrackWithRelations['albumRelations']
-    }
-  }>
-}) {
-  const coverUrl = resolveAlbumCoverUrl({
-    coverId: album.coverId,
-    covers: album.covers || [],
-  })
-  const coverThumbnail = resolveAlbumCoverThumbnailUrl({
-    coverId: album.coverId,
-    covers: album.covers || [],
-  })
+export function toAlbumResponse(
+  album: {
+    docId: string
+    slug?: string
+    title: string
+    artist: string
+    description: string | null
+    tags?: Prisma.JsonValue
+    tracks?: Prisma.JsonValue
+    releaseDate?: Date | null
+    coverId: string | null
+    deletedAt?: Date | null
+    deletedBy?: string | null
+    createdAt: Date
+    updatedAt: Date
+    covers?: Array<MusicCoverDelivery & { id: string; isDefault: boolean; sortOrder: number }>
+    externalSources?: MusicExternalSourceRecord[]
+    songRelations?: Array<{
+      songDocId: string
+      discNumber: number
+      trackOrder: number
+      isDisplay: boolean
+      song?: {
+        docId: string
+        slug?: string
+        title: string
+        artists: string[]
+        coverId: string | null
+        coverAlbumDocId: string | null
+        covers: Array<MusicCoverDelivery & { id: string; isDefault: boolean }>
+        albumRelations: MusicTrackWithRelations['albumRelations']
+      }
+    }>
+  },
+  preference = LOCAL_IMAGE_PREFERENCE
+) {
+  const selection = { coverId: album.coverId, covers: album.covers || [] }
+  const coverUrl = resolveAlbumCoverUrl(selection, preference)
+  const coverThumbnail = resolveAlbumCoverThumbnailUrl(selection, preference)
 
   return {
     docId: album.docId,
@@ -1256,8 +1289,8 @@ export function toAlbumResponse(album: {
     deletedBy: album.deletedBy ?? null,
     covers: (album.covers || []).map((cover) => ({
       id: cover.id,
-      url: cover.publicUrl,
-      thumbnailUrl: cover.thumbnailUrl,
+      url: selectMusicCoverUrl(cover, preference) || '',
+      thumbnailUrl: selectThumbnailImageUrl(cover, preference),
       isDefault: cover.isDefault,
       sortOrder: cover.sortOrder,
     })),
@@ -1272,8 +1305,8 @@ export function toAlbumResponse(album: {
             slug: relation.song.slug || relation.song.docId,
             title: relation.song.title,
             artists: normalizeStringListInput(relation.song.artists),
-            cover: resolveSongCoverUrl(relation.song),
-            coverThumbnail: resolveSongCoverThumbnailUrl(relation.song),
+            cover: resolveSongCoverUrl(relation.song, preference),
+            coverThumbnail: resolveSongCoverThumbnailUrl(relation.song, preference),
           }
         : null,
     })),

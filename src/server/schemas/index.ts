@@ -49,6 +49,10 @@ export {
   adminBatchEditLocksSchema,
   adminBatchMusicDisplaySchema,
   adminAlbumTrackReorderSchema,
+  wikiStorageSwitchSchema,
+  wikiStorageSyncSchema,
+  type WikiStorageSwitchInput,
+  type WikiStorageSyncInput,
 } from './admin.schema'
 export {
   mediaRepairBatchSchema,

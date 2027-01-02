@@ -78,6 +78,40 @@ describe('Admin unified media API (/api/admin/media)', () => {
     ])
   })
 
+  it('imports and edits complete S3 object keys without exposing them to anonymous readers', async () => {
+    const admin = await authenticate(adminUser.user.email, adminUser.plainPassword)
+    const id = crypto.randomUUID()
+    const md5 = crypto.randomBytes(16).toString('hex')
+    const localUrl = `/uploads/${id}.webp`
+    const s3Url = `https://cdn.example.test/archive/${id}.webp`
+    const originalKey = `archive/${id}.webp`
+    imageMapIds.push(id)
+
+    const imported = await admin.agent
+      .post('/api/image-maps/import')
+      .set('X-XSRF-TOKEN', admin.xsrfToken)
+      .send({ mode: 'create', items: [{ id, md5, localUrl, s3Url, s3Key: originalKey }] })
+    expect(imported.status).toBe(200)
+    expect(imported.body).toMatchObject({ success: 1, failed: 0 })
+
+    const invalid = await admin.agent
+      .patch(`/api/image-maps/${id}`)
+      .set('X-XSRF-TOKEN', admin.xsrfToken)
+      .send({ s3Key: '../unsafe.webp' })
+    expect(invalid.status).toBe(400)
+
+    const nextKey = `other/${id}.webp`
+    const updated = await admin.agent
+      .patch(`/api/image-maps/${id}`)
+      .set('X-XSRF-TOKEN', admin.xsrfToken)
+      .send({ s3Key: nextKey })
+    expect(updated.status).toBe(200)
+    expect(updated.body.item).toMatchObject({ s3Url, s3Key: nextKey })
+    const publicRead = await request(app).get(`/api/image-maps/${id}`)
+    expect(publicRead.body.item).toMatchObject({ s3Url })
+    expect(publicRead.body.item).not.toHaveProperty('s3Key')
+  })
+
   it('rejects regular users and returns aggregated media overview for admins', async () => {
     const regular = await authenticate(regularUser.user.email, regularUser.plainPassword)
     const denied = await regular.agent.get('/api/admin/media/overview')

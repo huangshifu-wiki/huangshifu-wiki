@@ -15,6 +15,10 @@ import {
   backupRestoreSchema,
   adminBatchEditLocksSchema,
   adminBatchMusicDisplaySchema,
+  wikiStorageSwitchSchema,
+  wikiStorageSyncSchema,
+  type WikiStorageSwitchInput,
+  type WikiStorageSyncInput,
 } from '../schemas'
 import type { AuthenticatedRequest } from '../types'
 import type { ModerationTargetType, Prisma } from '@prisma/client'
@@ -73,6 +77,7 @@ import {
   CACHE_KEYS,
   clearWikiRelationCache,
   notifyMentionUsers,
+  getPublicSiteUrl,
 } from '../utils'
 import { formatMusicCredits } from '../../lib/musicCredits'
 import {
@@ -108,10 +113,15 @@ import {
   previewLinkUpdate,
   batchUpdateWikiLinks,
   switchWikiStorage,
+  updateWikiStorage,
 } from '../wiki/markdownLinkUpdater'
 import { isSensitiveWord, containsSensitive } from '../../lib/sensitiveWordFilter'
 import { collectMediaReferences, isMediaReferenced } from '../services/mediaAssetService'
+import { queueS3ThumbnailCleanup } from '../services/mediaLifecycle.persistence'
 import { getMediaRetiredAt } from '../services/mediaConstants'
+import { getImagePreferenceCached } from '../services/imagePreference.service'
+import { musicCoverDeliverySelect } from '../services/mediaDelivery.service'
+import { toUserListResponse } from '../utils/response-transformers'
 import {
   deleteImageEmbeddingPointsBySource,
   deleteTextEmbeddingPointsBySource,
@@ -751,6 +761,10 @@ async function permanentlyDeleteMusicTrackByDocId(docId: string, operatorUid: st
   await prisma.$transaction(async (tx) => {
     await tx.favorite.deleteMany({ where: { targetType: 'music', targetId: docId } })
     await tx.browsingHistory.deleteMany({ where: { targetType: 'music', targetId: docId } })
+    for (const cover of song.covers) {
+      const deleted = await tx.songCover.delete({ where: { id: cover.id } })
+      await queueS3ThumbnailCleanup(tx, deleted)
+    }
     await tx.musicTrack.delete({ where: { docId } })
     await tx.moderationLog.create({
       data: {
@@ -791,6 +805,10 @@ async function permanentlyDeleteAlbumByDocId(
     })
 
     await tx.songAlbumRelation.deleteMany({ where: { albumDocId: docId } })
+    for (const cover of album.covers) {
+      const deleted = await tx.albumCover.delete({ where: { id: cover.id } })
+      await queueS3ThumbnailCleanup(tx, deleted)
+    }
     await tx.album.delete({ where: { docId } })
     await tx.moderationLog.create({
       data: {
@@ -2127,7 +2145,7 @@ router.get(
   requireAdmin,
   asyncHandler(async (_req, res) => {
     try {
-      const result = await scanAllWikiLinks()
+      const result = await scanAllWikiLinks({ siteUrl: getPublicSiteUrl(_req) })
       res.json(result)
     } catch (error) {
       logger.error({ err: error }, 'Scan wiki links error')
@@ -2196,7 +2214,7 @@ router.post(
         return
       }
 
-      const result = await batchUpdateWikiLinks(mappings, { dryRun })
+      const result = await batchUpdateWikiLinks(mappings, { dryRun, editor: req.authUser! })
 
       // 批量更新完成后清空 Wiki 相关缓存
       if (!dryRun && result.successCount > 0) {
@@ -2216,30 +2234,21 @@ router.post(
   '/wiki-links/switch-storage',
   requireAuth,
   requireAdmin,
+  validateBody(wikiStorageSwitchSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
-      const { fromStorage, toStorage, config, dryRun } = req.body as {
-        fromStorage: 'local' | 's3' | 'external'
-        toStorage: 'local' | 's3' | 'external'
-        config: {
-          localBaseUrl?: string
-          s3BaseUrl?: string
-          externalBaseUrl?: string
+      const { fromStorage, toStorage, config, dryRun } = req.body as WikiStorageSwitchInput
+      const result = await switchWikiStorage(
+        fromStorage,
+        toStorage,
+        config,
+        getPublicSiteUrl(req),
+        {
+          dryRun,
+          editor: req.authUser!,
         }
-        dryRun?: boolean
-      }
-
-      if (!fromStorage || !toStorage) {
-        res.status(400).json({ error: '请提供源存储和目标存储' })
-        return
-      }
-
-      if (fromStorage === toStorage) {
-        res.status(400).json({ error: '源存储和目标存储不能相同' })
-        return
-      }
-
-      const result = await switchWikiStorage(fromStorage, toStorage, config, { dryRun })
+      )
+      if (!dryRun && result.successCount > 0) invalidateWikiContentCaches()
       res.json(result)
     } catch (error) {
       logger.error({ err: error }, 'Switch wiki storage error')
@@ -2253,30 +2262,18 @@ router.post(
   '/wiki-links/sync-with-imagemap',
   requireAuth,
   requireAdmin,
+  validateBody(wikiStorageSyncSchema),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
-      const { dryRun } = req.body as { dryRun?: boolean }
-
-      const imageMaps = await prisma.imageMap.findMany({})
-      if (imageMaps.length === 0) {
-        res.json({ message: 'ImageMap 为空，无需同步', result: null })
+      const { targetStorage, dryRun } = req.body as WikiStorageSyncInput
+      const result = await updateWikiStorage(targetStorage, getPublicSiteUrl(req), {
+        dryRun,
+        editor: req.authUser!,
+      })
+      if (!result) {
+        res.json({ message: '没有可同步到目标存储的链接', result: null })
         return
       }
-
-      const mappings = imageMaps
-        .filter((im) => im.localUrl && im.externalUrl && im.localUrl !== im.externalUrl)
-        .map((im) => ({
-          oldUrl: im.localUrl!,
-          newUrl: im.externalUrl!,
-          useRegex: false,
-        }))
-
-      if (mappings.length === 0) {
-        res.json({ message: '没有需要同步的链接', result: null })
-        return
-      }
-
-      const result = await batchUpdateWikiLinks(mappings, { dryRun })
       if (!dryRun && result.successCount > 0) {
         invalidateWikiContentCaches()
       }
@@ -3185,7 +3182,7 @@ router.get(
           prisma.user.count({ where: activeWhere }),
         ])
         res.json({
-          data: data.map(toUserResponse),
+          data: await toUserListResponse(data),
           ...createPaginationMeta(total, page, limit, data.length),
         })
         return
@@ -3226,7 +3223,7 @@ router.get(
           },
           covers: {
             orderBy: { sortOrder: 'asc' as const },
-            select: { id: true, publicUrl: true, thumbnailUrl: true, isDefault: true },
+            select: { id: true, publicUrl: true, ...musicCoverDeliverySelect, isDefault: true },
           },
           albumRelations: {
             select: {
@@ -3236,7 +3233,12 @@ router.get(
                   coverId: true,
                   covers: {
                     orderBy: { sortOrder: 'asc' as const },
-                    select: { id: true, publicUrl: true, thumbnailUrl: true, isDefault: true },
+                    select: {
+                      id: true,
+                      publicUrl: true,
+                      ...musicCoverDeliverySelect,
+                      isDefault: true,
+                    },
                   },
                 },
               },
@@ -3298,8 +3300,9 @@ router.get(
           prisma.musicTrack.count({ where: where as never }),
           fetchRows(),
         ])
+        const imagePreference = await getImagePreferenceCached()
         res.json({
-          data: orderedRows.map((track) => toMusicResponse(track)),
+          data: orderedRows.map((track) => toMusicResponse(track, { imagePreference })),
           ...createPaginationMeta(total, page, limit, orderedRows.length),
         })
         return
@@ -3332,7 +3335,7 @@ router.get(
                 select: {
                   id: true,
                   publicUrl: true,
-                  thumbnailUrl: true,
+                  ...musicCoverDeliverySelect,
                   isDefault: true,
                   sortOrder: true,
                 },
@@ -3361,9 +3364,10 @@ router.get(
             take: limit,
           }),
         ])
+        const imagePreference = await getImagePreferenceCached()
         res.json({
           data: albums.map((album) => ({
-            ...toAlbumResponse({ ...album, songRelations: undefined }),
+            ...toAlbumResponse({ ...album, songRelations: undefined }, imagePreference),
             trackCount: album.songRelations.length,
             discCount: normalizeTrackDiscPayload(album.tracks).length,
           })),
@@ -3556,7 +3560,7 @@ router.get(
           res.status(404).json({ error: '记录不存在' })
           return
         }
-        res.json({ item: toUserResponse(item) })
+        res.json({ item: await toUserResponse(item) })
         return
       }
 

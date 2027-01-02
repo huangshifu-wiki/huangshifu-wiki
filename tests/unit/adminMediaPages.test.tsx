@@ -77,6 +77,7 @@ const mockOverview = {
     retiredMediaReady: 0,
     retiredMediaInGrace: 0,
     externalObjectsPendingManualCleanup: 0,
+    s3ObjectsPendingManualCleanup: 0,
   },
   disk: {
     status: 'healthy',

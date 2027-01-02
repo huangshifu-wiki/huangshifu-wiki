@@ -40,6 +40,7 @@ import {
   fetchVisibleTagSuggestions,
   buildTagFilterWhere,
 } from '../utils'
+import { getMediaDeliveryCacheGeneration } from '../utils/cache'
 import { CONTENT_LIMITS } from '../../lib/contentLimits'
 import { normalizeTagFilter } from '../../lib/tagFilters'
 import { enqueueGalleryImageEmbeddings } from '../vector/embeddingSync'
@@ -374,7 +375,7 @@ router.get(
       }
 
       const cacheKey = !req.authUser
-        ? `gallery_list_public:${page}:${limit}:${JSON.stringify([filter.tags, filter.mode])}`
+        ? `gallery_list_public:${getMediaDeliveryCacheGeneration()}:${page}:${limit}:${JSON.stringify([filter.tags, filter.mode])}`
         : null
 
       if (cacheKey && !refreshThumbnails) {

@@ -6,6 +6,7 @@ import {
   resolveMusicPlayUrl,
   toSongResponse,
 } from '../utils'
+import { getImagePreferenceCached } from '../services/imagePreference.service'
 import {
   getMusicResourcePreview,
   getMusicTrackMetadata,
@@ -60,7 +61,7 @@ router.get('/song/:id', async (req, res) => {
 
     if (existing && !existing.deletedAt) {
       const resolved = await resolveMusicPlayUrl(existing)
-      const song = toSongResponse(existing)
+      const song = toSongResponse(existing, { imagePreference: await getImagePreferenceCached() })
       res.json({
         ...song,
         playUrl: resolved.mode === 'disabled' ? '' : resolved.playUrl || song.audioUrl,
